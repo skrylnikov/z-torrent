@@ -1,4 +1,28 @@
 import { sha256 } from '@noble/hashes/sha256'
+import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils'
+
+// bencode sorts Map keys by their string representation. Hex preserves byte order.
+class BinaryRoot extends Uint8Array {
+  override toString(): string {
+    return bytesToHex(this)
+  }
+}
+
+/** Recover a BEP 52 root from bencode's UTF-8 or hex dictionary key. */
+export function pieceLayerRoot(key: string): Uint8Array {
+  const root = /^[a-f0-9]{64}$/i.test(key) ? hexToBytes(key) : utf8ToBytes(key)
+  if (root.length !== 32) throw new Error('Invalid piece layers dictionary key length')
+  return root
+}
+
+/** Binary-keyed dictionary for bencoding the top-level BEP 52 piece layers. */
+export function binaryPieceLayers(layers: Record<string, Uint8Array>): Map<Uint8Array, Uint8Array> {
+  const result = new Map<Uint8Array, Uint8Array>()
+  for (const [key, hashes] of Object.entries(layers)) {
+    result.set(new BinaryRoot(pieceLayerRoot(key)), hashes)
+  }
+  return result
+}
 
 /** 16 KiB — BEP 52 leaf block size */
 export const BEP52_BLOCK_SIZE = 1 << 14
@@ -70,11 +94,23 @@ export function padPieceBlockHashes(
 
 /** Root of a “virtual” piece made entirely of zero leaves (BEP 52 file-tree balancing). */
 export function padPieceRoot(blocksPerPiece: number): Uint8Array {
-  const zeros: Uint8Array[] = []
-  for (let i = 0; i < blocksPerPiece; i++) {
-    zeros.push(BEP52_ZERO_LEAF.slice())
+  if (!Number.isSafeInteger(blocksPerPiece) || !Number.isInteger(Math.log2(blocksPerPiece))) {
+    throw new Error('blocksPerPiece must be a power of two')
   }
-  return rootHashLayer(zeros)
+  let root: Uint8Array = BEP52_ZERO_LEAF.slice()
+  for (let width = 1; width < blocksPerPiece; width *= 2) root = sha256Concat(root, root)
+  return root
+}
+
+/** Reconstruct a file root from the unpadded piece layer stored in a .torrent. */
+export function fileRootFromPieceLayer(hashes: Uint8Array[], pieceLength: number): Uint8Array {
+  const layer = hashes.slice()
+  const target = nextPow2(layer.length)
+  if (layer.length < target) {
+    const pad = padPieceRoot(pieceLength / BEP52_BLOCK_SIZE)
+    while (layer.length < target) layer.push(pad)
+  }
+  return rootHashLayer(layer)
 }
 
 export interface FileV2MerkleResult {
@@ -126,7 +162,6 @@ export function buildFileV2Merkle(fileData: Uint8Array, pieceLength: number): Fi
     return { length: 0, pieceSubtreeRoots: [] }
   }
 
-  const layerHashes = pieceSubtreeRoots.slice()
   let pieceLayerConcat: Uint8Array | undefined
   if (pieceSubtreeRoots.length > 1) {
     const flat = new Uint8Array(pieceSubtreeRoots.length * 32)
@@ -138,13 +173,7 @@ export function buildFileV2Merkle(fileData: Uint8Array, pieceLength: number): Fi
     pieceLayerConcat = flat
   }
 
-  const padPiece = padPieceRoot(blocksPerPiece)
-  const targetPieces = nextPow2(layerHashes.length)
-  while (layerHashes.length < targetPieces) {
-    layerHashes.push(padPiece.slice())
-  }
-
-  const piecesRoot = rootHashLayer(layerHashes)
+  const piecesRoot = fileRootFromPieceLayer(pieceSubtreeRoots, pieceLength)
 
   const out: FileV2MerkleResult = {
     length,

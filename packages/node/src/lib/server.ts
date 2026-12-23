@@ -59,7 +59,7 @@ export class NodeServer extends ServerBase {
       if ((body as any)?._readableState || (body as any)?._writableState) {
         pump(body as any, res)
       } else {
-        res.end(body as any)
+        res.end(body === false ? undefined : (body as any))
       }
     })
   }

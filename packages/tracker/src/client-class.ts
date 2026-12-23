@@ -215,7 +215,11 @@ export function createTrackerClient(
 
       const webrtcSupport = this.wrtc !== false && (!!this.wrtc || Peer.WEBRTC_SUPPORT)
 
-      const nextTickWarn = (err: Error) => queueMicrotask(() => this.emit('warning', err))
+      const nextTickWarn = (err: Error) =>
+        queueMicrotask(() => {
+          this.emit('warning', err)
+          this.emit('trackerError', err)
+        })
 
       const primaryCtx = this as unknown as TrackerClientContext
       const trackers = buildSubTrackers(

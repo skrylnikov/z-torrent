@@ -64,6 +64,12 @@ export class ConnPool {
 
         debug('creating utpServer in port %s', addr.port)
         this.utpServer.listen(addr.port)
+        try {
+          this.utpServer.setSendBufferSize(1024 * 1024)
+          this.utpServer.setRecvBufferSize(1024 * 1024)
+        } catch (err) {
+          debug('uTP buffer tuning unavailable: %s', err)
+        }
       } else {
         this.#onListening()
       }
@@ -98,7 +104,25 @@ export class ConnPool {
     if (!pending && cb) queueMicrotask(cb)
     for (const server of servers) {
       try {
-        server.close(onClose)
+        if (server !== this.utpServer || !server.connections?.length) {
+          server.close(onClose)
+          continue
+        }
+        // Native uTP can wait for a FIN acknowledgement after the remote socket is gone.
+        // Stop accepting peers and let it drain without holding up client shutdown.
+        server.firewall(true)
+        let finished = false
+        const finish = (): void => {
+          if (finished) return
+          finished = true
+          clearTimeout(timer)
+          onClose()
+        }
+        const timer = setTimeout(() => {
+          server.unref()
+          finish()
+        }, 1000)
+        server.close(finish)
       } catch {
         queueMicrotask(onClose)
       }
@@ -133,7 +157,9 @@ export class ConnPool {
     const peer =
       type === 'utp'
         ? Peer.createUTPIncomingPeer(conn, this.#client.throttleGroups)
-        : Peer.createTCPIncomingPeer(conn, this.#client.throttleGroups)
+        : Peer.createTCPIncomingPeer(conn, this.#client.throttleGroups, {
+            secure: this.#client.secure,
+          })
 
     const wire = peer.wire
     if (!wire) {
@@ -147,6 +173,7 @@ export class ConnPool {
 
     async function onPe3(infoHashHash: string): Promise<void> {
       const torrent = await self.#client.getTorrentByPe3Hash(infoHashHash)
+      if (peer.destroyed) return
       if (torrent) {
         peer.swarm = torrent
         torrent.acceptIncomingPeer(peer)
@@ -161,7 +188,9 @@ export class ConnPool {
     async function onHandshake(infoHash: string, peerId: string): Promise<void> {
       cleanupPending()
 
+      if (peer.swarm || peer.destroyed) return
       const torrent = await self.#client.get(infoHash)
+      if (peer.destroyed) return
       if (torrent) {
         if (!peer.swarm) {
           peer.swarm = torrent

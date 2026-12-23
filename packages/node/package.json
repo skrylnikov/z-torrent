@@ -33,7 +33,8 @@
     "network-address": "^1.1.2",
     "run-series": "1.1.9",
     "serve-static": "^2.2.0",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "webtorrent": "3.0.21"
   },
   "optionalDependencies": {
     "utp-native": "^2.5.3",
@@ -86,6 +87,7 @@
     "size-disc": "echo 'Use z-torrent-browser for browser build'",
     "size-js": "echo 'Use z-torrent-browser for browser build'",
     "test": "vitest run --no-file-parallelism --testTimeout=30000 --exclude test/browser/server.test.ts",
+    "test:interop": "Z_TORRENT_INTEROP=1 vitest run test/interop --no-file-parallelism --testTimeout=30000",
     "test-live": "Z_TORRENT_LIVE=1 vitest run --no-file-parallelism --testTimeout=30000 --exclude test/browser/server.test.ts",
     "test-single": "vitest run --no-file-parallelism --testTimeout=30000 test/node/client-deselect.test.ts",
     "typecheck": "tsc --noEmit",

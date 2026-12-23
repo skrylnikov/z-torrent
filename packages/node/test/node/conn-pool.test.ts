@@ -109,6 +109,11 @@ test('client.conn-pool: use uTP when uTP enabled', async () => {
       })
 
       torrent.on('done', () => {
+        if (ZTorrent.UTP_SUPPORT) {
+          expect(torrent.wires[0].type).toBe('utpOutgoing')
+          expect(torrent.wires[0].remotePort).toBe(client2.torrentPort)
+          expect(client2.torrents[0].wires[0].remotePort).toBe(client1.torrentPort)
+        }
         expect(++order).toBe(4)
 
         client1.destroy((err) => {

@@ -91,7 +91,7 @@ export class ZTorrent extends ZTorrentCore {
           torrent.load(opts.streams, cb)
         },
       ]
-      if (this.dht) {
+      if (this.dht && !torrent.private) {
         tasks.push((cb) => {
           torrent.once('dhtAnnounce', () => cb())
         })

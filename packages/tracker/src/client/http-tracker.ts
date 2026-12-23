@@ -34,8 +34,8 @@ interface BencodeResponse {
   'min interval'?: number
   'tracker id'?: string
   info_hash?: string | Uint8Array
-  peers?: Uint8Array | Array<{ ip: string; port: number }>
-  peers6?: Uint8Array | Array<{ ip: string; port: number }>
+  peers?: Uint8Array | Array<{ ip: string | Uint8Array; port: number }>
+  peers6?: Uint8Array | Array<{ ip: string | Uint8Array; port: number }>
   'failure reason'?: string | Uint8Array
   'warning message'?: string | Uint8Array
   files?: Record<string, any>
@@ -93,6 +93,7 @@ export class HTTPTracker extends Tracker {
 
     this._request(this.announceUrl, params, (err, data) => {
       if (err) {
+        this.client.emit('trackerError', err)
         this.client.emit('warning', err)
         return
       }
@@ -271,7 +272,8 @@ export class HTTPTracker extends Tracker {
       })
     } else if (Array.isArray(data.peers)) {
       data.peers.forEach((peer) => {
-        this.client.emit('peer', `${peer.ip}:${peer.port}`)
+        const ip = typeof peer.ip === 'string' ? peer.ip : arr2text(peer.ip)
+        this.client.emit('peer', `${ip}:${peer.port}`)
       })
     }
 
@@ -287,7 +289,8 @@ export class HTTPTracker extends Tracker {
       })
     } else if (Array.isArray(data.peers6)) {
       data.peers6.forEach((peer) => {
-        const ip = /^\[/.test(peer.ip) || !/:/.test(peer.ip) ? peer.ip : `[${peer.ip}]`
+        const address = typeof peer.ip === 'string' ? peer.ip : arr2text(peer.ip)
+        const ip = address.includes(':') && !address.startsWith('[') ? `[${address}]` : address
         this.client.emit('peer', `${ip}:${peer.port}`)
       })
     }

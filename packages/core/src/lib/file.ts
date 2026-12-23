@@ -2,6 +2,7 @@ import { EventEmitter } from 'eventemitter3'
 import { chunkStoreRead } from 'chunk-store-iterator'
 import { resolveTorrentFileMime } from '@z-torrent/utils/streaming-mime'
 import mime from 'mime/lite.js'
+import { encodeFilePath } from './file-url.js'
 import { FileIterator } from './file-iterator.js'
 import type { FileWire, TorrentForFile } from './types.js'
 
@@ -93,7 +94,7 @@ export class File extends EventEmitter implements FileWire {
 
       if (index === end) {
         const irrelevantLastPieceBytes =
-          getPieceLength(end) - ((this.offset + this.length) % pieceLength)
+          getPieceLength(end) - ((this.offset + this.length) % pieceLength || pieceLength)
         downloaded -= Math.min(irrelevantLastPieceBytes, pieceDownloaded)
       }
     }
@@ -121,7 +122,7 @@ export class File extends EventEmitter implements FileWire {
     }
 
     const { start = 0 } = opts ?? {}
-    const end = opts?.end && opts.end < this.length ? opts.end : this.length - 1
+    const end = Math.min(opts?.end ?? this.length - 1, this.length - 1)
 
     if (this.done) {
       return chunkStoreRead(this._torrent.store as Parameters<typeof chunkStoreRead>[0], {
@@ -142,7 +143,7 @@ export class File extends EventEmitter implements FileWire {
   async arrayBuffer(opts: FileStreamOptions = {}): Promise<ArrayBuffer> {
     if (this._destroyed) throw new Error('File is destroyed')
     const { start = 0 } = opts
-    const end = opts?.end && opts.end < this.length ? opts.end : this.length - 1
+    const end = Math.min(opts?.end ?? this.length - 1, this.length - 1)
 
     const data = new Uint8Array(end - start + 1)
     let offset = 0
@@ -187,7 +188,7 @@ export class File extends EventEmitter implements FileWire {
   get streamURL(): string {
     const hs = this._torrent.client.httpServer
     if (!hs) throw new Error('No server created')
-    const path = this.path.replace(/\\/g, '/')
+    const path = encodeFilePath(this.path)
     return `${hs.pathname}/${this._torrent.infoHash}/${path}`
   }
 

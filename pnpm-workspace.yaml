@@ -6,6 +6,7 @@ engineStrict: true
 
 allowBuilds:
   esbuild: true
+  ip-set: false # Its preinstall only checks which package manager is running.
   node-datachannel: true
   sharp: true
   utp-native: true

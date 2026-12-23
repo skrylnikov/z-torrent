@@ -17,10 +17,11 @@ function isWebSocketUrl(url: string): boolean {
 
 export class BrowserDiscovery implements Discovery {
   #listeners: Record<string, Array<(...args: unknown[]) => void>> = {}
-  #tracker: InstanceType<typeof Client> | null = null
+  #trackers: InstanceType<typeof Client>[] = []
   destroyed = false
 
   constructor(opts: DiscoveryOptions) {
+    if (opts.tracker === false) return
     const wsAnnounce = (opts.announce || []).filter(isWebSocketUrl)
     if (wsAnnounce.length === 0) {
       console.warn(
@@ -30,22 +31,29 @@ export class BrowserDiscovery implements Discovery {
       return
     }
     const trackerOpts = (opts.tracker || {}) as Record<string, unknown>
-    this.#tracker = new Client({
-      infoHash: opts.infoHash,
-      peerId: opts.peerId,
-      port: opts.port,
-      announce: wsAnnounce,
-      getAnnounceOpts: trackerOpts.getAnnounceOpts as (() => Record<string, unknown>) | undefined,
-      rtcConfig: trackerOpts.rtcConfig as ConstructorParameters<typeof RTCPeerConnection>[0],
-      wrtc: trackerOpts.wrtc as unknown | (() => unknown) | undefined,
-      userAgent: opts.userAgent,
-    })
-    this.#tracker.on('warning', (err: Error) => this.#emit('warning', err))
-    this.#tracker.on('error', (err: Error) => this.#emit('error', err))
-    this.#tracker.on('peer', (peer: string) => this.#emit('peer', peer as unknown, 'tracker'))
-    this.#tracker.on('update', () => this.#emit('trackerAnnounce'))
-    this.#tracker.setInterval(opts.intervalMs ?? 15 * 60 * 1000)
-    this.#tracker.start()
+    for (const infoHash of [opts.infoHash, opts.infoHashV2Truncated]) {
+      if (!infoHash) continue
+      const tracker = new Client({
+        infoHash,
+        peerId: opts.peerId,
+        port: opts.port,
+        announce: wsAnnounce,
+        getAnnounceOpts: trackerOpts.getAnnounceOpts as (() => Record<string, unknown>) | undefined,
+        rtcConfig: trackerOpts.rtcConfig as ConstructorParameters<typeof RTCPeerConnection>[0],
+        wrtc: trackerOpts.wrtc as unknown | (() => unknown) | undefined,
+        userAgent: opts.userAgent,
+      })
+      tracker.on('trackerError', (err: Error) => this.#emit('trackerError', err))
+      tracker.on('warning', (err: Error) => this.#emit('warning', err))
+      tracker.on('error', (err: Error) => this.#emit('error', err))
+      tracker.on('peer', (peer: string) =>
+        this.#emit('peer', peer, 'tracker', infoHash !== opts.infoHash)
+      )
+      tracker.on('update', () => this.#emit('trackerAnnounce'))
+      tracker.setInterval(opts.intervalMs ?? 15 * 60 * 1000)
+      this.#trackers.push(tracker)
+      tracker.start()
+    }
   }
 
   on(event: string, fn: (...args: unknown[]) => void): void {
@@ -65,17 +73,13 @@ export class BrowserDiscovery implements Discovery {
   }
 
   complete(opts?: object): void {
-    if (this.#tracker && !this.destroyed) {
-      this.#tracker.complete(opts)
-    }
+    for (const tracker of this.#trackers) tracker.complete(opts)
   }
 
   destroy(): void {
     if (this.destroyed) return
     this.destroyed = true
-    if (this.#tracker) {
-      this.#tracker.destroy()
-      this.#tracker = null
-    }
+    for (const tracker of this.#trackers) tracker.destroy()
+    this.#trackers = []
   }
 }

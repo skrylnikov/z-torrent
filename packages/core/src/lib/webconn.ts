@@ -1,10 +1,11 @@
 import BitField from 'bitfield'
 import debugFactory from 'debug'
 import ltDontHave from 'lt_donthave'
-import { hash, concat } from 'uint8-util'
+import { hash } from 'uint8-util'
 import Wire from '@z-torrent/protocol'
 import { once } from '@z-torrent/utils'
 
+import { encodeFilePath } from './file-url.js'
 import { VERSION } from '../version.js'
 import type { TorrentWire } from './types.js'
 
@@ -74,7 +75,7 @@ export class WebConn extends Wire {
 
       const numPieces = this._torrent.pieces.length
       const bitfield = new BitField(numPieces)
-      for (let i = 0; i <= numPieces; i++) {
+      for (let i = 0; i < numPieces; i++) {
         bitfield.set(i, true)
       }
       wire.bitfield(bitfield)
@@ -146,7 +147,13 @@ export class WebConn extends Wire {
       end: number
       fileOffsetInRange?: number
     }>
-    if (files.length <= 1) {
+    let base: URL
+    try {
+      base = new URL(this.url)
+    } catch (error) {
+      return cb(error as Error)
+    }
+    if (files.length <= 1 && !base.pathname.endsWith('/')) {
       requests = [
         {
           url: this.url,
@@ -163,14 +170,13 @@ export class WebConn extends Wire {
       }
 
       requests = requestedFiles.map((requestedFile) => {
-        const fileEnd = requestedFile.offset + requestedFile.length - 1
-        const pathForUrl = requestedFile.path.replace(/\\/g, '/')
-        const url = this.url + (this.url[this.url.length - 1] === '/' ? '' : '/') + pathForUrl
+        const url = new URL(base)
+        url.pathname = base.pathname.replace(/\/?$/, '/') + encodeFilePath(requestedFile.path)
         return {
-          url,
+          url: url.href,
           fileOffsetInRange: Math.max(requestedFile.offset - rangeStart, 0),
           start: Math.max(rangeStart - requestedFile.offset, 0),
-          end: Math.min(fileEnd, rangeEnd - requestedFile.offset),
+          end: Math.min(requestedFile.length - 1, rangeEnd - requestedFile.offset),
         }
       })
     }
@@ -202,6 +208,7 @@ export class WebConn extends Wire {
           }
           const data = new Uint8Array(await res.arrayBuffer())
 
+          if (data.length !== end - start + 1) throw new Error('Unexpected web seed range length')
           debug('Got data of length %d', data.length)
 
           return data
@@ -211,7 +218,11 @@ export class WebConn extends Wire {
       return cb(e as Error)
     }
 
-    cb(null, concat(chunks))
+    if (chunks.length === 1 && chunks[0].length === length) return cb(null, chunks[0])
+    // File data in v2 torrents can be separated by implicit zero padding.
+    const result = new Uint8Array(length)
+    for (const [i, chunk] of chunks.entries()) result.set(chunk, requests[i].fileOffsetInRange ?? 0)
+    cb(null, result)
   }
 
   override destroy(): this {

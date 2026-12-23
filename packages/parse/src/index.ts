@@ -1,9 +1,15 @@
-import { sha256 } from '@noble/hashes/sha256'
 import { sha1 } from '@noble/hashes/sha1'
-
+import { sha256 } from '@noble/hashes/sha256'
 import bencode from 'bencode'
-import { magnet } from '@z-torrent/magnet'
 import { arr2hex, text2arr, arr2text } from 'uint8-util'
+
+import { magnet } from '@z-torrent/magnet'
+import {
+  BEP52_BLOCK_SIZE,
+  binaryPieceLayers,
+  fileRootFromPieceLayer,
+  pieceLayerRoot,
+} from '@z-torrent/merkle-tree'
 
 import type { Instance, FileTree, FileTreeEntry, V2FileLayoutEntry } from './types.js'
 
@@ -24,11 +30,15 @@ class TorrentIdParser {
       info: parsed.info,
     }
 
-    const announceList = (parsed.announce || []).map((url) => {
-      if (!torrent.announce) torrent.announce = url
-      return [text2arr(url)]
-    })
-    torrent['announce-list'] = announceList
+    const urls = parsed.announce ?? []
+    const tiers = (parsed.announceList ?? [])
+      .map((tier) => tier.filter((url) => urls.includes(url)))
+      .filter((tier) => tier.length)
+    const listed = new Set(tiers.flat())
+    for (const url of urls) if (!listed.has(url)) tiers.push([url])
+    if (urls.length) torrent.announce = urls[0]
+    if (tiers.length)
+      torrent['announce-list'] = tiers.map((tier) => tier.map((url) => text2arr(url)))
 
     torrent['url-list'] = parsed.urlList || []
 
@@ -49,7 +59,7 @@ class TorrentIdParser {
     }
 
     if (parsed['piece layers']) {
-      torrent['piece layers'] = parsed['piece layers']
+      torrent['piece layers'] = binaryPieceLayers(parsed['piece layers'])
     }
 
     return bencode.encode(torrent)
@@ -203,7 +213,15 @@ class TorrentIdParser {
     }
   }
 
-  #decodeTorrentFile(torrent: Uint8Array | Record<string, unknown>): Instance {
+  /** BEP 9 omits the top-level piece layers. Never use this for full metainfo. */
+  decodeMetadata(bytes: Uint8Array): Instance {
+    return this.#decodeTorrentFile(bytes, true)
+  }
+
+  #decodeTorrentFile(
+    torrent: Uint8Array | Record<string, unknown>,
+    metadataOnly = false
+  ): Instance {
     if (ArrayBuffer.isView(torrent)) {
       // @ts-expect-error bencode.decode accepts Uint8Array at runtime; @types/bencode is outdated
       torrent = bencode.decode(torrent) as Record<string, unknown>
@@ -221,8 +239,16 @@ class TorrentIdParser {
 
     if (hasV2Structure) {
       this.#ensure(info['file tree'], "info['file tree']")
-      this.#ensure(torrentObj['piece layers'], "'piece layers'")
+      if (!metadataOnly) this.#ensure(torrentObj['piece layers'], "'piece layers'")
       this.#ensure(info['meta version'] === 2, "info['meta version'] must be 2 for BitTorrent v2")
+      const size = info['piece length'] as number
+      if (
+        !Number.isSafeInteger(size) ||
+        size < BEP52_BLOCK_SIZE ||
+        !Number.isInteger(Math.log2(size))
+      ) {
+        throw new Error('Invalid v2 piece length')
+      }
     }
 
     if (hasV1Structure) {
@@ -287,11 +313,10 @@ class TorrentIdParser {
       Array.isArray(torrentObj['announce-list']) &&
       (torrentObj['announce-list'] as unknown[]).length > 0
     ) {
-      ;(torrentObj['announce-list'] as Uint8Array[][]).forEach((urls) => {
-        urls.forEach((url) => {
-          result.announce!.push(arr2text(url))
-        })
-      })
+      result.announceList = (torrentObj['announce-list'] as Uint8Array[][]).map((tier) =>
+        tier.map((url) => arr2text(url))
+      )
+      result.announce = result.announceList.flat()
     } else if (torrentObj.announce) {
       result.announce!.push(arr2text(torrentObj.announce as Uint8Array))
     }
@@ -308,13 +333,24 @@ class TorrentIdParser {
     let sum = 0
     let files: Array<Record<string, unknown>>
 
-    if (hasV2Structure && !hasV1Structure) {
-      files = this.#flattenFileTree(info['file tree'] as FileTree)
+    if (hasV2Structure) {
+      result.v2FileLayout = this.#buildV2FileLayout(
+        info['file tree'] as FileTree,
+        info['piece length'] as number
+      )
+    }
+
+    if (result.version === 'v2') {
+      const layout = result.v2FileLayout!
+      files = layout.map(({ path, length }) => ({
+        path: layout.length === 1 && path.length === 1 && path[0] === result.name ? [] : path,
+        length,
+      }))
     } else {
       files = (info.files || [info]) as Array<Record<string, unknown>>
     }
 
-    result.files = files.map((file) => {
+    result.files = files.map((file, index) => {
       const pathParts = ((file['path.utf-8'] || file.path || []) as (string | Uint8Array)[]).map(
         (p) => (ArrayBuffer.isView(p) ? arr2text(p as Uint8Array) : (p as string))
       )
@@ -325,10 +361,14 @@ class TorrentIdParser {
         path: parts.join('/'),
         name,
         length: file.length as number,
-        offset: sum - (file.length as number),
+        offset:
+          result.version === 'v2'
+            ? result.v2FileLayout![index]!.byteOffset
+            : sum - (file.length as number),
       }
       const attr = (file as Record<string, unknown>).attr
       if (typeof attr === 'string') out.attr = attr
+      else if (attr instanceof Uint8Array) out.attr = arr2text(attr)
       return out
     })
 
@@ -344,33 +384,30 @@ class TorrentIdParser {
       result.pieces = this.#splitPieces(info.pieces as Uint8Array)
     }
 
+    if (result.version === 'hybrid') {
+      const layout = result.v2FileLayout!
+      let index = 0
+      for (const file of result.files) {
+        if (file.attr?.includes('p')) {
+          if (
+            file.length !==
+            (result.pieceLength - (file.offset % result.pieceLength)) % result.pieceLength
+          )
+            throw new Error('Invalid hybrid padding')
+          continue
+        }
+        const v2 = layout[index++]
+        const path = info.files ? result.name + '/' + v2?.displayPath : v2?.displayPath
+        if (!v2 || file.length !== v2.length || file.offset !== v2.byteOffset || file.path !== path)
+          throw new Error('Hybrid file layouts do not match')
+      }
+      if (index !== layout.length || result.pieces?.length !== Math.ceil(sum / result.pieceLength))
+        throw new Error('Hybrid file layouts do not match')
+    }
+
     if (torrentObj['piece layers']) {
       result['piece layers'] = torrentObj['piece layers'] as Record<string, Uint8Array>
       this.#attachV2PieceLayout(result, torrentObj['piece layers'] as Record<string, Uint8Array>)
-    }
-
-    if (hasV2Structure && info['file tree']) {
-      result.v2FileLayout = this.#buildV2FileLayout(
-        info['file tree'] as FileTree,
-        result.pieceLength!
-      )
-    }
-
-    /** v2-only: `files[].offset` must match piece-aligned layout (padding between files), not raw concatenation */
-    if (
-      result.version === 'v2' &&
-      result.files &&
-      result.v2FileLayout &&
-      result.files.length === result.v2FileLayout.length
-    ) {
-      const layout = result.v2FileLayout
-      const pl = result.pieceLength!
-      for (let i = 0; i < layout.length; i++) {
-        result.files[i]!.offset = layout[i]!.byteOffset
-      }
-      const last = layout[layout.length - 1]!
-      const lastFile = result.files[result.files.length - 1]!
-      result.lastPieceLength = (last.byteOffset + lastFile.length) % pl || pl
     }
 
     return result
@@ -380,7 +417,7 @@ class TorrentIdParser {
   #attachV2PieceLayout(result: Instance, pieceLayers: Record<string, Uint8Array>): void {
     const byHex: Record<string, Uint8Array[]> = {}
     for (const [key, buf] of Object.entries(pieceLayers)) {
-      const rootHex = this.#piecesRootKeyToHex(key)
+      const rootHex = arr2hex(pieceLayerRoot(key))
       const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf as ArrayBuffer)
       if (u8.length % 32 !== 0) {
         throw new Error(
@@ -393,22 +430,26 @@ class TorrentIdParser {
       }
       byHex[rootHex] = hashes
     }
-    result.pieceLayersByRootHex = byHex
-  }
-
-  /** bencode may use a 64-char hex key or a 32-byte binary string key */
-  #piecesRootKeyToHex(key: string): string {
-    if (/^[a-f0-9]{64}$/i.test(key)) {
-      return key.toLowerCase()
-    }
-    if (key.length === 32) {
-      const u = new Uint8Array(32)
-      for (let i = 0; i < 32; i++) {
-        u[i] = key.charCodeAt(i) & 0xff
+    const pieceLength = result.pieceLength!
+    const checked = new Set<string>()
+    for (const file of result.v2FileLayout ?? []) {
+      if (file.length === 0) continue
+      const root = file.piecesRootHex
+      if (!root) throw new Error('Missing v2 pieces root')
+      const hashes = byHex[root]
+      if (file.length <= pieceLength) {
+        if (hashes) throw new Error('Unexpected piece layer for single-piece file')
+        continue
       }
-      return arr2hex(u)
+      if (hashes?.length !== Math.ceil(file.length / pieceLength)) {
+        throw new Error('Missing or incomplete v2 piece layer')
+      }
+      if (!checked.has(root) && arr2hex(fileRootFromPieceLayer(hashes, pieceLength)) !== root) {
+        throw new Error('Piece layer does not match v2 pieces root')
+      }
+      checked.add(root)
     }
-    throw new Error('Invalid piece layers dictionary key length')
+    result.pieceLayersByRootHex = byHex
   }
 
   #collectV2FilesFromTree(
@@ -467,24 +508,6 @@ class TorrentIdParser {
     return layout
   }
 
-  #flattenFileTree(tree: FileTree, currentPath: string[] = []): Array<Record<string, unknown>> {
-    const files: Array<Record<string, unknown>> = []
-    const names = Object.keys(tree).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
-    for (const name of names) {
-      const entry = tree[name]!
-      const fullPath = [...currentPath, name]
-      if ('length' in (entry as FileTreeEntry)) {
-        files.push({
-          ...(entry as object),
-          'path.utf-8': fullPath,
-        } as Record<string, unknown>)
-      } else {
-        files.push(...this.#flattenFileTree(entry as FileTree, fullPath))
-      }
-    }
-    return files
-  }
-
   #isBlob(obj: unknown): boolean {
     return typeof Blob !== 'undefined' && obj instanceof Blob
   }
@@ -503,6 +526,8 @@ class TorrentIdParser {
 }
 
 const parser = new TorrentIdParser()
+
+export const parseTorrentMetadata = (bytes: Uint8Array): Instance => parser.decodeMetadata(bytes)
 
 const parse = {
   decode: (id: string | Uint8Array | Instance) => parser.decode(id),

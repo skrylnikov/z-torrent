@@ -10,7 +10,13 @@ import ltDontHave from 'lt_donthave'
 import joinIterator from 'join-async-iterator'
 import parallel from 'run-parallel'
 import parallelLimit from 'run-parallel-limit'
-import { parseTorrent, toMagnetURI, toTorrentFile, remote } from '@z-torrent/parse'
+import {
+  parseTorrentMetadata,
+  parseTorrent,
+  toMagnetURI,
+  toTorrentFile,
+  remote,
+} from '@z-torrent/parse'
 
 import randomIterate from 'random-iterate'
 import { pieceSubtreeRootFromBytes } from '@z-torrent/merkle-tree'
@@ -30,7 +36,9 @@ import type { IPSet } from '@z-torrent/utils'
 import type { Discovery, DHTInstance, DiscoveryOptions, PlatformAdapter } from '../interfaces.js'
 import type { TorrentDestroyOpts, TrackerAnnounceOpts, TrackerOpts } from '../client-types.js'
 import type { V2FileLayoutEntry } from '@z-torrent/parse'
-import { buildV2ExpectedPieceRoots, v2IsFirstPieceOfFile } from './v2-piece-roots.js'
+import type { HashWirePayload } from '@z-torrent/protocol'
+import { fetchPieceLayers, hashResponse } from './hash-exchange.js'
+import { buildV2ExpectedPieceRoots } from './v2-piece-roots.js'
 import type { TorrentWire, TorrentForFile } from './types.js'
 
 const debug = debugFactory('@z-torrent/core:torrent')
@@ -120,6 +128,7 @@ export interface ZTorrentClient {
   peerId: string
   torrentPort: number
   maxConns: number
+  secure?: boolean
   utp: boolean
   throttleGroups: ThrottleGroups
   dht?: DHTInstance | null
@@ -175,7 +184,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
   destroyed: boolean
   paused: boolean
   done: boolean
-  metadata: ParsedTorrent | null
+  metadata: Uint8Array | null
   files: File[]
   pieces: Piece[]
   private _amInterested: boolean
@@ -184,7 +193,11 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
   wires: any[]
   private _queue: Peer[]
   private _peers: Map<string, Peer>
-  private _peersLength: number
+  #pendingPeers = new Set<Peer>()
+  #trackerIndex = 0
+  #trackerFailures = 0
+  #discoveryEpoch = 0
+  #explicitTrackers: string[] = []
   received: number
   uploaded: number
   #localDownloadSpeed: (bytes?: number) => number
@@ -196,6 +209,9 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
   infoHash: string = ''
   infoHashBuffer: Uint8Array = new Uint8Array(0)
   infoHashHash: string = ''
+  infoHashV2Hash: string = ''
+  declare v2FileLayout?: V2FileLayoutEntry[]
+  declare pieceLayersByRootHex?: Record<string, Uint8Array[]>
   infoHashV2: string = ''
   infoHashV2Buffer: Uint8Array = new Uint8Array(0)
   version?: 'v1' | 'v2' | 'hybrid'
@@ -216,6 +232,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
   xs?: string | string[]
   #numConns: number = 0
   private _reservations: (any[] | null)[] = []
+  #v2Roots?: Uint8Array[]
   private _hashes: Uint8Array[] = []
   private _idleEmitted: boolean = false
 
@@ -284,7 +301,6 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     this._queue = []
 
     this._peers = new Map()
-    this._peersLength = 0
 
     this.received = 0
     this.uploaded = 0
@@ -309,6 +325,8 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
 
   get downloaded(): number {
     if (!this.bitfield) return 0
+    if (this.version === 'v2' && this.files.length > 1)
+      return this.files.reduce((sum, file) => sum + file.downloaded, 0)
     let downloaded = 0
     for (let index = 0, len = this.pieces.length; index < len; ++index) {
       if (this.bitfield.get(index)) {
@@ -347,7 +365,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
   }
 
   #getQueuedPeerCount(): number {
-    return this._queue.length + (this._peersLength - this.#numConns)
+    return this._peers.size - this.#numConns
   }
 
   async applyTorrentInput(torrentId: string | ArrayBufferView | ParsedTorrent): Promise<void> {
@@ -378,6 +396,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
   #onParsedTorrent(parsedTorrent: ParsedTorrent): void {
     if (this.destroyed) return
 
+    this.#explicitTrackers = [...(parsedTorrent.announce ?? []), ...(this.announce ?? [])]
     this.#processParsedTorrent(parsedTorrent)
 
     if (!this.infoHash) {
@@ -425,7 +444,9 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
       parsedTorrent.private = this.private
     }
 
-    if (Array.isArray(this.announce)) {
+    if (parsedTorrent.private) {
+      parsedTorrent.announce = this.#explicitTrackers
+    } else if (Array.isArray(this.announce)) {
       parsedTorrent.announce = parsedTorrent.announce.concat(this.announce)
     }
 
@@ -451,6 +472,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     parsedTorrent.announce = Array.from(new Set(parsedTorrent.announce)) as string[]
     parsedTorrent.urlList = Array.from(new Set(parsedTorrent.urlList)) as string[]
 
+    if (parsedTorrent.infoHash && parsedTorrent.infoHash !== this.infoHash) this.infoHashHash = ''
     Object.assign(this, parsedTorrent)
 
     this.#applyV2PeerProtocolInfoHash()
@@ -462,6 +484,10 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     }
 
     const magnetOpts = { ...parsedTorrent } as any
+    if (this.version === 'v2' || this.infoHash === this.infoHashV2?.slice(0, 40)) {
+      delete magnetOpts.infoHash
+      delete magnetOpts.infoHashBuffer
+    }
     if (magnetOpts.xs === undefined) delete magnetOpts.xs
     this.magnetURI = toMagnetURI(magnetOpts)
     this.torrentFile = toTorrentFile(parsedTorrent as any)
@@ -470,7 +496,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
   #onListening(): void {
     if (this.destroyed) return
 
-    if (this.client.platform.connectPeer && this.peerAddresses) {
+    if (!this.private && this.client.platform.connectPeer && this.peerAddresses) {
       for (const address of this.peerAddresses) {
         if (this.destroyed) return
         this.addPeer(address)
@@ -483,6 +509,17 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
       if (this.xs) this.#getMetadataFromServer()
       this.#startDiscovery()
     }
+  }
+
+  #retireDiscovery(dropPeers = true): void {
+    const old = this.discovery
+    this.discovery = null
+    if (this._noPeersIntervalId) clearInterval(this._noPeersIntervalId)
+    old?.destroy()
+    if (!dropPeers) return
+    this.#discoveryEpoch++
+    this._queue.length = 0
+    for (const peer of this._peers.values()) peer.destroy()
   }
 
   #startDiscovery(): void {
@@ -516,35 +553,67 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
         ? arr2hex(this.infoHashV2Buffer.subarray(0, 20))
         : undefined
 
-    this.discovery = this.client.platform.createDiscovery({
+    const trackers =
+      this.private && this.client.platform.isBrowser
+        ? this.announce?.filter((url) => /^wss?:\/\//i.test(url))
+        : this.announce
+    const discovery = this.client.platform.createDiscovery({
       infoHash: this.infoHash,
       infoHashV2Truncated: v2Trunc,
-      announce: this.announce,
+      announce: this.private
+        ? trackers?.slice(this.#trackerIndex, this.#trackerIndex + 1)
+        : trackers,
       peerId: this.client.peerId,
       dht: this.private ? false : (this.client.dht ?? false),
       tracker: trackerOpts,
       port: this.client.torrentPort,
       userAgent: USER_AGENT,
-      lsd: this.client.lsd,
+      lsd: !this.private && this.client.lsd,
     } as import('../interfaces.js').DiscoveryOptions)
 
-    this.discovery.on('error', (...args: unknown[]) => {
-      this.#destroyTorrent(args[0] as Error)
+    this.discovery = discovery
+    const switchTracker = (): boolean => {
+      if (
+        !this.private ||
+        !trackers ||
+        trackers.length < 2 ||
+        this.destroyed ||
+        this.discovery !== discovery
+      )
+        return false
+      // After a complete failed pass, let the current tracker's retry timer pace the next pass.
+      if (++this.#trackerFailures >= trackers.length) {
+        this.#trackerFailures = 0
+        return false
+      }
+      this.#trackerIndex = (this.#trackerIndex + 1) % trackers.length
+      this.#retireDiscovery()
+      this.#startDiscovery()
+      return true
+    }
+    discovery.on('trackerError', switchTracker)
+    discovery.on('error', (...args: unknown[]) => {
+      if (this.discovery === discovery && !switchTracker()) this.#destroyTorrent(args[0] as Error)
     })
 
     this.discovery.on('peer', (...args: unknown[]) => {
       const peer = args[0]
       const source = args[1] as string
+      if (this.discovery !== discovery || (this.private && source !== Peer.SOURCE_TRACKER)) {
+        if (typeof peer !== 'string') (peer as Peer)?.destroy()
+        return
+      }
       this.#debug('peer %s discovered via %s', peer, source)
       if (typeof peer === 'string') {
-        if (!this.destroyed) this.addPeer(peer, source)
+        if (!this.destroyed) this.addPeer(peer, source, args[2] === true)
       } else {
-        this.#addWebPeer(peer, source)
+        this.#addWebPeer(peer, source, args[2] === true)
       }
     })
 
     const sources = new Set<string>()
-    if (!this.client.platform.isBrowser && this.client.lsd) sources.add(Peer.SOURCE_LSD)
+    if (!this.private && !this.client.platform.isBrowser && this.client.lsd)
+      sources.add(Peer.SOURCE_LSD)
     if (this.client.utPex && !this.private) sources.add(Peer.SOURCE_UT_PEX)
     const reportNoPeers = (source: string): void => {
       if (this.destroyed) return
@@ -559,6 +628,8 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     this._noPeersIntervalId.unref?.()
 
     this.discovery.on('trackerAnnounce', () => {
+      if (this.discovery !== discovery) return
+      this.#trackerFailures = 0
       this.emit('trackerAnnounce')
       sources.add(Peer.SOURCE_TRACKER)
       // Trackers emit the update before the peers in the same response.
@@ -574,6 +645,11 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     this.discovery.on('warning', (...args: unknown[]) => {
       this.emit('warning', args[0] as Error)
     })
+  }
+
+  #matchesMetadata(parsed: { infoHash?: string; infoHashV2?: string }): boolean {
+    if (this.infoHashV2 && parsed.infoHashV2 !== this.infoHashV2) return false
+    return this.infoHash === this.infoHashV2?.slice(0, 40) || parsed.infoHash === this.infoHash
   }
 
   #getMetadataFromServer(): void {
@@ -622,12 +698,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
         return cb()
       }
 
-      const xsMatches =
-        (parsedTorrent.infoHashV2 &&
-          this.infoHashV2 &&
-          parsedTorrent.infoHashV2 === this.infoHashV2) ||
-        (parsedTorrent.infoHash && this.infoHash && parsedTorrent.infoHash === this.infoHash)
-      if (!xsMatches) {
+      if (!this.#matchesMetadata(parsedTorrent)) {
         this.emit(
           'warning',
           new Error(`got torrent file with incorrect info hash from xs param: ${url}`)
@@ -677,7 +748,6 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     })
 
     this._peers.set(newPeer.id, newPeer)
-    this._peersLength += 1
   }
 
   acceptIncomingPeer(peer: Peer): void {
@@ -689,7 +759,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     this.#registerPeer(peer)
   }
 
-  #addPeer(addr: string, type: string, source: string): Peer | null {
+  #addPeer(addr: string, type: string, source: string, useV2 = false): Peer | null {
     if (this.destroyed) return null
     if (typeof addr === 'string' && !this.#validAddr(addr)) {
       this.#debug('ignoring peer: invalid %s', addr)
@@ -714,6 +784,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
         ? Peer.createUTPOutgoingPeer(addr, this, this.client.throttleGroups, source as any)
         : Peer.createTCPOutgoingPeer(addr, this, this.client.throttleGroups, source as any)
 
+    newPeer.useV2 = useV2
     this.#registerPeer(newPeer)
 
     this._queue.push(newPeer)
@@ -722,7 +793,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     return newPeer
   }
 
-  #addWebPeer(peer: any, source: string): void {
+  #addWebPeer(peer: any, source: string, useV2: boolean): void {
     if (this.destroyed) {
       if (typeof peer !== 'string') peer.destroy()
       return
@@ -743,7 +814,9 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
 
     this.#debug('add peer %s', id)
 
-    const newPeer = Peer.createWebRTCPeer(peer, this, this.client.throttleGroups, source as any)
+    const newPeer = Peer.createWebRTCPeer(peer, this, this.client.throttleGroups, source as any, {
+      useV2,
+    })
 
     this.#registerPeer(newPeer)
   }
@@ -759,7 +832,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
       ;(wire as any).remotePort = parts[1]
     }
 
-    if (this.client.dht && (this.client.dht as any).listening) {
+    if (!this.private && this.client.dht && (this.client.dht as any).listening) {
       wire.on('port', (port: number) => {
         if (this.destroyed || (this.client.dht as any).destroyed) return
         if (!(wire as any).remoteAddress)
@@ -780,10 +853,25 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     }
 
     wire.setKeepAlive(true)
+    let pendingHashRequests = 0
+    wire.on('hash_request', async (request: HashWirePayload) => {
+      if (!wire.v2Swarm && !(wire.extensions.v2 && wire.peerExtensions.v2)) return
+      const { piecesRoot, baseLayer, index, length, proofLayers } = request
+      const args = [piecesRoot, baseLayer, index, length, proofLayers] as const
+      if (pendingHashRequests >= 4) return wire.hashReject(...args)
+      pendingHashRequests++
+      const data = await hashResponse(this, request).catch(() => null)
+      pendingHashRequests--
+      if (wire.destroyed) return
+      if (data) wire.hashes(...args, data)
+      else wire.hashReject(...args)
+    })
 
+    // Local metadata is already verified. Install it synchronously so the first
+    // extended handshake includes metadata_size, even with asynchronous Web Crypto.
     wire.use(
-      createUtMetadata(this.metadata as any, {
-        infoHashV2: this.infoHashV2 || undefined,
+      createUtMetadata(this.metadata ?? undefined, {
+        infoHashV2: this.metadata ? undefined : this.infoHashV2 || undefined,
       })
     )
     ;(wire as any).ut_metadata.on('warning', (err: Error) => {
@@ -794,10 +882,25 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
       ;(wire as any).ut_metadata.on('metadata', async (metadata: any) => {
         this.#debug('got metadata via ut_metadata')
         try {
-          const parsed = await parseTorrent(metadata)
-          this.#onMetadata(parsed as any)
+          const parsed = parseTorrentMetadata(metadata)
+          if (!this.#matchesMetadata(parsed)) throw new Error('Unexpected metadata info hash')
+          if (parsed.v2FileLayout) {
+            if (parsed.version === 'hybrid' && !this.infoHashV2 && !wire.v2Swarm) {
+              // A legacy btih peer may only provide BEP 9. Stay in the v1 swarm.
+              parsed.version = 'v1'
+              delete parsed.infoHashV2
+              delete parsed.infoHashV2Buffer
+            } else {
+              parsed['piece layers'] = await fetchPieceLayers(wire, parsed)
+              this.#onMetadata((await parseTorrent(toTorrentFile(parsed))) as ParsedTorrent)
+              return
+            }
+          }
+          this.#onMetadata(parsed as ParsedTorrent)
         } catch (err) {
-          this.#destroyTorrent(err as Error)
+          if (this.destroyed || this.metadata) return
+          this.emit('warning', err)
+          wire.destroy()
         }
       })
       ;(wire as any).ut_metadata.fetch()
@@ -935,7 +1038,15 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
         cb: (err?: Error, chunk?: Uint8Array) => void
       ) => {
         if (length > MAX_BLOCK_LENGTH) return wire.destroy()
-        if ((this.pieces as any[])[index]) return
+        if (
+          index >= this.pieces.length ||
+          this.pieces[index] ||
+          !length ||
+          offset + length >
+            (index === this.pieces.length - 1 ? this.lastPieceLength : this.pieceLength)
+        ) {
+          return cb(new Error('Requested block unavailable'))
+        }
         this.store!.get(index, { offset, length }, cb)
       }
     )
@@ -947,7 +1058,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     this.#updateWireInterest(wire)
 
     const dht = this.client.dht as { listening?: boolean; address?: () => { port: number } } | null
-    if ((wire as any).peerExtensions?.dht && dht?.listening) {
+    if (!this.private && (wire as any).peerExtensions?.dht && dht?.listening) {
       wire.port(dht.address!().port)
     }
 
@@ -982,7 +1093,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
   }
 
   #updateWireWrapper(): void {
-    if (this.destroyed || !this.bitfield) return
+    if (!this.ready || this.destroyed || !this.bitfield) return
     let enqueued = 0
     let anyProgress = true
     while (anyProgress && enqueued < MAX_REQUESTS_PER_UPDATE) {
@@ -1036,7 +1147,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
       : getBlockPipelineLength(wire, PIPELINE_MAX_DURATION)
 
     if ((wire.requests?.length ?? 0) >= minOutstanding) return false
-    if ((wire as any).peerChoking) return false
+    if (wire.peerChoking && !wire.peerAllowedFastSet?.length) return false
 
     const selections = this.#selections
     if (!selections) return false
@@ -1056,6 +1167,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
           ascending ? piece <= end : piece >= start;
           ascending ? piece++ : piece--
         ) {
+          if (wire.peerChoking && !wire.peerAllowedFastSet.includes(piece)) continue
           if (!wire.peerPieces?.get(piece)) continue
           if (this.bitfield!.get(piece)) continue
           if (this.#request(wire, piece, (this._critical as any)?.[piece] || false)) return true
@@ -1066,13 +1178,22 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
   }
 
   async #verifyPieceBufferForVersion(index: number, u8: Uint8Array): Promise<boolean> {
-    if (this.version === 'v2') {
-      const layout = (this as unknown as ParsedTorrent).v2FileLayout
-      const exp = (this._hashes as Uint8Array[])[index]
-      if (!layout?.length || !exp) return false
-      const first = v2IsFirstPieceOfFile(layout, this.pieceLength, index)
-      const computed = pieceSubtreeRootFromBytes(u8, this.pieceLength, first)
-      return equal(computed, exp)
+    if (this.#v2Roots) {
+      const layout = this.v2FileLayout!
+      const file = layout.find((f) => f.length && index >= f.startPiece && index <= f.endPiece)
+      const expected = this.#v2Roots[index]
+      if (!file || !expected) return false
+      const length = Math.min(
+        file.length + file.byteOffset - index * this.pieceLength,
+        this.pieceLength
+      )
+      const computed = pieceSubtreeRootFromBytes(
+        u8.subarray(0, length),
+        this.pieceLength,
+        index === file.startPiece
+      )
+      if (!equal(computed, expected)) return false
+      if (this.version === 'v2') return true
     }
     const hex = await hash(u8 as Uint8Array<ArrayBuffer>, 'hex')
     const expected = (this._hashes as any)[index]
@@ -1104,8 +1225,6 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
 
     wire.request(index, chunkOffset, chunkLength, async (err: Error | null, chunk?: Uint8Array) => {
       if (this.destroyed) return
-      if (!this.ready)
-        return this.once('ready', () => wire.request(index, chunkOffset, chunkLength, arguments[3]))
       if (resArr[i] === wire) resArr[i] = null
       if (piece !== (this.pieces as any[])[index]) return queueMicrotask(() => this.#update())
 
@@ -1162,12 +1281,14 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
 
     const metadata = parsedTorrent as ParsedTorrent
     if (metadata && (metadata.infoHash || metadata.infoHashV2)) {
+      if (metadata.private && this.private === undefined && this.discovery) this.#retireDiscovery()
+      if (metadata.version === 'hybrid' && this.discovery) this.#retireDiscovery(false)
       this.#processParsedTorrent(metadata)
     }
 
-    if (this.version === 'v2') {
-      const layout = (this as unknown as ParsedTorrent).v2FileLayout
-      const plm = (this as unknown as ParsedTorrent).pieceLayersByRootHex
+    if (this.version === 'v2' || this.version === 'hybrid') {
+      const layout = this.v2FileLayout
+      const plm = this.pieceLayersByRootHex
       if (!layout?.length || !plm) {
         return this.#destroyTorrent(
           new Error('Invalid BitTorrent v2 torrent: missing v2 file layout or piece layers')
@@ -1175,13 +1296,14 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
       }
       try {
         const roots = buildV2ExpectedPieceRoots(layout, this.pieceLength, plm)
-        this.pieces = roots as unknown as Piece[]
+        this.#v2Roots = roots
+        if (this.version === 'v2') this.pieces = roots as unknown as Piece[]
       } catch (err) {
         return this.#destroyTorrent(err as Error)
       }
     }
 
-    this.metadata = this.torrentFile as any
+    this.metadata = this.torrentFile
 
     if (this.client.enableWebSeeds && this.urlList) {
       this.urlList.forEach((url) => {
@@ -1200,7 +1322,10 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
         torrent: this,
         path: this.path,
         files: this.files,
-        length: this.length,
+        length:
+          this.version === 'v2'
+            ? (this.pieces.length - 1) * this.pieceLength + this.lastPieceLength
+            : this.length,
         name: this.name + ' - ' + this.infoHash.slice(0, 8),
         addUID: this.addUID,
         rootDir: this.rootDir,
@@ -1336,6 +1461,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     this.wires.forEach((wire) => {
       if (!wire.destroyed) this.#onWireWithMetadata(wire)
     })
+    this.#update()
     this.#checkDone()
   }
 
@@ -1402,6 +1528,18 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     if (!Array.isArray(streams)) streams = [streams]
     if (!cb) cb = () => {}
     try {
+      const layout = this.v2FileLayout
+      if (layout && streams.length === layout.length) {
+        const aligned = []
+        let offset = 0
+        for (const [index, file] of layout.entries()) {
+          if (file.byteOffset > offset) aligned.push([new Uint8Array(file.byteOffset - offset)])
+          aligned.push(streams[index])
+          offset = file.byteOffset + file.length
+        }
+        if (this.length > offset) aligned.push([new Uint8Array(this.length - offset)])
+        streams = aligned
+      }
       await chunkStoreWrite(this.store, joinIterator(streams), {
         chunkLength: this.pieceLength,
       })
@@ -1497,9 +1635,14 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
       '_drain numConns %s maxConns %s _peersLength %s',
       this.#numConns,
       this.client.maxConns,
-      this._peersLength
+      this._peers.size
     )
-    if (!connectPeer || this.destroyed || this.paused || this.#numConns >= this.client.maxConns) {
+    if (
+      !connectPeer ||
+      this.destroyed ||
+      this.paused ||
+      this.#numConns + this.#pendingPeers.size >= this.client.maxConns
+    ) {
       return
     }
     this.#debug(
@@ -1509,40 +1652,45 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
       this.client.maxConns
     )
 
-    const peer = this._queue.shift()
+    let peer = this._queue.shift()
+    while (peer?.destroyed) peer = this._queue.shift()
     if (!peer) return
+    const epoch = this.#discoveryEpoch
 
     this.#debug('%s connect attempt to %s', peer.type, peer.addr)
 
     const parts = addrToIPPort(peer.addr!)
-    const conn = connectPeer(
-      { host: parts[0], port: parts[1] },
-      this.client.utp && peer.type === Peer.TYPE_UTP_OUTGOING ? 'utp' : 'tcp',
-      this.client
-    ) as {
-      once(event: string, fn: (...args: unknown[]) => void): void
-      on(event: string, fn: (...args: unknown[]) => void): void
-    } | null
+    const type = this.client.utp && peer.type === Peer.TYPE_UTP_OUTGOING ? 'utp' : 'tcp'
+    let conn: { once(event: string, fn: (...args: unknown[]) => void): void } | null
+    try {
+      conn = connectPeer({ host: parts[0], port: parts[1] }, type, this.client) as typeof conn
+    } catch (error) {
+      peer.destroy(error as Error)
+      if (type === 'utp') this.#addPeer(peer.addr!, 'tcp', peer.source!, peer.useV2)
+      return
+    }
 
-    if (!conn) return
-
+    if (!conn) return peer.destroy()
+    this.#pendingPeers.add(peer)
     peer.conn = conn
 
     let connected = false
     conn.once('connect', () => {
+      this.#pendingPeers.delete(peer)
       connected = true
-      if (!this.destroyed) peer.onConnect()
+      if (!this.destroyed && !peer.destroyed) peer.onConnect()
     })
     conn.once('error', (...args: unknown[]) => {
       peer.destroy(args[0] as Error)
     })
     peer.startConnectTimeout()
 
-    conn.on('close', () => {
-      if (this.destroyed) return
+    conn.once('close', () => {
+      if (!connected) peer.destroy()
+      if (this.destroyed || epoch !== this.#discoveryEpoch) return
 
       if (!connected && peer.type === Peer.TYPE_UTP_OUTGOING) {
-        this.#addPeer(peer.addr!, 'tcp', peer.source!)
+        this.#addPeer(peer.addr!, 'tcp', peer.source!, peer.useV2)
         return
       }
 
@@ -1560,9 +1708,9 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
       )
 
       const reconnectTimeout = setTimeout(() => {
-        if (this.destroyed) return
+        if (this.destroyed || epoch !== this.#discoveryEpoch) return
         const type = this.client.utp && peer.type === Peer.TYPE_UTP_OUTGOING ? 'utp' : 'tcp'
-        const newPeer = this.#addPeer(peer.addr!, type, peer.source!)
+        const newPeer = this.#addPeer(peer.addr!, type, peer.source!, peer.useV2)
         if (newPeer) newPeer.retries = peer.retries + 1
       }, ms)
       if ((reconnectTimeout as any).unref) (reconnectTimeout as any).unref()
@@ -1655,10 +1803,11 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     this.#destroyTorrent(undefined, opts ?? undefined, cb)
   }
 
-  addPeer(peer: string, source?: string): boolean {
+  addPeer(peer: string, source?: string, useV2 = false): boolean {
     if (this.destroyed) throw new Error('torrent is destroyed')
     if (!this.infoHash) throw new Error('addPeer() must not be called before the `infoHash` event')
 
+    if (this.private && source !== Peer.SOURCE_TRACKER) return false
     let host: string | undefined
     try {
       const parts = addrToIPPort(peer)
@@ -1676,7 +1825,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     }
 
     const type = this.client.utp && this.#isIPv4(host) ? 'utp' : 'tcp'
-    const wasAdded = !!this.#addPeer(peer, type, source ?? 'manual')
+    const wasAdded = !!this.#addPeer(peer, type, source ?? 'manual', useV2 && !!this.infoHashV2)
 
     if (wasAdded) this.emit('peer', peer)
     else this.emit('invalidPeer', peer)
@@ -1701,7 +1850,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
 
     if (this._peers.has(id)) {
       this._peers.delete(id)
-      this._peersLength -= 1
+      this.#pendingPeers.delete(peerObj)
     }
 
     this.#drain()

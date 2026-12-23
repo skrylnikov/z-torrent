@@ -29,12 +29,6 @@ const SOURCE_UT_PEX = 'ut_pex'
 
 const debug = debugFactory('@z-torrent/core:peer')
 
-let secure = false
-
-export const enableSecure = (): void => {
-  secure = true
-}
-
 type PeerType = 'tcpIncoming' | 'tcpOutgoing' | 'utpIncoming' | 'utpOutgoing' | 'webrtc' | 'webSeed'
 type PeerSource = 'manual' | 'tracker' | 'dht' | 'lsd' | 'ut_pex'
 
@@ -44,6 +38,8 @@ export interface ThrottleGroups {
 }
 
 interface PeerOptions {
+  useV2?: boolean
+  secure?: boolean
   connectTimeoutTcp?: number
   connectTimeoutUtp?: number
   connectTimeoutWebRtc?: number
@@ -53,9 +49,11 @@ interface PeerOptions {
 export interface PeerSwarm extends TorrentWire {
   destroyed: boolean
   infoHash: string
+  infoHashV2?: string
   infoHashHash?: string
+  infoHashV2Hash?: string
   private?: boolean
-  client: { peerId: string; dht?: DHTInstance | null }
+  client: { peerId: string; secure?: boolean; dht?: DHTInstance | null }
   handleWire(wire: unknown, addr?: string): void
   removePeer(id: string): void
 }
@@ -84,11 +82,15 @@ export class Peer extends EventEmitter {
   sentPe3: boolean
   sentPe4: boolean
   sentHandshake: boolean
+  readonly secure: boolean
+  useV2 = false
 
   constructor(id: string, type: PeerType, opts: PeerOptions = {}) {
     super()
 
     this.id = id
+    this.useV2 = opts.useV2 ?? false
+    this.secure = opts.secure ?? false
     this.type = type
 
     debug('new %s Peer %s', type, id)
@@ -139,6 +141,7 @@ export class Peer extends EventEmitter {
       this.destroy(err)
     })
 
+    const secure = this.swarm?.client.secure ?? this.secure
     const wire = (this.wire = new Wire(this.type as any, this.retries, secure) as any)
 
     wire.once('end', () => {
@@ -199,22 +202,27 @@ export class Peer extends EventEmitter {
     this.sendPe3()
   }
 
+  #handshakeHash(): string {
+    return this.useV2 ? this.swarm!.infoHashV2!.slice(0, 40) : this.swarm!.infoHash
+  }
+
   sendPe3(): void {
-    this.wire!.sendPe3(this.swarm!.infoHash)
+    void this.wire!.sendPe3(this.#handshakeHash()).catch((err: Error) => this.destroy(err))
     this.sentPe3 = true
   }
 
   onPe3(infoHashHash: string): void {
     if (this.swarm) {
-      if (this.swarm.infoHashHash !== infoHashHash) {
-        this.destroy(new Error('unexpected crypto handshake info hash for this swarm'))
+      this.useV2 = this.swarm.infoHashV2Hash === infoHashHash
+      if (!this.useV2 && this.swarm.infoHashHash !== infoHashHash) {
+        return this.destroy(new Error('unexpected crypto handshake info hash for this swarm'))
       }
       this.sendPe4()
     }
   }
 
   sendPe4(): void {
-    this.wire!.sendPe4(this.swarm!.infoHash)
+    void this.wire!.sendPe4(this.#handshakeHash()).catch((err: Error) => this.destroy(err))
     this.sentPe4 = true
   }
 
@@ -265,7 +273,9 @@ export class Peer extends EventEmitter {
     if (this.swarm.destroyed) {
       return this.destroy(new Error('swarm already destroyed'))
     }
-    if (infoHash !== this.swarm.infoHash) {
+    this.useV2 = infoHash === this.swarm.infoHashV2?.slice(0, 40)
+    this.wire!.v2Swarm = this.useV2
+    if (!this.useV2 && infoHash !== this.swarm.infoHash) {
       return this.destroy(new Error('unexpected handshake info hash for this swarm'))
     }
     if (peerId === this.swarm.client.peerId) {
@@ -293,8 +303,9 @@ export class Peer extends EventEmitter {
     const opts = {
       dht: this.swarm!.private ? false : !!this.swarm!.client.dht,
       fast: true,
+      v2: !!this.swarm!.infoHashV2 && this.#handshakeHash() !== this.swarm!.infoHashV2.slice(0, 40),
     }
-    this.wire!.handshake(this.swarm!.infoHash, this.swarm!.client.peerId, opts)
+    this.wire!.handshake(this.#handshakeHash(), this.swarm!.client.peerId, opts)
     this.sentHandshake = true
   }
 
@@ -341,7 +352,8 @@ export class Peer extends EventEmitter {
     this.wire = null
 
     if (swarm && wire) {
-      arrayRemove(swarm.wires, swarm.wires.indexOf(wire))
+      const index = swarm.wires.indexOf(wire)
+      if (index >= 0) arrayRemove(swarm.wires, index)
     }
     if (conn) {
       conn.on('error', () => {})

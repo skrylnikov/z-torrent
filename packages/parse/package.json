@@ -14,6 +14,7 @@
     "@noble/hashes": "^1.8.0",
     "bencode": "^4.0.0",
     "@z-torrent/magnet": "workspace:*",
+    "@z-torrent/merkle-tree": "workspace:*",
     "uint8-util": "^2.2.6"
   },
   "keywords": [

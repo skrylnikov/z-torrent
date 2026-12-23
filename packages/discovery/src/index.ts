@@ -70,7 +70,11 @@ export class Discovery extends EventEmitter {
   #onDHTPeer = (peer: DHTPeer, infoHash: Uint8Array) => {
     const id = normalizeHexId(infoHash)
     if (id !== this.infoHash && id !== this.#infoHashV2Truncated) return
-    this.emit('peer', `${peer.host}:${peer.port}`, 'dht')
+    this.emit('peer', `${peer.host}:${peer.port}`, 'dht', id === this.#infoHashV2Truncated)
+  }
+
+  #onTrackerV2Peer = (peer: string): void => {
+    this.emit('peer', peer, 'tracker', true)
   }
 
   #onTrackerPeer = (peer: string) => {
@@ -204,6 +208,7 @@ export class Discovery extends EventEmitter {
       t.removeListener('warning', this.#onWarning)
       t.removeListener('error', this.#onError)
       t.removeListener('peer', this.#onTrackerPeer)
+      t.removeListener('peer', this.#onTrackerV2Peer)
       t.removeListener('update', this.#onTrackerAnnounce)
       tasks.push((taskCb) => {
         t.destroy(() => taskCb(null))
@@ -259,9 +264,10 @@ export class Discovery extends EventEmitter {
     })
 
     const tracker = new Client(opts)
+    tracker.on('trackerError', (err: Error) => this.emit('trackerError', err))
     tracker.on('warning', this.#onWarning)
     tracker.on('error', this.#onError)
-    tracker.on('peer', this.#onTrackerPeer)
+    tracker.on('peer', infoHashHex === this.infoHash ? this.#onTrackerPeer : this.#onTrackerV2Peer)
     tracker.on('update', this.#onTrackerAnnounce)
     tracker.setInterval(this.#intervalMs)
     tracker.start()

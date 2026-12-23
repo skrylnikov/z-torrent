@@ -98,10 +98,10 @@ export class WebSocketTracker extends Tracker {
   }
 
   destroy(cb?: () => void): void {
+    clearTimeout(this.reconnectTimer!)
     if (this.destroyed) return cb?.()
     this.destroyed = true
     clearInterval(this.interval!)
-    clearTimeout(this.reconnectTimer!)
     for (const peerId in this.peers) {
       const peer = this.peers[peerId]
       clearTimeout(peer.trackerTimeout)
@@ -226,6 +226,7 @@ export class WebSocketTracker extends Tracker {
     )
     const failure = data['failure reason']
     if (failure) {
+      this.client.emit('trackerError', new Error(failure))
       this.client.emit('warning', new Error(failure))
       return
     }
@@ -407,13 +408,15 @@ export class WebSocketTracker extends Tracker {
     if (this.destroyed) return
     this.destroy()
     this._startReconnectTimer()
+    this.client.emit('trackerError', new Error('Tracker socket closed'))
   }
 
   _onSocketError(err: Error): void {
     if (this.destroyed) return
     this.destroy()
-    this.client.emit('warning', err)
     this._startReconnectTimer()
+    this.client.emit('trackerError', err)
+    this.client.emit('warning', err)
   }
 
   _startReconnectTimer(): void {

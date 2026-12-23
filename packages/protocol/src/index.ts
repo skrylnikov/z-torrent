@@ -32,11 +32,11 @@ const DH_PRIME =
   'ffffffffffffffffc90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63b139b22514a08798e3404ddef9519b3cd3a431b302b0a6df25f14374fe1356d6d51c245e485b576625e7ec6f44c42e9a63a36210000000000090563'
 const DH_GENERATOR = 2
 const VC = new Uint8Array([0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
-const CRYPTO_PROVIDE = new Uint8Array([0x00, 0x00, 0x01, 0x02])
+const CRYPTO_PROVIDE = new Uint8Array([0x00, 0x00, 0x00, 0x02])
 const CRYPTO_SELECT = new Uint8Array([0x00, 0x00, 0x00, 0x02]) // always try to choose RC4 encryption instead of plaintext
 
 function xor(a: Uint8Array, b: Uint8Array): Uint8Array {
-  for (let len = a.length; len--; ) a[len] ^= b[len]
+  for (let len = a.length; len--;) a[len] ^= b[len]
   return a
 }
 
@@ -177,7 +177,7 @@ class Wire extends Duplex {
   _finished: boolean
 
   _parserSize: number
-  _parser: ((buffer: Uint8Array) => void) | null
+  _parser: ((buffer: Uint8Array) => void | Promise<void>) | null
 
   _buffer: Uint8Array[]
   _bufferSize: number
@@ -187,7 +187,6 @@ class Wire extends Duplex {
   _myPubKey: string | null
   _peerPubKey: string | null
   _sharedSecret: string | null
-  _peerCryptoProvide: number[]
   _cryptoHandshakeDone: boolean
 
   _cryptoSyncPattern: Uint8Array | null
@@ -276,7 +275,6 @@ class Wire extends Duplex {
     }
     this._peerPubKey = null // peer's DH public key
     this._sharedSecret = null // shared DH secret
-    this._peerCryptoProvide = [] // encryption methods provided by peer; we expect this to always contain 0x02
     this._cryptoHandshakeDone = false
 
     this._cryptoSyncPattern = null // the pattern to search for when resynchronizing after receiving pe1/pe2
@@ -413,7 +411,9 @@ class Wire extends Duplex {
 
   async sendPe4(infoHash: string): Promise<void> {
     await this.setEncrypt(this._sharedSecret!, infoHash)
+  }
 
+  _sendCryptoSelection(): void {
     const padDLen = new DataView(randomBytes(2).buffer).getUint16(0) % 512
     const padDBuffer = randomBytes(padDLen)
     let vcAndSelectBuffer: Uint8Array = new Uint8Array(8 + 4 + 2 + padDLen)
@@ -641,9 +641,11 @@ class Wire extends Duplex {
     this._message(0x11, [index], null)
   }
 
-  /** BEP 52: hash wire messages require v2 bit negotiated on both handshakes (reserved byte). */
+  /** A direct v2 handshake uses the truncated SHA-256 without requiring a hybrid upgrade. */
+  v2Swarm = false
+
   _assertBep52HashWire(): void {
-    if (!this.extensions.v2 || !this.peerExtensions.v2) {
+    if (!this.v2Swarm && (!this.extensions.v2 || !this.peerExtensions.v2)) {
       throw new Error(
         'BEP 52 hash wire messages require v2 support on both sides (handshake reserved bit 0x10)'
       )
@@ -867,13 +869,9 @@ class Wire extends Duplex {
       return
     }
 
-    for (const provideByte of peerProvideBuffer.values()) {
-      if (provideByte !== 0) {
-        this._peerCryptoProvide.push(provideByte)
-      }
-    }
-    if (this._peerCryptoProvide.includes(2)) {
+    if ((getUint32(peerProvideBuffer) & 2) !== 0) {
       this._encryptionMethod = 2
+      this._sendCryptoSelection()
     } else {
       this._debug('Error: RC4 encryption method not provided by peer')
       this.destroy()
@@ -881,10 +879,11 @@ class Wire extends Duplex {
   }
 
   _onPe4(peerSelectBuffer: Uint8Array): void {
-    this._encryptionMethod = peerSelectBuffer[3]
-    if (!CRYPTO_PROVIDE.includes(this._encryptionMethod)) {
+    this._encryptionMethod = getUint32(peerSelectBuffer)
+    if (this._encryptionMethod !== 2) {
       this._debug('Error: peer selected invalid crypto method')
       this.destroy()
+      return
     }
     this._cryptoHandshakeDone = true
     this._debug('crypto handshake done')
@@ -1008,7 +1007,8 @@ class Wire extends Duplex {
 
   _onCancel(index: number, offset: number, length: number): void {
     this._debug('got cancel index=%d offset=%d length=%d', index, offset, length)
-    this._pull(this.peerRequests, index, offset, length)
+    const request = this._pull(this.peerRequests, index, offset, length)
+    if (request && this.hasFast) this._message(0x10, [index, offset, length], null)
     this.emit('cancel', index, offset, length)
   }
 
@@ -1136,36 +1136,52 @@ class Wire extends Duplex {
     if (this._buffer.length > 1) {
       this._buffer = [concat(this._buffer, this._bufferSize)]
     }
-    // now this._buffer is an array containing a single Buffer
-    if (this._cryptoSyncPattern) {
-      const index = indexOfPattern(this._buffer[0], this._cryptoSyncPattern)
-      if (index !== -1) {
-        this._buffer[0] = this._buffer[0].slice(index + this._cryptoSyncPattern.length)
-        this._bufferSize -= index + this._cryptoSyncPattern.length
-        this._cryptoSyncPattern = null
-      } else if (
-        this._bufferSize + data.length >
-        this._waitMaxBytes! + this._cryptoSyncPattern.length
-      ) {
-        this._debug('Error: could not resynchronize')
-        this.destroy()
-        return
+    this._drainInput(cb)
+  }
+
+  _drainInput(cb: (err?: Error | null) => void): void {
+    try {
+      while (!this.destroyed && !this._finished) {
+        const buffer = this._buffer[0] ?? new Uint8Array()
+        if (this._cryptoSyncPattern) {
+          const index = indexOfPattern(buffer, this._cryptoSyncPattern)
+          const limit = this._waitMaxBytes!
+          if (
+            index > limit ||
+            (index === -1 && buffer.length >= limit + this._cryptoSyncPattern.length)
+          )
+            throw new Error('Could not synchronize PE handshake')
+          if (index === -1) break
+          const consumed = index + this._cryptoSyncPattern.length
+          this._bufferSize -= consumed
+          this._buffer = [buffer.subarray(consumed)]
+          this._cryptoSyncPattern = null
+          continue
+        }
+        const size = this._parserSize
+        if (this._bufferSize < size) break
+        this._bufferSize -= size
+        this._buffer = this._bufferSize ? [buffer.subarray(size)] : []
+        const pending = this._parser!(buffer.subarray(0, size))
+        if (pending) {
+          pending.then(() => this._drainInput(cb), cb)
+          return
+        }
       }
+    } catch (error) {
+      cb(error as Error)
+      return
     }
+    cb(null)
+  }
 
-    while (this._bufferSize >= this._parserSize && !this._cryptoSyncPattern) {
-      if (this._parserSize === 0) {
-        this._parser!(new Uint8Array())
-      } else {
-        const buffer = this._buffer[0]
-
-        this._bufferSize -= this._parserSize
-        this._buffer = this._bufferSize ? [buffer.subarray(this._parserSize)] : []
-        this._parser!(buffer.subarray(0, this._parserSize))
-      }
-    }
-
-    cb(null) // Signal that we're ready for more data
+  _resumeHandshake(initial?: Uint8Array): void {
+    if (!this._cryptoHandshakeDone) return
+    const remainder = this._bufferSize ? this._decrypt(this._buffer[0]) : new Uint8Array()
+    const bytes = initial?.length ? concat([initial, remainder]) : remainder
+    this._bufferSize = bytes.length
+    this._buffer = bytes.length ? [bytes] : []
+    this._parseHandshake()
   }
 
   _callback(request: Request | null, err: Error | null, buffer: Uint8Array | null): void {
@@ -1199,7 +1215,7 @@ class Wire extends Duplex {
     if (this._timeoutUnref && this._timeout?.unref) this._timeout.unref()
   }
 
-  _parse(size: number, parser: (buffer: Uint8Array) => void): void {
+  _parse(size: number, parser: (buffer: Uint8Array) => void | Promise<void>): void {
     this._parserSize = size
     this._parser = parser
   }
@@ -1267,20 +1283,19 @@ class Wire extends Duplex {
   }
 
   _determineHandshakeType(): void {
-    this._parse(1, (pstrLenBuffer) => {
-      const pstrlen = pstrLenBuffer[0]
-      if (pstrlen === 19) {
-        this._parse(pstrlen + 48, this._onHandshakeBuffer)
+    this._parse(MESSAGE_PROTOCOL.length, (prefix) => {
+      if (equal(prefix, MESSAGE_PROTOCOL)) {
+        this._parse(48, (rest) => this._onHandshakeBuffer(concat([prefix.subarray(1), rest])))
       } else {
-        this._parsePe1(pstrLenBuffer)
+        this._parsePe1(prefix)
       }
     })
   }
 
   _parsePe1(pubKeyPrefix: Uint8Array): void {
-    this._parse(95, (pubKeySuffix) => {
+    this._parse(96 - pubKeyPrefix.length, (pubKeySuffix) => {
       this._onPe1(concat([pubKeyPrefix, pubKeySuffix]))
-      this._parsePe3()
+      return this._parsePe3()
     })
   }
 
@@ -1301,7 +1316,7 @@ class Wire extends Duplex {
     // synchronize on HASH('req1', S)
     this._parseUntil(hash1Buffer, 512)
     this._parse(20, async (buffer) => {
-      this._onPe3(buffer)
+      await this._onPe3(buffer)
       if (!this._setGenerators) {
         // Wait until generators have been set
         await new Promise<void>((resolve) => this.once('_generators', resolve))
@@ -1315,6 +1330,7 @@ class Wire extends Duplex {
       const vcBuffer = this._decryptHandshake(buffer.slice(0, 8))
       const peerProvideBuffer = this._decryptHandshake(buffer.slice(8, 12))
       const padCLen = new DataView(this._decryptHandshake(buffer.slice(12, 14)).buffer).getUint16(0)
+      if (padCLen > 512) throw new Error('Invalid PE padding')
       this._parse(padCLen, (padCBuffer) => {
         padCBuffer = this._decryptHandshake(padCBuffer)
         this._parse(2, (iaLenBuf) => {
@@ -1322,13 +1338,7 @@ class Wire extends Duplex {
           this._parse(iaLen, (iaBuffer) => {
             iaBuffer = this._decryptHandshake(iaBuffer)
             this._onPe3Encrypted(vcBuffer, peerProvideBuffer, padCBuffer, iaBuffer)
-            const pstrlen = iaLen ? iaBuffer[0] : null
-            const protocol = iaLen ? iaBuffer.slice(1, 20) : null
-            if (pstrlen === 19 && arr2text(protocol!) === 'BitTorrent protocol') {
-              this._onHandshakeBuffer(iaBuffer.slice(1))
-            } else {
-              this._parseHandshake()
-            }
+            this._resumeHandshake(iaBuffer)
           })
         })
       })
@@ -1344,10 +1354,11 @@ class Wire extends Duplex {
     this._parse(6, (buffer) => {
       const peerSelectBuffer = this._decryptHandshake(buffer.slice(0, 4))
       const padDLen = new DataView(this._decryptHandshake(buffer.slice(4, 6)).buffer).getUint16(0)
+      if (padDLen > 512) throw new Error('Invalid PE padding')
       this._parse(padDLen, (padDBuf) => {
         this._decryptHandshake(padDBuf)
         this._onPe4(peerSelectBuffer)
-        this._parseHandshake()
+        this._resumeHandshake()
       })
     })
   }

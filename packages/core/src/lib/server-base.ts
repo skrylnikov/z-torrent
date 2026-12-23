@@ -1,6 +1,7 @@
 import escapeHtml from 'escape-html'
 import rangeParser from 'range-parser'
 
+import { encodeFilePath } from './file-url.js'
 import type { File } from './file.js'
 import type { ZTManifest } from '../types/manifest.js'
 
@@ -124,7 +125,7 @@ export abstract class ServerBase {
       .map(
         (file) =>
           `<li>
-        <a href="${escapeHtml(pathname)}/${torrent.infoHash}/${escapeHtml(file.path)}">
+        <a href="${escapeHtml(pathname)}/${torrent.infoHash}/${escapeHtml(encodeFilePath(file.path))}">
           ${escapeHtml(file.path)}
         </a>
         (${escapeHtml(String(file.length))} bytes)
@@ -181,7 +182,14 @@ export abstract class ServerBase {
       res.headers['Content-Disposition'] = `inline; filename*=UTF-8''${encodeRFC5987(file.name)}`
     }
 
-    let range = rangeParser(file.length, req.headers.range || '')
+    const range = rangeParser(file.length, req.headers.range || '')
+    if (range === -1) {
+      res.status = 416
+      res.headers['Content-Range'] = `bytes */${file.length}`
+      res.headers['Content-Length'] = 0
+      res.body = ''
+      return res
+    }
 
     if (Array.isArray(range)) {
       res.status = 206
@@ -288,7 +296,12 @@ export abstract class ServerBase {
 
       const pathParts = pathname.split('/')
       const infoHash = pathParts[0]
-      const filePath = decodeURI(pathParts.slice(1).join('/'))
+      let filePath: string
+      try {
+        filePath = pathParts.slice(1).map(decodeURIComponent).join('/')
+      } catch {
+        return { ...res, status: 400, body: '' }
+      }
 
       const torrent = await this.client.get(infoHash)
       if (!infoHash || !torrent) {

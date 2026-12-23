@@ -42,15 +42,15 @@ export function parseUdpRequest(msg: Uint8Array | Buffer, rinfo: RemoteInfo): Pa
   } else if (params.action === common.ACTIONS.ANNOUNCE) {
     params.info_hash = bufferMsg.slice(16, 36).toString('hex')
     params.peer_id = bufferMsg.slice(36, 56).toString('hex')
-    params.downloaded = fromUInt64(bufferMsg.slice(56, 64))
-    params.left = fromUInt64(bufferMsg.slice(64, 72))
-    params.uploaded = fromUInt64(bufferMsg.slice(72, 80))
+    params.downloaded = Number(bufferMsg.readBigUInt64BE(56))
+    params.left = Number(bufferMsg.readBigUInt64BE(64))
+    params.uploaded = Number(bufferMsg.readBigUInt64BE(72))
 
     params.event = common.EVENT_IDS[bufferMsg.readUInt32BE(80)]
     if (!params.event) throw new Error('invalid event')
 
     const ip = bufferMsg.readUInt32BE(84)
-    params.ip = ip ? ipLib.toString([ip]) : rinfo.address
+    params.ip = ip ? ipLib.fromLong(ip) : rinfo.address
 
     params.key = bufferMsg.readUInt32BE(88)
 
@@ -74,15 +74,4 @@ export function parseUdpRequest(msg: Uint8Array | Buffer, rinfo: RemoteInfo): Pa
   }
 
   return params
-}
-
-const TWO_PWR_32 = (1 << 16) * 2
-
-function fromUInt64(buf: Uint8Array | Buffer): number {
-  const bufferBuf = Buffer.isBuffer(buf) ? buf : Buffer.from(buf)
-  const high = bufferBuf.readUInt32BE(0) | 0
-  const low = bufferBuf.readUInt32BE(4) | 0
-  const lowUnsigned = low >= 0 ? low : TWO_PWR_32 + low
-
-  return high * TWO_PWR_32 + lowUnsigned
 }

@@ -15,6 +15,7 @@ export default defineConfig({
     'z-torrent.min': 'src/index.ts',
   },
   platform: 'browser',
+  target: 'es2022',
   format: 'esm',
   sourcemap: true,
   minify: true,
@@ -27,9 +28,11 @@ export default defineConfig({
   },
   plugins: [
     {
-      name: 'browser-websocket',
+      name: 'browser-node-stubs',
       resolveId(source: string): string | null {
-        return source === 'ws' ? resolve(__dirname, 'src/polyfills/websocket.js') : null
+        return source === 'ws' || source === 'node:fs'
+          ? resolve(__dirname, 'src/polyfills/empty-node.js')
+          : null
       },
     },
   ],
@@ -41,7 +44,8 @@ export default defineConfig({
     },
   },
   deps: {
-    alwaysBundle: [/^@z-torrent\//, '@thaunknown/simple-peer'],
+    alwaysBundle: [/.*/],
+    onlyBundle: false,
     neverBundle: ['node-datachannel'],
   },
   define: {

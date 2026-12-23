@@ -92,3 +92,4 @@ client.add(magnetUri, (torrent) => {
 - `pnpm run build` — bundler entry (`index.js`), standalone (`z-torrent.min.js`), service worker (`sw.min.js`), Vite plugin (`vite-plugin.js`)
 - `pnpm run typecheck` — `tsc --noEmit`
 - `pnpm test` — public API tests (run after build)
+- `pnpm run test:webrtc` from the repository root — [local Chromium, Firefox and WebKit transfers](../../docs/interop.md#browser-webrtc) using standalone ESM, Vite and WebTorrent

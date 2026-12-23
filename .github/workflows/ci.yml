@@ -22,3 +22,31 @@ jobs:
       - run: pnpm run typecheck
       - run: pnpm run lint
       - run: pnpm run test
+      - uses: actions/setup-python@v5
+        if: matrix.node == 26
+        with:
+          python-version: '3.13'
+      - if: matrix.node == 26
+        run: |
+          python3 -m pip install --only-binary=:all: -r packages/node/test/interop/requirements.txt
+          pnpm run test:interop
+
+  webrtc:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run test:webrtc:install
+      - run: pnpm run test:webrtc --reporter=verbose
+      - name: Firefox ↔ WebKit (experimental)
+        id: firefox_webkit
+        continue-on-error: true
+        run: pnpm run test:webrtc:firefox-webkit --reporter=verbose
+      - if: steps.firefox_webkit.outcome == 'failure'
+        run: echo "::warning::Firefox ↔ WebKit transfers failed. See the experimental WebRTC step."

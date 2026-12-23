@@ -1,6 +1,6 @@
 /**
  * Pure JS Diffie-Hellman for browser — no Node crypto, no Buffer.
- * MSE/PE handshake uses 1024-bit DH. BigInt handles arbitrary precision.
+ * MSE/PE handshake uses 96-byte DH fields. BigInt handles arbitrary precision.
  */
 
 import { randomBytes } from 'uint8-util'
@@ -46,13 +46,13 @@ export function createDiffieHellman(
       if (encoding !== 'hex') throw new Error('Only hex encoding supported')
       privateKey = randomBigInt(p - 1n) + 1n
       publicKey = modPow(g, privateKey, p)
-      return publicKey.toString(16)
+      return publicKey.toString(16).padStart(primeHex.length, '0')
     },
     computeSecret(otherPublicKeyHex: string, inEnc: 'hex', outEnc: 'hex'): string {
       if (inEnc !== 'hex' || outEnc !== 'hex') throw new Error('Only hex encoding supported')
       const otherPub = BigInt('0x' + otherPublicKeyHex)
       const secret = modPow(otherPub, privateKey, p)
-      return secret.toString(16)
+      return secret.toString(16).padStart(primeHex.length, '0')
     },
   }
 }

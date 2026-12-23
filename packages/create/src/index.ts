@@ -1,16 +1,17 @@
+import type { ReadStream } from 'node:fs'
+import type { Readable } from 'node:stream'
+import corePath from 'path'
+
 import bencode from 'bencode'
 import blockIterator from 'block-iterator'
-import { calcPieceLength } from '@z-torrent/utils/piece-length'
-import corePath from 'path'
 import isFile from 'is-file'
 import { isJunk } from 'junk'
 import joinIterator from 'join-async-iterator'
 import parallel from 'run-parallel'
-
 import { hash, hex2arr } from 'uint8-util'
 
-import type { ReadStream } from 'node:fs'
-import type { Readable } from 'node:stream'
+import { binaryPieceLayers } from '@z-torrent/merkle-tree'
+import { calcPieceLength } from '@z-torrent/utils/piece-length'
 
 import { getFiles } from './get-files.js'
 import { addFileToV2Torrent, buildHybridV1Layout, toBep52PieceLength } from './bep52-build.js'
@@ -239,7 +240,7 @@ class CreateTorrentImpl {
         }
       }
 
-      torrent['piece layers'] = pieceLayers
+      torrent['piece layers'] = binaryPieceLayers(pieceLayers)
 
       files.forEach((file) => {
         delete file.getStream
@@ -270,7 +271,8 @@ class CreateTorrentImpl {
     const g = globalThis as typeof globalThis & {
       WEBTORRENT_ANNOUNCE?: string | string[]
     }
-    if (g.WEBTORRENT_ANNOUNCE) {
+    const isPrivate = !!(opts.info?.private ?? opts.private)
+    if (!isPrivate && g.WEBTORRENT_ANNOUNCE) {
       if (typeof g.WEBTORRENT_ANNOUNCE === 'string') {
         list.push([g.WEBTORRENT_ANNOUNCE])
       } else if (Array.isArray(g.WEBTORRENT_ANNOUNCE)) {
@@ -278,7 +280,7 @@ class CreateTorrentImpl {
       }
     }
 
-    if (opts.announce === undefined && opts.announceList === undefined) {
+    if (!isPrivate && opts.announce === undefined && opts.announceList === undefined) {
       list = list.concat(announceList)
     }
 
@@ -519,6 +521,17 @@ class CreateTorrentImpl {
         (err: Error | null, files?: FileItem[]) => {
           if (err) return cb(err)
           const flat = (files as FileItem[]).flat()
+          if (opts.protocolVersion === 'v2' || opts.protocolVersion === 'hybrid') {
+            // Compare path components in file-tree order for both hashing and seeding.
+            flat.sort((a, b) => {
+              const left = a.path ?? []
+              const right = b.path ?? []
+              for (let i = 0; i < Math.min(left.length, right.length); i++) {
+                if (left[i] !== right[i]) return left[i]! < right[i]! ? -1 : 1
+              }
+              return left.length - right.length
+            })
+          }
           cb(null, flat, isSingleFileTorrent)
         }
       )
@@ -543,8 +556,7 @@ class CreateTorrentImpl {
   static execParseInput(
     input: InputItem | InputItem[],
     opts?:
-      | CreateTorrentOptions
-      | ((err: Error | null, files?: FileItem[], single?: boolean) => void),
+      CreateTorrentOptions | ((err: Error | null, files?: FileItem[], single?: boolean) => void),
     cb?: (err: Error | null, files?: FileItem[], single?: boolean) => void
   ): void {
     if (typeof opts === 'function') [opts, cb] = [undefined, opts]

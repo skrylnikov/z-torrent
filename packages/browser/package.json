@@ -43,6 +43,7 @@
   },
   "scripts": {
     "build": "tsdown -c tsdown.config.main.ts && tsdown -c tsdown.config.standalone.ts && tsdown -c tsdown.config.worker.ts && tsdown -c tsdown.config.node.ts",
+    "test:webrtc": "Z_TORRENT_WEBRTC=1 vitest run test/webrtc.test.ts --testTimeout=30000",
     "test": "vitest run --no-file-parallelism --testTimeout=30000",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.worker.json"
   },
@@ -55,11 +56,14 @@
     "memory-chunk-store": "^1.3.5"
   },
   "devDependencies": {
+    "@playwright/test": "^1.61.0",
+    "@z-torrent/create": "workspace:*",
     "crypto-browserify": "^3.12.1",
     "stream-browserify": "^3.0.0",
     "tsdown": "^0.21.3",
     "typescript": "^5.9.3",
-    "vite": "^6.0.0"
+    "vite": "^6.0.0",
+    "webtorrent": "3.0.21"
   },
   "peerDependencies": {
     "webrtc-polyfill": "^1.1.5"

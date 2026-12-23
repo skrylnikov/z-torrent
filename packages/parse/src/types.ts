@@ -56,6 +56,7 @@ export interface Instance {
   createdBy?: string
   comment?: string
   announce?: string[]
+  announceList?: string[][]
   urlList?: string[]
   files?: Array<{
     path: string

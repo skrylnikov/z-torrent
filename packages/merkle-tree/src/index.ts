@@ -1,4 +1,7 @@
 export {
+  binaryPieceLayers,
+  fileRootFromPieceLayer,
+  pieceLayerRoot,
   BEP52_BLOCK_SIZE,
   BEP52_ZERO_LEAF,
   sha256Concat,

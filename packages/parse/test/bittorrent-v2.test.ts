@@ -1,4 +1,4 @@
-import { parse } from '@z-torrent/parse'
+import { parse, parseTorrentMetadata } from '@z-torrent/parse'
 import { expect, test, describe } from 'vitest'
 
 import { torrentFixtures } from './fixtures/index.ts'
@@ -50,6 +50,48 @@ describe('BitTorrent v2 hash support', () => {
 })
 
 describe('Parse BitTorrent v2 torrent files', () => {
+  test.each(['bittorrent-v2-test', 'bittorrent-v2-hybrid-test'] as const)(
+    '%s preserves libtorrent binary roots in byte order',
+    async (name) => {
+      const original = torrentFixtures[name].torrent
+      const parsed = await parse.decode(original)
+      const encoded = Buffer.from(parse.encode(parsed))
+      const marker = '12:piece layersd32:'
+      const start = original.indexOf(marker)
+      expect(start).toBeGreaterThan(0)
+      // In both libtorrent fixtures, piece layers is the last top-level field.
+      expect(encoded.includes(original.subarray(start, -1))).toBe(true)
+    }
+  )
+
+  test('rejects a changed piece layer even when the info dictionary is intact', async () => {
+    const bytes = Buffer.from(torrentFixtures['bittorrent-v2-test'].torrent)
+    const parsed = await parse.decode(bytes)
+    const layer = Object.values(parsed['piece layers']!)[0]!
+    const offset = bytes.indexOf(layer)
+    expect(offset).toBeGreaterThan(0)
+    bytes[offset] = bytes[offset]! ^ 1
+    await expect(parse.decode(bytes)).rejects.toThrow(/piece layer does not match/i)
+  })
+
+  test('only BEP 9 metadata can omit the piece layers dictionary', async () => {
+    const parsed = await parse.decode(torrentFixtures['bittorrent-v2-test'].torrent)
+    const metadata = parse.encode({ info: parsed.info })
+    expect(parseTorrentMetadata(metadata).infoHashV2).toBe(parsed.infoHashV2)
+    await expect(parse.decode(metadata)).rejects.toThrow(/piece layers/)
+  })
+
+  test('rejects mismatched hybrid paths and padding', async () => {
+    const parsed = await parse.decode(torrentFixtures['bittorrent-v2-hybrid-test'].torrent)
+    const files = parsed.info!.files!
+    const name = files[0]!.path!
+    files[0]!.path = [new TextEncoder().encode('wrong')]
+    await expect(parse.decode(parse.encode(parsed))).rejects.toThrow(/layouts do not match/)
+    files[0]!.path = name
+    files[1]!.length++
+    await expect(parse.decode(parse.encode(parsed))).rejects.toThrow(/padding/)
+  })
+
   test('v2-only torrent', async () => {
     const v2Parsed = await parse.decode(torrentFixtures['bittorrent-v2-test'].torrent)
     expect(v2Parsed.infoHashV2).toBe(
@@ -60,6 +102,8 @@ describe('Parse BitTorrent v2 torrent files', () => {
     expect(v2Parsed.version).toBe('v2')
     expect(v2Parsed.name).toBeTruthy()
     expect(Array.isArray(v2Parsed.files)).toBe(true)
+    expect(v2Parsed.files![0]!.name).toBe('13.Popsy Team - ViP 2.vob.mp4')
+    expect(v2Parsed.files![0]!.path).toBe('bittorrent-v2-test/13.Popsy Team - ViP 2.vob.mp4')
     expect(typeof v2Parsed.length).toBe('number')
   })
 

@@ -179,6 +179,11 @@ pnpm test
 Run `pnpm run test-live` for network-dependent tests. For the browser suite, run
 `pnpm run test:e2e:install` once and then `pnpm run test:e2e`.
 
+Run `pnpm run test:interop` for local transfers with WebTorrent and libtorrent.
+Install the Playwright browsers with `pnpm run test:webrtc:install`, then run
+`pnpm run test:webrtc` for WebRTC transfers in Chromium, Firefox and WebKit.
+See [interoperability tests](docs/interop.md) for setup, coverage and known gaps.
+
 ## Acknowledgments
 
 Z-Torrent is a fork of [WebTorrent](https://github.com/webtorrent/webtorrent).

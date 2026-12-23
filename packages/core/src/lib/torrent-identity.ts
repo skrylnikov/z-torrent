@@ -18,6 +18,9 @@ export function parsedTorrentMatchesTorrent(
   torrent: TorrentIdentity
 ): boolean {
   if (parsed.infoHashV2 && torrent.infoHashV2) return parsed.infoHashV2 === torrent.infoHashV2
-  if (parsed.infoHash && torrent.infoHash) return parsed.infoHash === torrent.infoHash
+  if (parsed.infoHash && torrent.infoHash)
+    return (
+      parsed.infoHash === torrent.infoHash || parsed.infoHash === torrent.infoHashV2?.slice(0, 40)
+    )
   return false
 }

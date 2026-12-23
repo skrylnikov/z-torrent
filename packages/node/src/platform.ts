@@ -28,6 +28,7 @@ try {
 }
 
 export function createNodePlatformAdapter(): PlatformAdapter {
+  let pool: ConnPool | undefined
   return {
     defaultStore: FSChunkStore,
     tmpDir: TMP,
@@ -36,7 +37,8 @@ export function createNodePlatformAdapter(): PlatformAdapter {
     idleCallback: null,
 
     createConnPool(client) {
-      return new ConnPool(client)
+      pool = new ConnPool(client)
+      return pool
     },
 
     createServer(client, opts) {
@@ -57,7 +59,7 @@ export function createNodePlatformAdapter(): PlatformAdapter {
 
     connectPeer(opts, type) {
       if (type === 'utp') {
-        return utp.connect(opts.port, opts.host)
+        return (pool?.utpServer ?? utp).connect(opts.port, opts.host)
       }
       return net.connect(opts)
     },
@@ -65,6 +67,7 @@ export function createNodePlatformAdapter(): PlatformAdapter {
     createDiscovery(opts: DiscoveryOptions) {
       return new Discovery({
         infoHash: opts.infoHash,
+        infoHashV2Truncated: opts.infoHashV2Truncated,
         peerId: opts.peerId,
         port: opts.port,
         announce: opts.announce,

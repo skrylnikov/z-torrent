@@ -9,7 +9,6 @@ import throughput from 'throughput'
 import { ThrottleGroup } from 'speed-limiter'
 
 import { Torrent } from './lib/torrent.js'
-import { enableSecure } from './lib/peer.js'
 import { parsedTorrentMatchesTorrent, sameTorrentIdentity } from './lib/torrent-identity.js'
 import debugFactory from 'debug'
 import type {
@@ -70,6 +69,7 @@ export interface ZTorrentCoreOpts {
 
 export class ZTorrentCore extends EventEmitter implements ZTorrentClient {
   platform: PlatformAdapter
+  readonly secure: boolean
   peerId: string
   peerIdBuffer: Uint8Array
   nodeId: string
@@ -153,9 +153,7 @@ export class ZTorrentCore extends EventEmitter implements ZTorrentClient {
       this.natTraversal = null
     }
 
-    if (opts.secure === true) {
-      enableSecure()
-    }
+    this.secure = opts.secure ?? false
 
     this.throttleGroups = {
       down: new ThrottleGroup({
@@ -525,7 +523,13 @@ export class ZTorrentCore extends EventEmitter implements ZTorrentClient {
       if (!torrent.infoHashHash) {
         torrent.infoHashHash = await hash(hex2arr('72657132' + torrent.infoHash), 'hex')
       }
-      if (infoHashHash === torrent.infoHashHash) {
+      if (torrent.version === 'hybrid' && !torrent.infoHashV2Hash) {
+        torrent.infoHashV2Hash = await hash(
+          hex2arr('72657132' + torrent.infoHashV2.slice(0, 40)),
+          'hex'
+        )
+      }
+      if (infoHashHash === torrent.infoHashHash || infoHashHash === torrent.infoHashV2Hash) {
         return torrent
       }
     }

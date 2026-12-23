@@ -174,6 +174,7 @@ export class UDPTracker extends Tracker {
       try {
         ;(err as any).message += ` (${self.announceUrl})`
       } catch (ignoredErr) {}
+      self.client.emit('trackerError', err)
       self.client.emit('warning', err)
     }
 
