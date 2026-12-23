@@ -55,7 +55,9 @@ and compares the SHA-256 digest and length of the download with the original.
 | Chromium ↔ Firefox and Chromium ↔ WebKit | Standalone ESM, v1, v2 and hybrid in both directions | 12 |
 | Firefox ↔ WebKit (experimental) | Standalone ESM, v1, v2 and hybrid in both directions | 6 |
 
-CI runs the first 36 tests on macOS with Node 26. The last six run in a separate
+CI runs 22 Chromium and Firefox tests on Linux and 14 WebKit tests on macOS,
+all with Node 26. The temporary Linux browsers use IP candidates to avoid relying
+on multicast DNS. The last six tests run on macOS in a separate
 non-blocking step. On a Mac with a VPN, Firefox and WebKit exchanged offers and
 answers but ICE did not establish a connection. A direct RTCDataChannel test
 without Z-Torrent or a tracker reproduced the failure. Run that pair separately with
@@ -69,8 +71,8 @@ pnpm run test:webrtc -t 'chromium → firefox'
 ZT_CHROMIUM_CHANNEL=chrome-canary pnpm run test:webrtc -t 'chromium → chromium'
 ```
 
-Web seeds are disabled. WebKit cases use a minimal IPv4 STUN responder bound to
-127.0.0.1 to help WebKit discover a loopback candidate. WebTorrent uses an
+Web seeds are disabled. All cases use a minimal IPv4 STUN responder bound to
+127.0.0.1 to help peers discover a loopback candidate. WebTorrent uses an
 in-memory chunk store to avoid depending on filesystem access in private contexts.
 The suite does not cover public trackers, NAT traversal, TURN, Safari or iOS.
 

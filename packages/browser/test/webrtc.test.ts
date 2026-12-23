@@ -13,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { createTorrent } from '@z-torrent/create'
 import { Server } from '@z-torrent/tracker'
 
-// Answer IPv4 STUN Binding requests on loopback so WebKit peers can connect without LAN access.
+// Answer IPv4 STUN Binding requests on loopback so peers can connect without LAN access.
 function createLocalStunServer(): Socket {
   const socket = createSocket('udp4')
   socket.on('message', (request, peer) => {
@@ -207,7 +207,17 @@ describe.runIf(process.env.Z_TORRENT_WEBRTC === '1')('WebRTC', () => {
     let browser = browsers.get(engine)
     if (!browser) {
       const channel = engine === 'chromium' ? process.env.ZT_CHROMIUM_CHANNEL : undefined
-      browser = await engines[engine].launch({ channel })
+      // Linux runners lack multicast DNS for resolving peers' .local host candidates.
+      const linuxCI = process.platform === 'linux' && process.env.GITHUB_ACTIONS === 'true'
+      browser = await engines[engine].launch({
+        channel,
+        args:
+          linuxCI && engine === 'chromium' ? ['--disable-features=WebRtcHideLocalIpsWithMdns'] : [],
+        firefoxUserPrefs:
+          linuxCI && engine === 'firefox'
+            ? { 'media.peerconnection.ice.obfuscate_host_addresses': false }
+            : undefined,
+      })
       browsers.set(engine, browser)
       console.log(channel ?? engine, browser.version())
     }
@@ -297,9 +307,7 @@ describe.runIf(process.env.Z_TORRENT_WEBRTC === '1')('WebRTC', () => {
           })
         })
         const stun = 'stun:127.0.0.1:' + stunServer.address().port
-        const rtcConfig = {
-          iceServers: from === 'webkit' || to === 'webkit' ? [{ urls: stun }] : [],
-        }
+        const rtcConfig = { iceServers: [{ urls: stun }] }
         const [seed] = await Promise.all([
           transfer(
             source,

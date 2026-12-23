@@ -32,7 +32,11 @@ jobs:
           pnpm run test:interop
 
   webrtc:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -42,9 +46,16 @@ jobs:
           node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm run test:webrtc:install
-      - run: pnpm run test:webrtc --reporter=verbose
+      - if: runner.os == 'Linux'
+        run: |
+          pnpm --filter @z-torrent/browser exec playwright install --with-deps --only-shell chromium firefox
+          pnpm run test:webrtc --reporter=verbose -t '(chromium|firefox) → (chromium|firefox)'
+      - if: runner.os == 'macOS'
+        run: |
+          pnpm run test:webrtc:install
+          pnpm run test:webrtc --reporter=verbose -t 'webkit'
       - name: Firefox ↔ WebKit (experimental)
+        if: runner.os == 'macOS'
         id: firefox_webkit
         continue-on-error: true
         run: pnpm run test:webrtc:firefox-webkit --reporter=verbose
