@@ -1,5 +1,9 @@
 ## [7.0.7](https://github.com/webtorrent/magnet-uri/compare/v7.0.6...v7.0.7) (2025-01-04)
 
+## 0.1.0
+
+Requires Node.js 24 or newer.
+
 ## 0.0.16
 
 ## 0.0.15

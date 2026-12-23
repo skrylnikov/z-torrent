@@ -1,7 +1,7 @@
 {
   "name": "@z-torrent/browser",
   "description": "Z-Torrent browser build — WebRTC, Service Worker, Web API bindings",
-  "version": "0.0.16",
+  "version": "0.1.0",
   "type": "module",
   "author": "Dmitriy Skrylnikov <skrylnikovd@ya.ru>",
   "bugs": {
@@ -14,8 +14,8 @@
       "types": "./dist/index.d.ts"
     },
     "./standalone": {
-      "import": "./dist/z-torrent.min.js",
-      "types": "./dist/z-torrent.min.d.ts"
+      "types": "./dist/index.d.ts",
+      "import": "./dist/z-torrent.min.js"
     },
     "./sw": {
       "import": "./dist/sw.min.js",

@@ -1,5 +1,17 @@
 # @z-torrent/publish
 
+## 0.1.0
+
+Requires Node.js 24 or newer.
+
+### Patch Changes
+
+- Updated dependencies [[`630fb7d`](https://github.com/skrylnikov/z-torrent/commit/630fb7d7d008518b0a4a171f26548c8f9c8a44f2)]:
+  - @z-torrent/core@0.1.0
+  - @z-torrent/parse@0.1.0
+  - @z-torrent/create@0.1.0
+  - @z-torrent/utils@0.1.0
+
 ## 0.0.16
 
 ### Patch Changes

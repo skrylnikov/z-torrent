@@ -1,5 +1,14 @@
 ## [11.0.19](https://github.com/webtorrent/parse-torrent/compare/v11.0.18...v11.0.19) (2025-10-07)
 
+## 0.1.0
+
+Requires Node.js 24 or newer.
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @z-torrent/magnet@0.1.0
+
 ## 0.0.16
 
 ### Patch Changes

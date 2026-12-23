@@ -1,5 +1,14 @@
 ## [4.0.4](https://github.com/webtorrent/ut_pex/compare/v4.0.3...v4.0.4) (2023-08-10)
 
+## 0.1.0
+
+Requires Node.js 24 or newer.
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @z-torrent/utils@0.1.0
+
 ## 0.0.16
 
 ### Patch Changes

@@ -1,5 +1,9 @@
 # [2.0.0](https://github.com/webtorrent/bittorrent-lsd/compare/v1.1.1...v2.0.0) (2022-12-05)
 
+## 0.1.0
+
+Requires Node.js 24 or newer.
+
 ## 0.0.16
 
 ## 0.0.15

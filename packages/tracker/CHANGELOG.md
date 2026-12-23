@@ -1,5 +1,20 @@
 ## [11.2.2](https://github.com/webtorrent/bittorrent-tracker/compare/v11.2.1...v11.2.2) (2025-09-06)
 
+## 0.1.0
+
+Requires Node.js 24 or newer.
+
+### Patch Changes
+
+- [`630fb7d`](https://github.com/skrylnikov/z-torrent/commit/630fb7d7d008518b0a4a171f26548c8f9c8a44f2) Thanks [@skrylnikov](https://github.com/skrylnikov)! - Reuse existing torrents on duplicate adds, honor disabled DHT and peer blocklists, and restore magnet peer hints, file selection and peer discovery events.
+
+  Load native uTP separately from the Node.js bundle and fall back to TCP when unavailable. Isolate WebSocket tracker sessions by peer ID, handle delayed WebRTC offers and answers, and use the browser-compatible SHA-256 algorithm name for v2 metadata.
+
+  Preserve the requested pieces after a partial deselection, honor metadata cancellation during verification, propagate UDP tracker errors and support Node.js HTTP agents for tracker requests.
+
+- Updated dependencies []:
+  - @z-torrent/utils@0.1.0
+
 ## 0.0.16
 
 ### Patch Changes

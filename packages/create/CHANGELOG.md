@@ -1,5 +1,15 @@
 # [6.1.0](https://github.com/webtorrent/create-torrent/compare/v6.0.18...v6.1.0) (2025-01-04)
 
+## 0.1.0
+
+Requires Node.js 24 or newer.
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @z-torrent/merkle-tree@0.1.0
+  - @z-torrent/utils@0.1.0
+
 ## 0.0.16
 
 ### Patch Changes
