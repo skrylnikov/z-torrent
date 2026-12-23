@@ -1,5 +1,7 @@
 # @z-torrent/host-sdk
 
+## 0.1.1
+
 ## 0.1.0
 
 Requires Node.js 24 or newer.

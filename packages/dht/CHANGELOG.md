@@ -1,5 +1,7 @@
 ## [11.0.11](https://github.com/webtorrent/bittorrent-dht/compare/v11.0.10...v11.0.11) (2025-09-14)
 
+## 0.1.1
+
 ## 0.1.0
 
 Requires Node.js 24 or newer. Avoid sending an announce reply if an event handler has already closed the DHT socket.
