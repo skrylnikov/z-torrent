@@ -1,5 +1,11 @@
 # @z-torrent/merkle-tree
 
+## 0.1.1
+
+### Patch Changes
+
+- [`9b434c8`](https://github.com/skrylnikov/z-torrent/commit/9b434c86f60b540e41c2606e206272e1ec4691f0) Thanks [@skrylnikov](https://github.com/skrylnikov)! - Write binary BEP 52 piece-layer keys in byte order, verify the layers against file roots and preserve v2 file names when reading libtorrent metadata.
+
 ## 0.1.0
 
 Requires Node.js 24 or newer.

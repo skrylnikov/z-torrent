@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "version": "0.0.1",
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsc",
     "start": "tsx src/index.ts",
