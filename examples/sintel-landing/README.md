@@ -9,20 +9,20 @@ Landing page with video player and P2P graph, inspired by [webtorrent.io](https:
 From the repository root:
 
 ```bash
-bun run build -- --filter=@z-torrent/browser
+pnpm run build --filter=@z-torrent/browser
 cd examples/sintel-landing
-bun run dev
+pnpm run dev
 ```
 
-Or run `bun run build` to build everything, then `bun run dev` in sintel-landing.
+Or run `pnpm run build` to build everything, then `pnpm run dev` in sintel-landing.
 
 ## Build
 
 ```bash
-bun run build
+pnpm run build
 ```
 
-The Astro build uses `@z-torrent/browser/vite` (`zTorrentSW`) to emit the service worker into the static output; ensure `@z-torrent/browser` is built first (e.g. `bun run build --filter=@z-torrent/browser` from the repo root).
+The Astro build uses `@z-torrent/browser/vite` (`zTorrentSW`) to emit the service worker into the static output; ensure `@z-torrent/browser` is built first (e.g. `pnpm run build --filter=@z-torrent/browser` from the repo root).
 
 ## Deploy
 

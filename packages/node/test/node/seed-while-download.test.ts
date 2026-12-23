@@ -3,7 +3,7 @@ import { DHT } from '@z-torrent/dht'
 import { fixtures } from '@z-torrent/fixtures'
 import MemoryChunkStore from 'memory-chunk-store'
 import series from 'run-series'
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 import { ZTorrent } from '../../dist/index.js'
 
 test('Seed and download a file at the same time', async () => {

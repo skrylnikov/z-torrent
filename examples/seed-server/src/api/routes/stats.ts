@@ -1,3 +1,4 @@
+import type { DatabaseSync } from 'node:sqlite'
 import type { ZTorrent } from '@z-torrent/node'
 import { json } from '../http.js'
 import type { ApiKeyConfig } from '../../config.js'
@@ -5,7 +6,7 @@ import type { DeploymentRow } from '../../storage/db.js'
 import { getDeploymentsByKey, getStorageUsage, getDeploymentCount } from '../../storage/db.js'
 import { parseBytes } from '../../config.js'
 
-export function handleStats(client: ZTorrent, db: any, apiKey: ApiKeyConfig): Response {
+export function handleStats(client: ZTorrent, db: DatabaseSync, apiKey: ApiKeyConfig): Response {
   const deployments = getDeploymentsByKey(db, apiKey.key)
   const totalSize = getStorageUsage(db, apiKey.key)
   const count = getDeploymentCount(db, apiKey.key)

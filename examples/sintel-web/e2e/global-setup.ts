@@ -1,5 +1,5 @@
 /**
- * e2e/global-setup.ts — Playwright global setup. Delegates all the bun-dependent
+ * e2e/global-setup.ts — Playwright global setup. Delegates all the server
  * orchestration (spawning services, publishing) to e2e/setup.ts. Kept
  * node-pure so it runs reliably under the Playwright launcher runtime.
  */
@@ -11,7 +11,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 const setupScript = resolve(__dirname, 'setup.ts')
 
 export default function globalSetup(): void {
-  const result = spawnSync('bun', [setupScript], {
+  const result = spawnSync(process.execPath, [setupScript], {
     stdio: 'inherit',
     env: process.env,
   })

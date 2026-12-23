@@ -235,7 +235,7 @@ export class Peer extends EventEmitter {
       new Transform({
         transform(
           chunk: Uint8Array,
-          callback: (err?: Error | null, data?: Uint8Array) => void
+          callback: (err: Error | null, data: Uint8Array) => void
         ): void {
           self.emit('download', chunk.length)
           if (self.destroyed) return
@@ -247,7 +247,7 @@ export class Peer extends EventEmitter {
       new Transform({
         transform(
           chunk: Uint8Array,
-          callback: (err?: Error | null, data?: Uint8Array) => void
+          callback: (err: Error | null, data: Uint8Array) => void
         ): void {
           self.emit('upload', chunk.length)
           if (self.destroyed) return

@@ -1,4 +1,4 @@
-import { test, expect, describe } from 'bun:test'
+import { test, expect, describe } from 'vitest'
 import { EventEmitter } from 'eventemitter3'
 import { hex2bin, text2arr } from 'uint8-util'
 import { WebSocketTracker } from '../src/client/websocket-tracker.js'
@@ -63,7 +63,7 @@ function createTrackerWithMockSocket(connected = false) {
     this._onSocketDataBound = (data: any) => this._onSocketData(data)
     this._onSocketCloseBound = () => this._onSocketClose()
     // Register in socketPool so destroy() can find it
-    WebSocketTracker._socketPool[this.announceUrl] = mockSocket
+    WebSocketTracker._socketPool[this._socketKey] = mockSocket
     this.socket = mockSocket
   }
 
@@ -76,6 +76,37 @@ function createTrackerWithMockSocket(connected = false) {
 
   return { tracker, client }
 }
+
+test('sends offers and answers when SDP arrives after the ICE buffer expires', async () => {
+  const { tracker } = createTrackerWithMockSocket(true)
+  const offerPeer = Object.assign(new EventEmitter(), { destroy() {} })
+  const answerPeer = Object.assign(new EventEmitter(), { destroy() {}, signal() {} })
+  tracker._createPeer = (opts?: { initiator?: boolean }) =>
+    opts?.initiator ? offerPeer : answerPeer
+  const messages: string[] = []
+  tracker.socket.send = (message: string): void => {
+    messages.push(JSON.parse(message).answer.type)
+  }
+  try {
+    let count = 0
+    tracker._generateOffers(1, (offers: unknown[]) => {
+      count += offers.length
+    })
+    tracker._onAnnounceResponse({
+      info_hash: tracker.client.infoHashBinary,
+      peer_id: hex2bin(PEER_ID2_HEX),
+      offer_id: hex2bin(INFO_HASH_HEX),
+      offer: { type: 'offer', sdp: 'v=0' },
+    })
+    await new Promise<void>((resolve) => setTimeout(resolve, 250))
+    offerPeer.emit('signal', { type: 'offer', sdp: 'v=0' })
+    answerPeer.emit('signal', { type: 'answer', sdp: 'v=0' })
+    expect(count).toBe(1)
+    expect(messages).toEqual(['answer'])
+  } finally {
+    tracker.destroy()
+  }
+})
 
 // ---------------------------------------------------------------------------
 // SDP mutation tests

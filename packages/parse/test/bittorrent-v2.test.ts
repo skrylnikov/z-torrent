@@ -1,5 +1,5 @@
 import { parse } from '@z-torrent/parse'
-import { expect, test, describe } from 'bun:test'
+import { expect, test, describe } from 'vitest'
 
 import { torrentFixtures } from './fixtures/index.ts'
 

@@ -1,6 +1,7 @@
 {
-  "extends": "@tsconfig/bun/tsconfig.json",
+  "extends": "../../tsconfig.package.json",
   "compilerOptions": {
+    "lib": ["ESNext", "DOM"],
     "rootDir": ".",
     "outDir": "dist"
   },

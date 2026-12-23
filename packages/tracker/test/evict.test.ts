@@ -1,3 +1,4 @@
+import { test, expect } from 'vitest'
 import { Client } from '../src/index.js'
 import type { Server } from '../src/server.js'
 import common from './common.js'
@@ -39,7 +40,8 @@ function serverTest(
         port: 6881,
         wrtc: testWrtc,
       })
-      client1.start()
+      // WebRTC offers and answers would touch the LRU between the three announces.
+      client1.start({ numwant: 0 })
 
       client1.once('update', () => {
         const client2: InstanceType<typeof Client> = new Client({
@@ -49,7 +51,7 @@ function serverTest(
           port: 6882,
           wrtc: testWrtc,
         })
-        client2.start()
+        client2.start({ numwant: 0 })
 
         client2.once('update', () => {
           server.getSwarm(infoHash, (err: Error | null, swarm) => {
@@ -71,7 +73,7 @@ function serverTest(
               port: 6880,
               wrtc: testWrtc,
             })
-            client3.start()
+            client3.start({ numwant: 0 })
 
             client3.once('update', () => {
               expect(evicted).toBeTruthy()
@@ -95,6 +97,6 @@ function serverTest(
 }
 
 test('evict: ipv4 server', () => serverTest('http', 'inet'))
-test.skip('evict: http ipv6 server', () => serverTest('http', 'inet6'))
+test('evict: http ipv6 server', () => serverTest('http', 'inet6'))
 test('evict: udp server', () => serverTest('udp', 'inet'))
 test('evict: ws server', () => serverTest('ws', 'inet'))

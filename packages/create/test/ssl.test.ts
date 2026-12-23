@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { expect, test } from 'vitest'
 import { parseTorrent } from '@z-torrent/parse'
 import { createTorrentPromise } from './helpers.js'
 

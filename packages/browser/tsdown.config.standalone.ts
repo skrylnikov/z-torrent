@@ -25,6 +25,14 @@ export default defineConfig({
   outputOptions: {
     codeSplitting: false,
   },
+  plugins: [
+    {
+      name: 'browser-websocket',
+      resolveId(source: string): string | null {
+        return source === 'ws' ? resolve(__dirname, 'src/polyfills/websocket.js') : null
+      },
+    },
+  ],
   resolve: {
     alias: {
       dgram: dgramPath,

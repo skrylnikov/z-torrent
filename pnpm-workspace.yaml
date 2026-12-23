@@ -1,0 +1,14 @@
+packages:
+  - packages/*
+  - examples/*
+
+engineStrict: true
+
+allowBuilds:
+  esbuild: true
+  node-datachannel: true
+  sharp: true
+  utp-native: true
+  bufferutil: true
+  sodium-native: true
+  utf-8-validate: true

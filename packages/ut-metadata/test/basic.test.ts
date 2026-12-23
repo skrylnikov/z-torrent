@@ -1,7 +1,7 @@
 import { fixtures } from '@z-torrent/fixtures'
 import bencode from 'bencode'
 import Protocol from '@z-torrent/protocol'
-import { expect, test } from 'bun:test'
+import { expect, test } from 'vitest'
 import { hash } from 'uint8-util'
 import { createUtMetadata, UtMetadata } from '../src/index.js'
 
@@ -9,7 +9,6 @@ const { leavesMetadata } = fixtures
 
 test('wire.use(createUtMetadata())', () => {
   const wire = new Protocol()
-  // @ts-expect-error pipe returns unknown in Duplex type
   wire.pipe(wire)
 
   wire.use(createUtMetadata())
@@ -23,7 +22,6 @@ test('wire.use(createUtMetadata())', () => {
 
 test('wire.use(createUtMetadata(metadata))', async () => {
   const wire = new Protocol()
-  // @ts-expect-error pipe returns unknown in Duplex type
   wire.pipe(wire)
 
   wire.use(createUtMetadata(leavesMetadata.torrent))
@@ -44,7 +42,7 @@ test('setMetadata v2-only: handshake info_hash is truncated SHA-256, not SHA-1',
   const wire = { extended: () => {}, extendedHandshake: {} }
   const info = bencode.decode(leavesMetadata.torrent!) as { info: unknown }
   const encodedInfo = Uint8Array.from(bencode.encode(info.info))
-  const sha256Hex = (await hash(encodedInfo, 'hex', 'sha256')).toLowerCase()
+  const sha256Hex = (await hash(encodedInfo, 'hex', 'sha-256')).toLowerCase()
   const truncatedHandshake = sha256Hex.slice(0, 40)
 
   const ut = new UtMetadata(wire as any, undefined, sha256Hex)
@@ -56,7 +54,7 @@ test('setMetadata hybrid: verify both SHA-256(info) and SHA-1(info)', async () =
   const wire = { extended: () => {}, extendedHandshake: {} }
   const info = bencode.decode(leavesMetadata.torrent!) as { info: unknown }
   const encodedInfo = Uint8Array.from(bencode.encode(info.info))
-  const sha256Hex = (await hash(encodedInfo, 'hex', 'sha256')).toLowerCase()
+  const sha256Hex = (await hash(encodedInfo, 'hex', 'sha-256')).toLowerCase()
   const sha1Hex = (await hash(encodedInfo, 'hex')).toLowerCase()
 
   const ut = new UtMetadata(wire as any, undefined, sha256Hex)

@@ -3,7 +3,7 @@ import path, { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { parse } from '@z-torrent/parse'
-import { expect, test } from 'bun:test'
+import { expect, test } from 'vitest'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)

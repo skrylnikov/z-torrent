@@ -1,4 +1,4 @@
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 import { parse } from '@z-torrent/parse'
 import { readFileSync } from 'fs'
 import path from 'path'

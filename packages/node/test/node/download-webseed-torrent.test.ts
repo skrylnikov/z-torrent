@@ -5,7 +5,7 @@ import { fixtures } from '@z-torrent/fixtures'
 import MemoryChunkStore from 'memory-chunk-store'
 import series from 'run-series'
 import serveStatic from 'serve-static'
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 import { ZTorrent } from '../../dist/index.js'
 
 const WEB_SEED_TIMEOUT_MS = 500

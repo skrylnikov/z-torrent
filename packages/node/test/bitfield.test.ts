@@ -1,7 +1,7 @@
 // @ts-expect-error - no types available
 import { fixtures } from '@z-torrent/fixtures'
 import path from 'path'
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 import { ZTorrent } from '../dist/index.js'
 import { SEED_HEAVY_TIMEOUT_MS } from './common.js'
 

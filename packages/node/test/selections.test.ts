@@ -5,7 +5,7 @@ import {
   isLowerIntersecting,
   isUpperIntersecting,
 } from '@z-torrent/core'
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 
 interface Interval {
   from: number

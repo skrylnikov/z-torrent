@@ -1,6 +1,6 @@
 import { fixtures } from '@z-torrent/fixtures'
 import MemoryChunkStore from 'memory-chunk-store'
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 import { ZTorrent } from '../../dist/index.js'
 
 test('Download using LSD (via magnet uri)', async () => {

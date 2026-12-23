@@ -1,11 +1,12 @@
 // @ts-expect-error - no types available
 import { fixtures } from '@z-torrent/fixtures'
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 import { ZTorrent } from '../dist/index.js'
 import { expectSameMagnet, SEED_HEAVY_TIMEOUT_MS } from './common.js'
 
 test(
   'file buffer: use chunk store iterator if done',
+  { timeout: SEED_HEAVY_TIMEOUT_MS },
   async () => {
     const client = new ZTorrent({
       dht: false,
@@ -54,6 +55,5 @@ test(
         }
       )
     })
-  },
-  { timeout: SEED_HEAVY_TIMEOUT_MS }
+  }
 )

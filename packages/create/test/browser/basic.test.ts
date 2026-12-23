@@ -1,6 +1,6 @@
 /* global Blob */
 
-import { expect, test } from 'bun:test'
+import { expect, test } from 'vitest'
 import { fixtures } from '@z-torrent/fixtures'
 import fs from 'fs'
 import { parseTorrent } from '@z-torrent/parse'
@@ -74,7 +74,7 @@ test('create single file torrent', async () => {
     '56dcc242d03293e9446cf5e457d8eb3d9588fd90',
     'c698de9b0dad92980906c026d8c1408fa08fe4ec',
   ])
-  expect(await hash(parsedTorrent.infoBuffer!, 'hex')).toBe(
+  expect(await hash(Uint8Array.from(parsedTorrent.infoBuffer!), 'hex')).toBe(
     'd2474e86c95b19b8bcfdb92bc12c9d44667cfa36'
   )
 })
@@ -103,7 +103,7 @@ test('create multi file torrent', async () => {
   expect(parsedTorrent.info!.pieces!.length).toBe(20)
   expect(parsedTorrent.pieceLength).toBe(32768)
   expect(parsedTorrent.pieces).toEqual(['1f74648e50a6a6708ec54ab327a163d5536b7ced'])
-  expect(await hash(parsedTorrent.infoBuffer!, 'hex')).toBe(
+  expect(await hash(Uint8Array.from(parsedTorrent.infoBuffer!), 'hex')).toBe(
     '80562f38656b385ea78959010e51a2cc9db41ea0'
   )
 })

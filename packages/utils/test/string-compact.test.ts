@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { expect, test } from 'vitest'
 
 import { string2compact, compact2stringMulti, compact2stringMulti6 } from '../src/string-compact'
 

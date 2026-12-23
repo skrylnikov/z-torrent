@@ -6,21 +6,19 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import net from 'net'
-import { DHT } from '@z-torrent/dht'
-import { loadIPSet } from '@z-torrent/utils/load-ip-set'
+
 import NatAPI from '@silentbot1/nat-api'
 import FSChunkStore from 'fs-chunk-store'
 import cpus from 'cpus'
+
+import type { DiscoveryOptions, PlatformAdapter } from '@z-torrent/core'
+import { DHT } from '@z-torrent/dht'
 import { Discovery } from '@z-torrent/discovery'
+import { loadIPSet } from '@z-torrent/utils/load-ip-set'
 
 import { ConnPool } from './lib/conn-pool.js'
 import { NodeServer } from './lib/server.js'
-import type {
-  PlatformAdapter,
-  ServerOptions,
-  ChunkStoreConstructor,
-  DiscoveryOptions,
-} from '@z-torrent/core'
+import utp from './lib/utp.cjs'
 
 let TMP: string
 try {
@@ -31,7 +29,7 @@ try {
 
 export function createNodePlatformAdapter(): PlatformAdapter {
   return {
-    defaultStore: FSChunkStore as ChunkStoreConstructor,
+    defaultStore: FSChunkStore,
     tmpDir: TMP,
     fsConcurrency: cpus().length,
     utpSupport: ConnPool.UTP_SUPPORT,
@@ -54,11 +52,10 @@ export function createNodePlatformAdapter(): PlatformAdapter {
     },
 
     createNatTraversal(opts) {
-      return new NatAPI(opts as any)
+      return new NatAPI(opts)
     },
 
-    connectPeer(opts, type, client) {
-      const utp = require('./lib/utp.cjs')
+    connectPeer(opts, type) {
       if (type === 'utp') {
         return utp.connect(opts.port, opts.host)
       }

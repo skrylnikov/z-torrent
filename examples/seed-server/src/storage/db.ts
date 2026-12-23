@@ -1,6 +1,6 @@
-import Database from 'bun:sqlite'
+import { DatabaseSync as Database } from 'node:sqlite'
 
-export interface DeploymentRow {
+export type DeploymentRow = {
   info_hash: string
   api_key: string
   manifest: string
@@ -16,7 +16,7 @@ export interface DeploymentRow {
 }
 
 export function initDatabase(dbPath: string): Database {
-  const db = new Database(dbPath, { create: true })
+  const db = new Database(dbPath)
   db.exec('PRAGMA journal_mode = WAL')
   db.exec('PRAGMA foreign_keys = ON')
 
@@ -47,20 +47,19 @@ export function initDatabase(dbPath: string): Database {
 }
 
 export function getDeployment(db: Database, infoHash: string): DeploymentRow | null {
-  return db
-    .query('SELECT * FROM deployments WHERE info_hash = ?')
-    .get(infoHash) as DeploymentRow | null
+  const row = db.prepare('SELECT * FROM deployments WHERE info_hash = ?').get(infoHash)
+  return (row as DeploymentRow | undefined) ?? null
 }
 
 export function getActiveDeployments(db: Database): DeploymentRow[] {
   return db
-    .query("SELECT * FROM deployments WHERE status IN ('seeding', 'downloading')")
+    .prepare("SELECT * FROM deployments WHERE status IN ('seeding', 'downloading')")
     .all() as DeploymentRow[]
 }
 
 export function getDeploymentsByKey(db: Database, apiKey: string): DeploymentRow[] {
   return db
-    .query("SELECT * FROM deployments WHERE api_key = ? AND status != 'expired'")
+    .prepare("SELECT * FROM deployments WHERE api_key = ? AND status != 'expired'")
     .all() as DeploymentRow[]
 }
 
@@ -77,43 +76,42 @@ export function insertDeployment(
   }
 ): void {
   const now = new Date().toISOString()
-  db.run(
+  db.prepare(
     `INSERT INTO deployments
      (info_hash, api_key, manifest, torrent, size, file_count, status, created_at, last_accessed_at, ttl_seconds)
-     VALUES (?, ?, ?, ?, ?, ?, 'downloading', ?, ?, ?)`,
-    [
-      opts.infoHash,
-      opts.apiKey,
-      opts.manifest,
-      opts.torrent,
-      opts.size,
-      opts.fileCount,
-      now,
-      now,
-      opts.ttlSeconds,
-    ]
+     VALUES (?, ?, ?, ?, ?, ?, 'downloading', ?, ?, ?)`
+  ).run(
+    opts.infoHash,
+    opts.apiKey,
+    opts.manifest,
+    opts.torrent,
+    opts.size,
+    opts.fileCount,
+    now,
+    now,
+    opts.ttlSeconds
   )
 }
 
 export function updateDeploymentStatus(db: Database, infoHash: string, status: string): void {
-  db.run('UPDATE deployments SET status = ? WHERE info_hash = ?', [status, infoHash])
+  db.prepare('UPDATE deployments SET status = ? WHERE info_hash = ?').run(status, infoHash)
 }
 
 export function updateDeploymentAccess(db: Database, infoHash: string, uploaded: number): void {
-  db.run('UPDATE deployments SET last_accessed_at = ?, uploaded = ? WHERE info_hash = ?', [
+  db.prepare('UPDATE deployments SET last_accessed_at = ?, uploaded = ? WHERE info_hash = ?').run(
     new Date().toISOString(),
     uploaded,
-    infoHash,
-  ])
+    infoHash
+  )
 }
 
 export function deleteDeployment(db: Database, infoHash: string): void {
-  db.run('UPDATE deployments SET status = ? WHERE info_hash = ?', ['expired', infoHash])
+  db.prepare('UPDATE deployments SET status = ? WHERE info_hash = ?').run('expired', infoHash)
 }
 
 export function getStorageUsage(db: Database, apiKey: string): number {
   const row = db
-    .query(
+    .prepare(
       `SELECT COALESCE(SUM(size), 0) as total FROM deployments
        WHERE api_key = ? AND status != 'expired'`
     )
@@ -123,7 +121,7 @@ export function getStorageUsage(db: Database, apiKey: string): number {
 
 export function getDeploymentCount(db: Database, apiKey: string): number {
   const row = db
-    .query(
+    .prepare(
       `SELECT COUNT(*) as count FROM deployments
        WHERE api_key = ? AND status != 'expired'`
     )
@@ -133,17 +131,18 @@ export function getDeploymentCount(db: Database, apiKey: string): number {
 
 export function getTotalStorage(db: Database): number {
   const row = db
-    .query(`SELECT COALESCE(SUM(size), 0) as total FROM deployments WHERE status != 'expired'`)
+    .prepare(`SELECT COALESCE(SUM(size), 0) as total FROM deployments WHERE status != 'expired'`)
     .get() as { total: number } | null
   return row?.total ?? 0
 }
 
 export function purgeExpiredDeployments(db: Database, olderThanDays: number = 7): number {
-  const result = db.run(
-    `DELETE FROM deployments
+  const result = db
+    .prepare(
+      `DELETE FROM deployments
      WHERE status = 'expired'
-       AND last_accessed_at < datetime('now', '-' || ? || ' days')`,
-    [olderThanDays]
-  )
-  return result.changes
+       AND last_accessed_at < datetime('now', '-' || ? || ' days')`
+    )
+    .run(olderThanDays)
+  return Number(result.changes)
 }

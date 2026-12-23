@@ -1,6 +1,6 @@
 // @ts-expect-error - no types available
 import { fixtures } from '@z-torrent/fixtures'
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 import { ZTorrent } from '../dist/index.js'
 
 test('client.remove: remove by Torrent object', async () => {

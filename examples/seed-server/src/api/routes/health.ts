@@ -1,4 +1,4 @@
-import Database from 'bun:sqlite'
+import type { DatabaseSync as Database } from 'node:sqlite'
 import type { ZTorrent } from '@z-torrent/node'
 import { json } from '../http.js'
 import { getTotalStorage } from '../../storage/db.js'

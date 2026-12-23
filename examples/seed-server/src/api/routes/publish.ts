@@ -1,5 +1,5 @@
 import type { ZTorrent } from '@z-torrent/node'
-import Database from 'bun:sqlite'
+import type { DatabaseSync as Database } from 'node:sqlite'
 import { json } from '../http.js'
 import type { ApiKeyConfig, ServerConfig } from '../../config.js'
 import { parseBytes, parseTTL } from '../../config.js'
@@ -44,18 +44,12 @@ export async function handlePublish(
   }
 
   if (typeof torrentFile.size === 'number' && torrentFile.size > MAX_TORRENT_BYTES) {
-    return json(
-      { error: `Torrent file too large (max ${MAX_TORRENT_BYTES} bytes)` },
-      413
-    )
+    return json({ error: `Torrent file too large (max ${MAX_TORRENT_BYTES} bytes)` }, 413)
   }
 
   const manifestBytes = new TextEncoder().encode(manifestStr).length
   if (manifestBytes > MAX_MANIFEST_BYTES) {
-    return json(
-      { error: `Manifest too large (max ${MAX_MANIFEST_BYTES} bytes)` },
-      413
-    )
+    return json({ error: `Manifest too large (max ${MAX_MANIFEST_BYTES} bytes)` }, 413)
   }
 
   const torrentBuf = new Uint8Array(await torrentFile.arrayBuffer())
@@ -158,7 +152,7 @@ export async function handlePublish(
   const downloadPath = join(config.downloadPath, infoHash)
   client.add(torrentBuf, { path: downloadPath, announce: config.trackers }, (torrent) => {
     torrent.on('done', () => {
-      db.run("UPDATE deployments SET status = 'seeding' WHERE info_hash = ?", [infoHash])
+      db.prepare("UPDATE deployments SET status = 'seeding' WHERE info_hash = ?").run(infoHash)
     })
 
     let lastAccessUpdate = 0
@@ -166,11 +160,9 @@ export async function handlePublish(
       const now = Date.now()
       if (now - lastAccessUpdate < 60_000) return
       lastAccessUpdate = now
-      db.run('UPDATE deployments SET last_accessed_at = ?, uploaded = ? WHERE info_hash = ?', [
-        new Date().toISOString(),
-        torrent.uploaded,
-        infoHash,
-      ])
+      db.prepare(
+        'UPDATE deployments SET last_accessed_at = ?, uploaded = ? WHERE info_hash = ?'
+      ).run(new Date().toISOString(), torrent.uploaded, infoHash)
     })
   })
 

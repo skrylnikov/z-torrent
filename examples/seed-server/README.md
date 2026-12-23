@@ -68,11 +68,11 @@ Node.js application for downloading and seeding torrents, with a REST API for ac
 From the monorepo root:
 
 ```bash
-bun install
+pnpm install
 cd examples/seed-server
 cp .env.example .env
 # Edit .env with your settings
-bun run start
+pnpm run start
 ```
 
 ## REST API

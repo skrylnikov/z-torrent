@@ -1,7 +1,7 @@
 import crypto from 'crypto'
 
 export function randomPort(): number {
-  return crypto.randomBytes(2).readUInt16LE(0)
+  return crypto.randomInt(1, 65536)
 }
 
 export function randomId(): Buffer {

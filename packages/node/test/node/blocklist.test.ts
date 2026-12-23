@@ -2,8 +2,16 @@ import fs from 'fs'
 import http from 'http'
 import zlib from 'zlib'
 import { fixtures } from '@z-torrent/fixtures'
-import { test, expect } from 'bun:test'
-import { ZTorrent } from '../../dist/index.js'
+import { test, expect } from 'vitest'
+import { ZTorrent, type ZTorrentNodeOpts } from '../../dist/index.js'
+import { LOCAL_CLIENT_OPTIONS } from '../common.js'
+
+function createClient(blocklist: ZTorrentNodeOpts['blocklist']): ZTorrent {
+  const client = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: false, blocklist })
+  // Assert peer admission without opening outbound connections to the fixture addresses.
+  client.maxConns = 0
+  return client
+}
 
 function assertBlocked(torrent: any, addr: string) {
   return new Promise<void>((resolve) => {
@@ -26,12 +34,7 @@ function assertReachable(torrent: any, addr: string) {
 }
 
 test('blocklist (single IP)', async () => {
-  const client = new ZTorrent({
-    dht: false,
-    tracker: false,
-    lsd: false,
-    blocklist: ['1.2.3.4'],
-  })
+  const client = createClient(['1.2.3.4'])
   client.on('error', (err) => {
     throw err
   })
@@ -57,12 +60,7 @@ test('blocklist (single IP)', async () => {
 })
 
 test('blocklist (array of IPs)', async () => {
-  const client = new ZTorrent({
-    dht: false,
-    tracker: false,
-    lsd: false,
-    blocklist: ['1.2.3.4', '5.6.7.8'],
-  })
+  const client = createClient(['1.2.3.4', '5.6.7.8'])
     .on('error', (err) => {
       throw err
     })
@@ -117,15 +115,10 @@ function assertList(torrent: any) {
 }
 
 test('blocklist (array of IP ranges)', async () => {
-  const client = new ZTorrent({
-    dht: false,
-    tracker: false,
-    lsd: false,
-    blocklist: [
-      { start: '1.2.3.0', end: '1.2.3.255' },
-      { start: '5.6.7.0', end: '5.6.7.255' },
-    ],
-  })
+  const client = createClient([
+    { start: '1.2.3.0', end: '1.2.3.255' },
+    { start: '5.6.7.0', end: '5.6.7.255' },
+  ])
     .on('error', (err) => {
       throw err
     })
@@ -156,12 +149,7 @@ test('blocklist (http url)', async () => {
     server.listen(0, () => {
       const port = (server.address() as { port: number }).port
       const url = `http://127.0.0.1:${port}`
-      const client = new ZTorrent({
-        dht: false,
-        tracker: false,
-        lsd: false,
-        blocklist: url,
-      })
+      const client = createClient(url)
         .on('error', (err) => {
           throw err
         })
@@ -172,10 +160,7 @@ test('blocklist (http url)', async () => {
           client.add(fixtures.leaves.parsedTorrent, async (torrent) => {
             await assertList(torrent)
             client.destroy((err) => {
-              if (err) reject(err)
-            })
-            server.close(() => {
-              resolve()
+              server.close(() => (err ? reject(err) : resolve()))
             })
           })
         })
@@ -194,12 +179,7 @@ test('blocklist (http url with gzip encoding)', async () => {
     server.listen(0, () => {
       const port = (server.address() as { port: number }).port
       const url = `http://127.0.0.1:${port}`
-      const client = new ZTorrent({
-        dht: false,
-        tracker: false,
-        lsd: false,
-        blocklist: url,
-      })
+      const client = createClient(url)
         .on('error', (err) => {
           throw err
         })
@@ -210,10 +190,7 @@ test('blocklist (http url with gzip encoding)', async () => {
           client.add(fixtures.leaves.parsedTorrent, async (torrent) => {
             await assertList(torrent)
             client.destroy((err) => {
-              if (err) reject(err)
-            })
-            server.close(() => {
-              resolve()
+              server.close(() => (err ? reject(err) : resolve()))
             })
           })
         })
@@ -232,12 +209,7 @@ test('blocklist (http url with deflate encoding)', async () => {
     server.listen(0, () => {
       const port = (server.address() as { port: number }).port
       const url = `http://127.0.0.1:${port}`
-      const client = new ZTorrent({
-        dht: false,
-        tracker: false,
-        lsd: false,
-        blocklist: url,
-      })
+      const client = createClient(url)
         .on('error', (err) => {
           throw err
         })
@@ -248,10 +220,7 @@ test('blocklist (http url with deflate encoding)', async () => {
           client.add(fixtures.leaves.parsedTorrent, async (torrent) => {
             await assertList(torrent)
             client.destroy((err) => {
-              if (err) reject(err)
-            })
-            server.close(() => {
-              resolve()
+              server.close(() => (err ? reject(err) : resolve()))
             })
           })
         })
@@ -260,12 +229,7 @@ test('blocklist (http url with deflate encoding)', async () => {
 })
 
 test('blocklist (fs path)', async () => {
-  const client = new ZTorrent({
-    dht: false,
-    tracker: false,
-    lsd: false,
-    blocklist: fixtures.blocklist.path,
-  })
+  const client = createClient(fixtures.blocklist.path)
     .on('error', (err) => {
       throw err
     })
@@ -287,12 +251,7 @@ test('blocklist (fs path)', async () => {
 })
 
 test('blocklist (fs path with gzip)', async () => {
-  const client = new ZTorrent({
-    dht: false,
-    tracker: false,
-    lsd: false,
-    blocklist: fixtures.blocklist.gzipPath,
-  })
+  const client = createClient(fixtures.blocklist.gzipPath)
     .on('error', (err) => {
       throw err
     })

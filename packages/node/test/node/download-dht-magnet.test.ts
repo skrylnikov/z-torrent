@@ -4,7 +4,7 @@ import { fixtures } from '@z-torrent/fixtures'
 import MemoryChunkStore from 'memory-chunk-store'
 import networkAddress from 'network-address'
 import series from 'run-series'
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 import { ZTorrent } from '../../dist/index.js'
 
 test('Download using DHT (via magnet uri)', async () => {

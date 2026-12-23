@@ -1,3 +1,4 @@
+import { test, expect } from 'vitest'
 import { Client } from '../src/index.js'
 import type { Server } from '../src/server.js'
 import common from './common.js'
@@ -83,7 +84,7 @@ function testFilterOption(serverType: 'http' | 'udp' | 'ws'): Promise<void> {
 }
 
 test('http: filter option blocks tracker from tracking torrent', () => testFilterOption('http'))
-test.skip('udp: filter option blocks tracker from tracking torrent', () => testFilterOption('udp'))
+test('udp: filter option blocks tracker from tracking torrent', () => testFilterOption('udp'))
 test('ws: filter option blocks tracker from tracking torrent', () => testFilterOption('ws'))
 
 function testFilterCustomError(serverType: 'http' | 'udp' | 'ws'): Promise<void> {
@@ -162,5 +163,5 @@ function testFilterCustomError(serverType: 'http' | 'udp' | 'ws'): Promise<void>
 }
 
 test('http: filter option with custom error', () => testFilterCustomError('http'))
-test.skip('udp: filter option filter option with custom error', () => testFilterCustomError('udp'))
-test('ws: filter option filter option with custom error', () => testFilterCustomError('ws'))
+test('udp: filter option with custom error', () => testFilterCustomError('udp'))
+test('ws: filter option with custom error', () => testFilterCustomError('ws'))

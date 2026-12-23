@@ -1,10 +1,10 @@
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 import { ZTorrent } from '../../dist/index.js'
 import { fixtures } from '@z-torrent/fixtures'
 
 // The image append/render tests don't work in electron, so skip them
 // logic taken from https://github.com/atom/electron/issues/2288#issuecomment-123147993
-// Service Worker API is not available in Node/Bun
+// Service Worker API is not available in Node.js
 
 if (
   !(global as any)?.process?.versions?.electron &&

@@ -1,12 +1,13 @@
 import { fixtures } from '@z-torrent/fixtures'
 import MemoryChunkStore from 'memory-chunk-store'
 import dgram from 'dgram'
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
+import { LOCAL_CLIENT_OPTIONS } from '../common.js'
 import { ZTorrent } from '../../dist/index.js'
 
 test('client.conn-pool: use TCP when uTP disabled', async () => {
-  const client1 = new ZTorrent({ dht: false, tracker: false, lsd: false, utp: false })
-  const client2 = new ZTorrent({ dht: false, tracker: false, lsd: false, utp: false })
+  const client1 = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: false })
+  const client2 = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: false })
 
   client1.on('error', (err) => {
     throw err
@@ -64,8 +65,8 @@ test('client.conn-pool: use TCP when uTP disabled', async () => {
 })
 
 test('client.conn-pool: use uTP when uTP enabled', async () => {
-  const client1 = new ZTorrent({ dht: false, tracker: false, lsd: false, utp: true })
-  const client2 = new ZTorrent({ dht: false, tracker: false, lsd: false, utp: true })
+  const client1 = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: true })
+  const client2 = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: true })
 
   client1.on('error', (err) => {
     throw err
@@ -123,8 +124,8 @@ test('client.conn-pool: use uTP when uTP enabled', async () => {
 })
 
 test('client.conn-pool: adding IPv6 peer when uTP enabled should fallback to TCP', async () => {
-  const client1 = new ZTorrent({ dht: false, tracker: false, lsd: false, utp: true })
-  const client2 = new ZTorrent({ dht: false, tracker: false, lsd: false, utp: true })
+  const client1 = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: true })
+  const client2 = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: true })
 
   client1.on('error', (err) => {
     throw err
@@ -183,16 +184,17 @@ test('client.conn-pool: adding IPv6 peer when uTP enabled should fallback to TCP
 
 test('client.conn-pool: fallback to TCP when uTP server failed', async () => {
   const server = dgram.createSocket('udp4')
-  server.bind(63000)
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.bind(0, resolve)
+  })
 
   const client1 = new ZTorrent({
-    dht: false,
-    tracker: false,
-    lsd: false,
+    ...LOCAL_CLIENT_OPTIONS,
     utp: true,
-    torrentPort: 63000,
+    torrentPort: server.address().port,
   })
-  const client2 = new ZTorrent({ dht: false, tracker: false, lsd: false, utp: false })
+  const client2 = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: false })
 
   client1.on('error', (err) => {
     expect(err.toString()).toMatch(/address already in use|Failed to listen/)
@@ -252,8 +254,8 @@ test('client.conn-pool: fallback to TCP when uTP server failed', async () => {
 })
 
 test('client.conn-pool: fallback to TCP when remote client has uTP disabled', async () => {
-  const client1 = new ZTorrent({ dht: false, tracker: false, lsd: false, utp: true })
-  const client2 = new ZTorrent({ dht: false, tracker: false, lsd: false, utp: false })
+  const client1 = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: true })
+  const client2 = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: false })
 
   client1.on('error', (err) => {
     throw err

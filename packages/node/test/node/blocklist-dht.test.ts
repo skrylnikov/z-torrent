@@ -1,12 +1,13 @@
 import { DHT } from '@z-torrent/dht'
 import { fixtures } from '@z-torrent/fixtures'
 import series from 'run-series'
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 import { ZTorrent } from '../../dist/index.js'
 import { getDownloadPath, LIVE_NETWORK, LIVE_TEST_TIMEOUT_MS } from '../common.js'
 
 test.skipIf(!LIVE_NETWORK)(
   'blocklist blocks peers discovered via DHT',
+  { timeout: LIVE_TEST_TIMEOUT_MS },
   async () => {
     let dhtServer: DHT
     let client1: any
@@ -127,6 +128,5 @@ test.skipIf(!LIVE_NETWORK)(
         }
       )
     })
-  },
-  { timeout: LIVE_TEST_TIMEOUT_MS }
+  }
 )

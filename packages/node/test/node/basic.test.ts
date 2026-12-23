@@ -3,7 +3,7 @@ import path from 'path'
 import http from 'http'
 // @ts-expect-error - no types available
 import { fixtures } from '@z-torrent/fixtures'
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 import type { Torrent } from '@z-torrent/core'
 import { ZTorrent } from '../../dist/index.js'
 import { expectSameMagnet, SEED_HEAVY_TIMEOUT_MS } from '../common.js'
@@ -123,6 +123,7 @@ test('client.add: filesystem path to a torrent file, string', async () => {
 
 test(
   'client.seed: filesystem path to file, string',
+  { timeout: SEED_HEAVY_TIMEOUT_MS },
   async () => {
     const client = new ZTorrent({
       dht: false,
@@ -166,12 +167,12 @@ test(
         }
       )
     })
-  },
-  { timeout: SEED_HEAVY_TIMEOUT_MS }
+  }
 )
 
 test(
   'client.seed: filesystem path to folder with one file, string',
+  { timeout: SEED_HEAVY_TIMEOUT_MS },
   async () => {
     const client = new ZTorrent({
       dht: false,
@@ -208,12 +209,12 @@ test(
         })
       })
     })
-  },
-  { timeout: SEED_HEAVY_TIMEOUT_MS }
+  }
 )
 
 test(
   'client.seed: filesystem path to folder with multiple files, string',
+  { timeout: SEED_HEAVY_TIMEOUT_MS },
   async () => {
     const client = new ZTorrent({
       dht: false,
@@ -261,8 +262,7 @@ test(
         })
       })
     })
-  },
-  { timeout: SEED_HEAVY_TIMEOUT_MS }
+  }
 )
 
 test('client.add: invalid torrent id: invalid filesystem path', async () => {
@@ -294,6 +294,7 @@ test('client.add: invalid torrent id: invalid filesystem path', async () => {
 
 test(
   'client.remove: opts.destroyStore',
+  { timeout: SEED_HEAVY_TIMEOUT_MS },
   async () => {
     const client = new ZTorrent({
       dht: false,
@@ -331,12 +332,12 @@ test(
         }
       )
     })
-  },
-  { timeout: SEED_HEAVY_TIMEOUT_MS }
+  }
 )
 
 test(
   'torrent.destroy: opts.destroyStore',
+  { timeout: SEED_HEAVY_TIMEOUT_MS },
   async () => {
     const client = new ZTorrent({
       dht: false,
@@ -374,6 +375,5 @@ test(
         }
       )
     })
-  },
-  { timeout: SEED_HEAVY_TIMEOUT_MS }
+  }
 )

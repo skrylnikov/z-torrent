@@ -1,4 +1,4 @@
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 import { hex2bin, bin2hex } from 'uint8-util'
 import { Server } from '../src/index.js'
 

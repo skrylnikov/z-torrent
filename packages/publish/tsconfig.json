@@ -1,9 +1,9 @@
 {
-  "extends": "@tsconfig/bun/tsconfig.json",
+  "extends": "../../tsconfig.package.json",
   "compilerOptions": {
     "rootDir": ".",
     "outDir": "dist",
-    "types": ["bun"]
+    "types": ["node"]
   },
   "include": ["src/**/*", "test/**/*"],
   "exclude": ["node_modules", "dist"]

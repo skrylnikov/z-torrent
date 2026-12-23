@@ -1,19 +1,16 @@
 declare module "fs-chunk-store" {
-  import ChunkStore = require("chunk-store");
-
   interface FSChunkStoreOptions {
-    length: number;
-    chunkLength: number;
+    length?: number;
     path?: string;
   }
 
-  class FSChunkStore implements ChunkStore {
-    constructor(opts: FSChunkStoreOptions);
+  class FSChunkStore {
+    constructor(chunkLength: number, opts?: FSChunkStoreOptions);
 
-    put(index: number, buf: Buffer, cb: (err?: Error) => void): void;
+    put(index: number, buf: Uint8Array, cb: (err?: Error) => void): void;
     get(
       index: number,
-      opts?: { offset?: number; length?: number },
+      opts: { offset?: number; length?: number },
       cb: (err: Error | null, buf?: Buffer) => void,
     ): void;
     close(cb: (err?: Error) => void): void;

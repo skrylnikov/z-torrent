@@ -47,10 +47,10 @@ Static fields on the class:
 ## Scripts (package development)
 
 ```bash
-bun run build      # tsdown → dist/
-bun run typecheck  # tsc --noEmit (src only)
-bun test           # fast suite (skips flaky localhost tracker/DHT integration)
-bun run test-live  # sets Z_TORRENT_LIVE=1; needs working local UDP/TCP sockets
+pnpm run build      # tsdown → dist/
+pnpm run typecheck  # tsc --noEmit (src only)
+pnpm test           # fast suite (skips flaky localhost tracker/DHT integration)
+pnpm run test-live  # sets Z_TORRENT_LIVE=1; needs working local UDP/TCP sockets
 ```
 
 ## License

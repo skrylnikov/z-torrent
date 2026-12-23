@@ -55,10 +55,10 @@ Create a DHT client instance. Options include `bootstrap`, `nodeId`, `host`, `ma
 
 ## Scripts
 
-- `bun run build` — bundle to `dist/`
-- `bun run test` — offline tests under `test/*.test.ts`
-- `bun run test-live` — network-dependent tests in `test/live/`
-- `bun run typecheck` — `tsc --noEmit`
+- `pnpm run build` — bundle to `dist/`
+- `pnpm run test` — offline tests under `test/*.test.ts`
+- `pnpm run test-live` — network-dependent tests in `test/live/`
+- `pnpm run typecheck` — `tsc --noEmit`
 
 ## License
 

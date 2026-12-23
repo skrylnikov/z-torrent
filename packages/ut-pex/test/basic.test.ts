@@ -1,5 +1,5 @@
 import Protocol from '@z-torrent/protocol'
-import { expect, test } from 'bun:test'
+import { expect, test } from 'vitest'
 import { string2compact } from '@z-torrent/utils/string-compact'
 import bencode from 'bencode'
 
@@ -230,19 +230,20 @@ test('should remove from added when dropPeer called for same peer', () => {
   pex.sendMessage()
 })
 
-test('should emit warning when onExtendedHandshake receives an invalid handshake', (done) => {
-  expect.assertions(1)
-  const wire = new Protocol()
-  const pex = new UtPex(wire)
+test('should emit warning when onExtendedHandshake receives an invalid handshake', () =>
+  new Promise<void>((done) => {
+    expect.assertions(1)
+    const wire = new Protocol()
+    const pex = new UtPex(wire)
 
-  pex.on('warning', (err) => {
-    expect(err).toBeTruthy()
-    done()
-  })
+    pex.on('warning', (err) => {
+      expect(err).toBeTruthy()
+      done()
+    })
 
-  const handshake = {}
-  pex.onExtendedHandshake(handshake)
-})
+    const handshake = {}
+    pex.onExtendedHandshake(handshake)
+  }))
 
 test('should pass when onExtendedHandshake receives a valid handshake', () => {
   const wire = new Protocol()
@@ -292,119 +293,123 @@ test('should ignore when onMessage added and address already received', () => {
   pex.onMessage(Buffer.from(message))
 })
 
-test('should emit peer event when onMessage added', (done) => {
-  expect.assertions(2)
-  const wire = new Protocol()
-  const pex = new UtPex(wire)
+test('should emit peer event when onMessage added', () =>
+  new Promise<void>((done) => {
+    expect.assertions(2)
+    const wire = new Protocol()
+    const pex = new UtPex(wire)
 
-  const peer = '127.0.0.1:6889'
-  const encodedFlags = 0x06
-  const decodedFlags = {
-    prefersEncryption: false,
-    isSender: true,
-    supportsUtp: true,
-    supportsUtHolepunch: false,
-    isReachable: false,
-    supportsV2: false,
-  }
+    const peer = '127.0.0.1:6889'
+    const encodedFlags = 0x06
+    const decodedFlags = {
+      prefersEncryption: false,
+      isSender: true,
+      supportsUtp: true,
+      supportsUtHolepunch: false,
+      isReachable: false,
+      supportsV2: false,
+    }
 
-  pex.on('peer', (_peer, _flags) => {
-    expect(_peer).toBe(peer)
-    expect(_flags).toEqual(decodedFlags)
-    done()
-  })
+    pex.on('peer', (_peer, _flags) => {
+      expect(_peer).toBe(peer)
+      expect(_flags).toEqual(decodedFlags)
+      done()
+    })
 
-  const message = bencode.encode({
-    added: string2compact(peer),
-    'added.f': [encodedFlags],
-  })
-  const buf = Buffer.from(message)
-  pex.onMessage(buf)
-})
+    const message = bencode.encode({
+      added: string2compact(peer),
+      'added.f': [encodedFlags],
+    })
+    const buf = Buffer.from(message)
+    pex.onMessage(buf)
+  }))
 
-test('should emit peer event when onMessage includes added without flags', (done) => {
-  expect.assertions(2)
-  const wire = new Protocol()
-  const pex = new UtPex(wire)
+test('should emit peer event when onMessage includes added without flags', () =>
+  new Promise<void>((done) => {
+    expect.assertions(2)
+    const wire = new Protocol()
+    const pex = new UtPex(wire)
 
-  const peer = '127.0.0.1:6889'
-  const decodedFlags = {
-    prefersEncryption: false,
-    isSender: false,
-    supportsUtp: false,
-    supportsUtHolepunch: false,
-    isReachable: false,
-    supportsV2: false,
-  }
+    const peer = '127.0.0.1:6889'
+    const decodedFlags = {
+      prefersEncryption: false,
+      isSender: false,
+      supportsUtp: false,
+      supportsUtHolepunch: false,
+      isReachable: false,
+      supportsV2: false,
+    }
 
-  pex.on('peer', (_peer, _flags) => {
-    expect(_peer).toBe(peer)
-    expect(_flags).toEqual(decodedFlags)
-    done()
-  })
+    pex.on('peer', (_peer, _flags) => {
+      expect(_peer).toBe(peer)
+      expect(_flags).toEqual(decodedFlags)
+      done()
+    })
 
-  const message = bencode.encode({ added: string2compact(peer) })
-  const buf = Buffer.from(message)
-  pex.onMessage(buf)
-})
+    const message = bencode.encode({ added: string2compact(peer) })
+    const buf = Buffer.from(message)
+    pex.onMessage(buf)
+  }))
 
-test('should emit peer event when onMessage added6', (done) => {
-  expect.assertions(2)
+test('should emit peer event when onMessage added6', () =>
+  new Promise<void>((done) => {
+    expect.assertions(2)
 
-  const wire = new Protocol()
-  const pex = new UtPex(wire)
+    const wire = new Protocol()
+    const pex = new UtPex(wire)
 
-  const peer = '[::1]:6889'
-  const encodedFlags = 0x06
-  const decodedFlags = {
-    prefersEncryption: false,
-    isSender: true,
-    supportsUtp: true,
-    supportsUtHolepunch: false,
-    isReachable: false,
-    supportsV2: false,
-  }
+    const peer = '[::1]:6889'
+    const encodedFlags = 0x06
+    const decodedFlags = {
+      prefersEncryption: false,
+      isSender: true,
+      supportsUtp: true,
+      supportsUtHolepunch: false,
+      isReachable: false,
+      supportsV2: false,
+    }
 
-  pex.on('peer', (_peer, _flags) => {
-    expect(_peer).toBe(peer)
-    expect(_flags).toEqual(decodedFlags)
-    done()
-  })
+    pex.on('peer', (_peer, _flags) => {
+      expect(_peer).toBe(peer)
+      expect(_flags).toEqual(decodedFlags)
+      done()
+    })
 
-  const message = bencode.encode({
-    added6: string2compact(peer),
-    'added6.f': [encodedFlags],
-  })
-  const buf = Buffer.from(message)
-  pex.onMessage(buf)
-})
+    const message = bencode.encode({
+      added6: string2compact(peer),
+      'added6.f': [encodedFlags],
+    })
+    const buf = Buffer.from(message)
+    pex.onMessage(buf)
+  }))
 
-test('should emit peer event when onMessage includes added6 without flags', (done) => {
-  expect.assertions(2)
+test('should emit peer event when onMessage includes added6 without flags', () =>
+  new Promise<void>((done) => {
+    expect.assertions(2)
 
-  const wire = new Protocol()
-  const pex = new UtPex(wire)
+    const wire = new Protocol()
+    const pex = new UtPex(wire)
 
-  const peer = '[::1]:6889'
-  const decodedFlags = {
-    prefersEncryption: false,
-    isSender: false,
-    supportsUtp: false,
-    supportsUtHolepunch: false,
-    isReachable: false,
-    supportsV2: false,
-  }
+    const peer = '[::1]:6889'
+    const decodedFlags = {
+      prefersEncryption: false,
+      isSender: false,
+      supportsUtp: false,
+      supportsUtHolepunch: false,
+      isReachable: false,
+      supportsV2: false,
+    }
 
-  pex.on('peer', (_peer, _flags) => {
-    expect(_peer).toBe(peer)
-    expect(_flags).toEqual(decodedFlags)
-    done()
-  })
+    pex.on('peer', (_peer, _flags) => {
+      expect(_peer).toBe(peer)
+      expect(_flags).toEqual(decodedFlags)
+      done()
+    })
 
-  const message = bencode.encode({ added6: string2compact(peer) })
-  const buf = Buffer.from(message)
-  pex.onMessage(buf)
-})
+    const message = bencode.encode({ added6: string2compact(peer) })
+    const buf = Buffer.from(message)
+    pex.onMessage(buf)
+  }))
 
 test('should ignore when onMessage dropped and address already received', () => {
   const wire = new Protocol()
@@ -422,41 +427,43 @@ test('should ignore when onMessage dropped and address already received', () => 
   pex.onMessage(Buffer.from(message))
 })
 
-test('should emit dropped event when onMessage dropped', (done) => {
-  expect.assertions(1)
+test('should emit dropped event when onMessage dropped', () =>
+  new Promise<void>((done) => {
+    expect.assertions(1)
 
-  const wire = new Protocol()
-  const pex = new UtPex(wire)
+    const wire = new Protocol()
+    const pex = new UtPex(wire)
 
-  const peer = '127.0.0.1:6889'
+    const peer = '127.0.0.1:6889'
 
-  pex.on('dropped', (_peer) => {
-    expect(_peer).toBe(peer)
-    done()
-  })
+    pex.on('dropped', (_peer) => {
+      expect(_peer).toBe(peer)
+      done()
+    })
 
-  const message = bencode.encode({ dropped: string2compact(peer) })
-  const buf = Buffer.from(message)
-  pex.onMessage(buf)
-})
+    const message = bencode.encode({ dropped: string2compact(peer) })
+    const buf = Buffer.from(message)
+    pex.onMessage(buf)
+  }))
 
-test('should emit dropped event when onMessage dropped6', (done) => {
-  expect.assertions(1)
+test('should emit dropped event when onMessage dropped6', () =>
+  new Promise<void>((done) => {
+    expect.assertions(1)
 
-  const wire = new Protocol()
-  const pex = new UtPex(wire)
+    const wire = new Protocol()
+    const pex = new UtPex(wire)
 
-  const peer = '[::1]:6889'
+    const peer = '[::1]:6889'
 
-  pex.on('dropped', (_peer) => {
-    expect(_peer).toBe(peer)
-    done()
-  })
+    pex.on('dropped', (_peer) => {
+      expect(_peer).toBe(peer)
+      done()
+    })
 
-  const message = bencode.encode({ dropped6: string2compact(peer) })
-  const buf = Buffer.from(message)
-  pex.onMessage(buf)
-})
+    const message = bencode.encode({ dropped6: string2compact(peer) })
+    const buf = Buffer.from(message)
+    pex.onMessage(buf)
+  }))
 
 test('should not call extended when added and dropped queues are empty', () => {
   let called = false

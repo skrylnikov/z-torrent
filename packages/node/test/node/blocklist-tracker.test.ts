@@ -1,12 +1,13 @@
 import { fixtures } from '@z-torrent/fixtures'
 import series from 'run-series'
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 import { Server as TrackerServer } from '@z-torrent/tracker'
 import { ZTorrent } from '../../dist/index.js'
 import { getDownloadPath, LIVE_NETWORK, LIVE_TEST_TIMEOUT_MS } from '../common.js'
 
 test.skipIf(!LIVE_NETWORK)(
   'blocklist blocks peers discovered via tracker',
+  { timeout: LIVE_TEST_TIMEOUT_MS },
   async () => {
     const parsedTorrent = Object.assign({}, fixtures.leaves.parsedTorrent)
     let tracker: any
@@ -97,6 +98,5 @@ test.skipIf(!LIVE_NETWORK)(
         }
       )
     })
-  },
-  { timeout: LIVE_TEST_TIMEOUT_MS }
+  }
 )

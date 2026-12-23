@@ -1,6 +1,6 @@
 import { parseTorrent } from '@z-torrent/parse'
 import path from 'path'
-import { expect, test } from 'bun:test'
+import { expect, test } from 'vitest'
 import { createTorrentPromise, torrentFilesOf } from './helpers.js'
 
 type BufferWithPath = Buffer & { name?: string; fullPath?: string }

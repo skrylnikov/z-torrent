@@ -1,6 +1,6 @@
 /* eslint-disable no-undef -- mocks IndexedDB DOM APIs */
 
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 
 import { IDBChunkStore } from '../src/idb-chunk-store'
 
@@ -28,7 +28,7 @@ test('uses per-torrent db name when torrent.infoHash is set', async () => {
               return {
                 get() {
                   const r = {
-                    onsuccess: null as ((this: IDBRequest) => void) | null,
+                    onsuccess: null as ((this: IDBRequest, ev: Event) => void) | null,
                     onerror: null,
                     result: undefined,
                   }
@@ -44,7 +44,10 @@ test('uses per-torrent db name when torrent.infoHash is set', async () => {
       ;(request as { result: unknown }).result = db
 
       queueMicrotask(() => {
-        request.onupgradeneeded?.call(request as IDBOpenDBRequest, new Event('upgradeneeded'))
+        request.onupgradeneeded?.call(
+          request as IDBOpenDBRequest,
+          new Event('upgradeneeded') as IDBVersionChangeEvent
+        )
         request.onsuccess?.call(request as IDBOpenDBRequest, new Event('success'))
       })
 

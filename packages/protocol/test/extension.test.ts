@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { expect, test } from 'vitest'
 import Protocol from '@z-torrent/protocol'
 
 test('Extension.prototype.name', () => {

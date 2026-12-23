@@ -3,9 +3,13 @@
   "private": true,
   "type": "module",
   "version": "0.0.1",
+  "files": ["dist"],
   "scripts": {
-    "start": "bun run src/index.ts",
-    "dev": "bun run src/index.ts"
+    "build": "tsc",
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "dev": "tsx watch src/index.ts"
   },
   "dependencies": {
     "@z-torrent/node": "workspace:*",
@@ -14,9 +18,13 @@
     "prettier-bytes": "^1.0.0",
     "webrtc-polyfill": "^1.1.5",
     "utp-native": "^2.5.3",
-    "zod": "^3.24.0"
+    "zod": "^3.24.0",
+    "@hono/node-server": "^2.1.13"
   },
   "devDependencies": {
     "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=24.0.0"
   }
 }

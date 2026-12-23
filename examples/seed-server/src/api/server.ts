@@ -1,5 +1,9 @@
+import type { DatabaseSync as Database } from 'node:sqlite'
+
+import { serve, type ServerType } from '@hono/node-server'
+
 import type { ZTorrent } from '@z-torrent/node'
-import Database from 'bun:sqlite'
+
 import type { ApiKeyConfig, ServerConfig } from '../config.js'
 import { authenticateRequest } from './middleware/auth.js'
 import { isRateLimited } from './middleware/rate-limit.js'
@@ -11,12 +15,8 @@ import { CORS_HEADERS, json } from './http.js'
 
 const INFO_HASH_SEGMENT = '(?:[a-f0-9]{40}|[a-f0-9]{64})'
 
-export function createApiServer(
-  client: ZTorrent,
-  db: Database,
-  config: ServerConfig
-): Bun.Server<any> {
-  return Bun.serve({
+export function createApiServer(client: ZTorrent, db: Database, config: ServerConfig): ServerType {
+  return serve({
     port: config.apiPort,
     async fetch(req: Request): Promise<Response> {
       try {
@@ -49,12 +49,10 @@ export function createApiServer(
         }
 
         if (path === '/api/publish' && req.method === 'POST') {
-          return handlePublish(req, client, db, key, config)
+          return await handlePublish(req, client, db, key, config)
         }
 
-        const statusMatch = path.match(
-          new RegExp(`^/api/status/(${INFO_HASH_SEGMENT})$`, 'i')
-        )
+        const statusMatch = path.match(new RegExp(`^/api/status/(${INFO_HASH_SEGMENT})$`, 'i'))
         if (statusMatch && req.method === 'GET') {
           return handleStatus(statusMatch[1], client, db, key, config.portalUrl)
         }
@@ -63,11 +61,9 @@ export function createApiServer(
           return handleStats(client, db, key)
         }
 
-        const deleteMatch = path.match(
-          new RegExp(`^/api/deployments/(${INFO_HASH_SEGMENT})$`, 'i')
-        )
+        const deleteMatch = path.match(new RegExp(`^/api/deployments/(${INFO_HASH_SEGMENT})$`, 'i'))
         if (deleteMatch && req.method === 'DELETE') {
-          return handleDelete(deleteMatch[1], client, db, key, config.downloadPath)
+          return await handleDelete(deleteMatch[1], client, db, key, config.downloadPath)
         }
 
         return json({ error: 'Not found' }, 404)

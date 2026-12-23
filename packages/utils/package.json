@@ -76,7 +76,7 @@
   },
   "scripts": {
     "build": "tsdown",
-    "test": "bun test",
+    "test": "vitest run --no-file-parallelism --testTimeout=30000",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

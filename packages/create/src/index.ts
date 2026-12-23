@@ -152,7 +152,7 @@ class CreateTorrentImpl {
           const i = pieceNum
           ++pieceNum
           if (++remainingHashes < CreateTorrentImpl.#MAX_OUTSTANDING_HASHES) resolve()
-          hash(chunk, 'hex').then((hexHash) => {
+          hash(chunk as string | Uint8Array<ArrayBuffer>, 'hex').then((hexHash) => {
             pieces[i] = hexHash
             --remainingHashes
             hashedLength += chunk.length
@@ -182,7 +182,7 @@ class CreateTorrentImpl {
     for (let i = 0; i < nPieces; i++) {
       const start = i * pieceLength
       const chunk = buf.subarray(start, Math.min(start + pieceLength, buf.length))
-      pieces[i] = await hash(chunk, 'hex')
+      pieces[i] = await hash(chunk as string | Uint8Array<ArrayBuffer>, 'hex')
       hashedLength += chunk.length
       if (onProgress) onProgress(hashedLength, estimatedTorrentLength)
     }

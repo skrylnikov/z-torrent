@@ -128,6 +128,11 @@ export class UtMetadata extends EventEmitter {
   }
 
   async setMetadata(metadata: Uint8Array): Promise<boolean> {
+    return this.#setMetadata(metadata, false)
+  }
+
+  async #setMetadata(metadata: Uint8Array, fromPeer: boolean): Promise<boolean> {
+    const pending = metadata
     if (this.#metadataComplete) return true
     debug('set metadata')
 
@@ -140,7 +145,7 @@ export class UtMetadata extends EventEmitter {
     } catch {}
 
     if (this.#infoHashV2) {
-      const sha256Hex = await hash(metadata, 'hex', 'sha256')
+      const sha256Hex = await hash(metadata, 'hex', 'sha-256')
       if (this.#infoHashV2 !== sha256Hex) {
         return false
       }
@@ -155,6 +160,7 @@ export class UtMetadata extends EventEmitter {
       }
     }
 
+    if (fromPeer && (!this.#fetching || this.metadata !== pending)) return false
     this.cancel()
 
     this.metadata = metadata
@@ -224,7 +230,8 @@ export class UtMetadata extends EventEmitter {
   }
 
   #onReject(piece: number): void {
-    if (this.#remainingRejects! > 0 && this.#fetching) {
+    if (!this.#fetching) return
+    if (this.#remainingRejects! > 0) {
       this.#request(piece)
       this.#remainingRejects! -= 1
     } else {
@@ -234,6 +241,7 @@ export class UtMetadata extends EventEmitter {
 
   #requestPieces(): void {
     if (!this.#fetching) return
+    this.#bitfield = new BitField(0, { grow: BITFIELD_GROW })
     this.metadata = new Uint8Array(this.#metadataSize!)
     for (let piece = 0; piece < this.#numPieces; piece++) {
       this.#request(piece)
@@ -250,15 +258,15 @@ export class UtMetadata extends EventEmitter {
     }
     if (!done) return
 
-    const success = await this.setMetadata(this.metadata!)
+    const pending = this.metadata!
+    const success = await this.#setMetadata(pending, true)
 
-    if (!success) {
+    if (!success && this.#fetching && this.metadata === pending) {
       this.#failedMetadata()
     }
   }
 
   #failedMetadata(): void {
-    this.#bitfield = new BitField(0, { grow: BITFIELD_GROW })
     this.#remainingRejects! -= this.#numPieces
     if (this.#remainingRejects! > 0) {
       this.#requestPieces()

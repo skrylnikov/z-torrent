@@ -1,5 +1,5 @@
 {
-  "extends": "@tsconfig/bun/tsconfig.json",
+  "extends": "../../tsconfig.package.json",
   "compilerOptions": {
     "rootDir": ".",
     "outDir": "dist",
@@ -7,6 +7,15 @@
     "types": ["node"],
     "noUncheckedIndexedAccess": false
   },
-  "include": ["src/**/*.ts", "types/**/*.d.ts"],
+  "include": [
+    "src/**/*.ts",
+    "../../types/@silentbot1/nat-api.d.ts",
+    "../../types/@thaunknown/simple-peer.d.ts",
+    "../../types/cpus.d.ts",
+    "../../types/debug.d.ts",
+    "../../types/fs-chunk-store.d.ts",
+    "../../types/run-parallel.d.ts",
+    "../../types/streamx.d.ts"
+  ],
   "exclude": ["node_modules", "dist"]
 }

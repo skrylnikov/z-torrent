@@ -451,9 +451,7 @@ export class ZTorrentCore extends EventEmitter implements ZTorrentClient {
       if (this.destroyed) return
       for (const t of this.torrents) {
         if (t !== torrent && sameTorrentIdentity(t, torrent)) {
-          torrent.destroy(
-            new Error(`Cannot add duplicate torrent ${torrent.infoHash || torrent.infoHashV2}`)
-          )
+          torrent.destroy()
           ontorrent(t)
           return
         }

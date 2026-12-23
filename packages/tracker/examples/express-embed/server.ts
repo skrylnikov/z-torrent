@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { Server } from '../../index.js'
+import { Server } from '../../dist/index.js'
 import express from 'express'
 const app = express()
 
@@ -13,16 +13,16 @@ const server = new Server({
   http: false, // we do our own
   udp: false, // not interested
   ws: false, // not interested
-  filter(params) {
+  filter(_infoHash: string, params: { peer_id: string }, cb: (error?: Error) => void): void {
     // black/whitelist for disallowing/allowing specific clients [default=allow all]
     // this example only allows the uTorrent client
-    const client = params.peer_id[1] + params.peer_id[2]
-    return whitelist[client]
+    const client = Buffer.from(params.peer_id, 'hex').toString('ascii', 1, 3)
+    cb(whitelist[client] ? undefined : new Error('Unsupported client'))
   },
 })
 
 const onHttpRequest = server.onHttpRequest.bind(server)
-app.get('/announce', onHttpRequest)
-app.get('/scrape', onHttpRequest)
+app.get('/announce', (req, res) => onHttpRequest(req, res))
+app.get('/scrape', (req, res) => onHttpRequest(req, res))
 
 app.listen(8080)

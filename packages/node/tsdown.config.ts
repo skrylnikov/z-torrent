@@ -7,7 +7,7 @@ export default defineConfig({
   sourcemap: true,
   dts: true,
   deps: {
-    neverBundle: ['node-datachannel', 'webrtc-polyfill'],
+    neverBundle: ['utp-native', 'node-datachannel', 'webrtc-polyfill'],
   },
   hash: false,
   fixedExtension: false,

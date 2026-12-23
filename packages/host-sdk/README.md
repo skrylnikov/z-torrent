@@ -12,7 +12,7 @@ Lightweight `postMessage` SDK: sites running inside the Z-Torrent portal iframe 
 ```bash
 npm install @z-torrent/host-sdk
 # or
-bun add @z-torrent/host-sdk
+pnpm add @z-torrent/host-sdk
 ```
 
 In the Z-Torrent monorepo: `"@z-torrent/host-sdk": "workspace:*"`.

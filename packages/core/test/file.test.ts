@@ -1,4 +1,4 @@
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 
 import { File } from '../src/lib/file.js'
 import type { TorrentForFile } from '../src/lib/types.js'

@@ -1,3 +1,4 @@
+import { test, expect } from 'vitest'
 import { Client, Server } from '../src/index.js'
 import common from './common.js'
 import { fixtures } from '@z-torrent/fixtures'

@@ -29,7 +29,7 @@
   },
   "scripts": {
     "build": "tsdown",
-    "test": "bun test",
+    "test": "vitest run --no-file-parallelism --testTimeout=30000",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -70,7 +70,7 @@
     "typescript": "^5.9.3"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=24.0.0"
   },
   "keywords": [
     "bittorrent",

@@ -1,7 +1,7 @@
 import http from 'http'
 import { fixtures } from '@z-torrent/fixtures'
 import MemoryChunkStore from 'memory-chunk-store'
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 import { ZTorrent } from '../../dist/index.js'
 
 function createServer(data: Buffer, cb: (url: string, server: http.Server) => void) {

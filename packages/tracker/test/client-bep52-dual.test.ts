@@ -1,4 +1,4 @@
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 import { Client } from '../src/index.js'
 import common from './common.js'
 import { fixtures } from '@z-torrent/fixtures'

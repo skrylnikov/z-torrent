@@ -1,3 +1,4 @@
+import { test, expect } from 'vitest'
 import { Client } from '../src/index.js'
 import type { Server } from '../src/server.js'
 import common from './common.js'
@@ -158,6 +159,6 @@ function serverTest(
 }
 
 test('http ipv4 server', () => serverTest('http', 'inet'))
-test.skip('http ipv6 server', () => serverTest('http', 'inet6'))
+test('http ipv6 server', () => serverTest('http', 'inet6'))
 test('udp server', () => serverTest('udp', 'inet'))
 test('ws server', () => serverTest('ws', 'inet'))

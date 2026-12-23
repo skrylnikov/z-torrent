@@ -10,7 +10,7 @@ const webtorrentDist = join(webtorrentDir, 'dist')
 const distDir = join(__dirname, '../dist')
 
 // Build browser bundle in webtorrent package
-const result = spawnSync('bun', ['run', 'build-browser'], {
+const result = spawnSync('pnpm', ['run', 'build-browser'], {
   cwd: webtorrentDir,
   stdio: 'inherit',
 })

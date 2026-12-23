@@ -60,7 +60,7 @@ None — purely modifying existing packages.
 
 ### Verification
 
-- Run `bun run build` in `packages/publish/` — compiles without errors
+- Run `pnpm run build` in `packages/publish/` — compiles without errors
 - `z-torrent-publish --dry-run --dir examples/sintel-landing/dist` produces a valid `.torrent` file
 - Output `.torrent` contains `zt-manifest.json` in file list
 - `parseTorrent()` on the output returns expected infoHash, file list, tracker list
@@ -80,7 +80,7 @@ Phase 1 (for `ZTManifest` type definition) — but can be developed in parallel 
 | #    | Task                                                        | File(s)                            | Description                                                                                                                         |
 | ---- | ----------------------------------------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | 3.1  | Rename `examples/torrent-backup/` → `examples/seed-server/` | Directory rename                   | Update all references in `package.json`, Docker files, root workspace config                                                        |
-| 3.2  | Add SQLite database                                         | `src/storage/db.ts`                | Initialize `bun:sqlite`, create `deployments` table (see `docs/seed-server.md` schema)                                              |
+| 3.2  | Add SQLite database                                         | `src/storage/db.ts`                | Initialize `node:sqlite`, create `deployments` table (see `docs/seed-server.md` schema)                                              |
 | 3.3  | Config parsing for API keys                                 | `src/config.ts`                    | Parse `API_KEYS` env var (JSON array), new env vars (`API_PORT`, `DB_PATH`, `MAX_TOTAL_STORAGE`, `DEFAULT_TTL`, `CLEANUP_INTERVAL`) |
 | 3.4  | Auth middleware                                             | `src/api/middleware/auth.ts`       | Extract `Bearer` token from `Authorization` header, look up in API keys config                                                      |
 | 3.5  | Rate limiting middleware                                    | `src/api/middleware/rate-limit.ts` | In-memory sliding window counter per API key                                                                                        |
@@ -92,7 +92,7 @@ Phase 1 (for `ZTManifest` type definition) — but can be developed in parallel 
 | 3.11 | TTL cleanup job                                             | `src/storage/cleanup.ts`           | Periodic job to expire deployments where `last_accessed_at + ttl < now`                                                             |
 | 3.12 | Access tracking                                             | `src/index.ts`                     | Update `last_accessed_at` on torrent `upload` events (throttled to 1/min)                                                           |
 | 3.13 | Deployment restoration on startup                           | `src/index.ts`                     | Load active deployments from DB, re-add to ZTorrent client                                                                          |
-| 3.14 | API server setup                                            | `src/api/server.ts`                | Bun.serve with CORS, routing, error handling                                                                                        |
+| 3.14 | API server setup                                            | `src/api/server.ts`                | serve with CORS, routing, error handling                                                                                        |
 | 3.15 | Update Docker config                                        | `Dockerfile`, `docker-compose.yml` | Expose API port, add data volume for SQLite                                                                                         |
 | 3.16 | Update `.env.example`                                       | `.env.example`                     | Document all new env vars                                                                                                           |
 
@@ -137,7 +137,7 @@ Phase 2 (publish CLI produces the `.torrent` + manifest that the API consumes). 
 
 ### Verification
 
-- `bun run dev` — portal loads at `localhost:5173`
+- `pnpm run dev` — portal loads at `localhost:5173`
 - Navigate to `localhost:5173/{infoHash}` — loading screen appears, torrent downloads, iframe renders site
 - Status indicator shows speeds and peer count
 - Click status indicator — panel expands with file/peer details
@@ -259,7 +259,7 @@ video.src = url    ──HTTP request──► Service Worker
 
 ### Verification
 
-- `bun run build` in `packages/host-sdk/` produces `z-torrent-host-sdk.min.js` IIFE bundle
+- `pnpm run build` in `packages/host-sdk/` produces `z-torrent-host-sdk.min.js` IIFE bundle
 - e2e-demo: portal loads sintel-web in iframe → "Watch" button → SDK sends postMessage → portal adds Sintel torrent → file URLs returned → `<video>` streams from torrent via SW
 - Video playback supports seeking (range requests via SW)
 - SDK handles error cases: no peers, invalid magnet, torrent not found

@@ -22,7 +22,7 @@
     "unordered-array-remove": "^1.0.2"
   },
   "engines": {
-    "node": ">=12.20.0"
+    "node": ">=24.0.0"
   },
   "exports": {
     ".": {
@@ -46,7 +46,7 @@
   },
   "scripts": {
     "build": "tsdown",
-    "test": "bun test",
+    "test": "vitest run --no-file-parallelism --testTimeout=30000",
     "size": "size-limit"
   },
   "size-limit": [

@@ -1,4 +1,4 @@
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 import { ZTorrentCore } from '../src/client.js'
 import type { ChunkStore, PlatformAdapter } from '../src/interfaces.js'
 
@@ -11,12 +11,7 @@ class MinimalChunkStore implements ChunkStore {
   ): void {
     cb(null, undefined)
   }
-  put(
-    _index: number,
-    _chunk: Uint8Array,
-    _opts: Record<string, unknown>,
-    cb: (err?: Error) => void
-  ): void {
+  put(_index: number, _chunk: Uint8Array, cb: (err?: Error) => void): void {
     cb()
   }
   close(cb: () => void): void {
@@ -26,7 +21,7 @@ class MinimalChunkStore implements ChunkStore {
 
 function minimalPlatform(): PlatformAdapter {
   return {
-    defaultStore: MinimalChunkStore as unknown as PlatformAdapter['defaultStore'],
+    defaultStore: MinimalChunkStore,
     tmpDir: '/tmp',
     fsConcurrency: 1,
     utpSupport: false,

@@ -29,7 +29,7 @@
   ],
   "license": "MIT",
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=24.0.0"
   },
   "exports": {
     ".": {
@@ -53,7 +53,7 @@
   },
   "scripts": {
     "build": "tsdown",
-    "test": "bun test",
+    "test": "vitest run --no-file-parallelism --testTimeout=30000",
     "typecheck": "tsc --noEmit",
     "size": "size-limit"
   },

@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { expect, test } from 'vitest'
 import { fixtures } from '@z-torrent/fixtures'
 import { parseTorrent } from '@z-torrent/parse'
 import path from 'path'
@@ -46,7 +46,7 @@ test('create single file torrent', async () => {
     '56dcc242d03293e9446cf5e457d8eb3d9588fd90',
     'c698de9b0dad92980906c026d8c1408fa08fe4ec',
   ])
-  expect(await hash(parsedTorrent.infoBuffer!, 'hex')).toBe(
+  expect(await hash(Uint8Array.from(parsedTorrent.infoBuffer!), 'hex')).toBe(
     'd2474e86c95b19b8bcfdb92bc12c9d44667cfa36'
   )
 })

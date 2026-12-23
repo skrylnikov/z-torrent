@@ -1,5 +1,5 @@
 import { DHT } from '@z-torrent/dht'
-import { expect, test } from 'bun:test'
+import { expect, test } from 'vitest'
 import { randomBytes } from 'uint8-util'
 
 import { Discovery } from '../src/index.js'

@@ -1,9 +1,10 @@
 {
   "name": "bittorrent-tracker-example-express-embed",
   "version": "0.0.0",
+  "type": "module",
   "description": "Example for embedding bittorrent-tracker server in express.js",
   "scripts": {
-    "server": "bun run server.ts"
+    "server": "node server.ts"
   },
   "author": "Astro <astro@spaceboyz.net>",
   "license": "MIT",

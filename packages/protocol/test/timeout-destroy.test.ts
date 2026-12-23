@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { expect, test } from 'vitest'
 import Protocol from '@z-torrent/protocol'
 
 test('Timeout and destroy when peer does not respond', () => {

@@ -84,7 +84,7 @@ If `opts` is specified, then the default options (shown below) will be overridde
   natUpnp: Boolean | String, // Enable NAT port mapping via NAT-UPnP (default=true). NodeJS only
   natPmp: Boolean,         // Enable NAT port mapping via NAT-PMP (default=true). NodeJS only.
   webSeeds: Boolean,       // Enable BEP19 web seeds (default=true)
-  utp: Boolean,            // Enable BEP29 uTorrent transport protocol (default=true)
+  utp: Boolean,            // Enable BEP29 uTP when supported (default=true)
   seedOutgoingConnections: Boolean // Enable outgoing connections when seeding (default=true)
   blocklist: Array|String, // List of IP's to block
   downloadLimit: Number,   // Max download speed (bytes/sec) over all torrents (default=-1)

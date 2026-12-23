@@ -1,5 +1,12 @@
 # Dependencies (reinstalled in container)
-node_modules
+**/node_modules
+**/.astro
+**/.vite
+**/.turbo
+**/test-results
+**/playwright-report
+**/.logs
+**/*.db*
 
 # Download directories (mounted as volumes at runtime)
 **/downloads
@@ -20,6 +27,9 @@ coverage
 *.log
 
 # IDE and misc
-.env*
+**/.env*
+examples/seed-server/data
+**/.npmrc
+**/.state.json
 .idea
 .vscode

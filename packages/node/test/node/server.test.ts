@@ -1,6 +1,6 @@
 import fs from 'fs'
 import { fixtures } from '@z-torrent/fixtures'
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 import { ZTorrent } from '../../dist/index.js'
 
 test('client.createServer: programmatic http server', async () => {

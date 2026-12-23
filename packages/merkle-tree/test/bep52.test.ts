@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, test } from 'vitest'
 import {
   BEP52_BLOCK_SIZE,
   buildFileV2Merkle,

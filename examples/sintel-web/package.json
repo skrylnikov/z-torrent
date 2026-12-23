@@ -5,7 +5,7 @@
   "version": "0.0.2",
   "scripts": {
     "dev": "astro dev --host 0.0.0.0",
-    "build": "astro build && bun run scripts/relativize.ts dist",
+    "build": "astro build && node scripts/relativize.ts dist",
     "preview": "astro preview",
     "e2e": "playwright test",
     "e2e:install": "playwright install chromium",
@@ -17,6 +17,11 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.61.0",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "bencode": "^4.0.0",
+    "@z-torrent/publish": "workspace:*"
+  },
+  "engines": {
+    "node": ">=24.0.0"
   }
 }

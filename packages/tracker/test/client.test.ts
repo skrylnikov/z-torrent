@@ -1,9 +1,12 @@
-import { Client } from '../src/index.js'
-import common from './common.js'
-import { fixtures } from '@z-torrent/fixtures'
-import http from 'http'
-import net from 'net'
+import { once } from 'node:events'
+import { Agent } from 'node:http'
 
+import { test, expect, vi } from 'vitest'
+
+import { fixtures } from '@z-torrent/fixtures'
+
+import { Client, type Server } from '../src/index.js'
+import common from './common.js'
 import { testWrtc } from './helpers.js'
 
 const peerId1 = Buffer.from('01234567890123456789')
@@ -500,53 +503,39 @@ test('ws: invalid tracker port', () => testUnsupportedTracker('ws://127.0.0.1:69
 test('ws: invalid tracker url', () => testUnsupportedTracker('ws:'))
 test('ws: invalid tracker url with slash', () => testUnsupportedTracker('ws://'))
 
-function testClientStartHttpAgent(serverType: 'http' | 'ws'): Promise<void> {
-  return new Promise((resolve, reject) => {
-    common.createServer(serverType, function (server, announceUrl) {
-      const agent = new http.Agent()
-      let agentUsed = false
-      agent.createConnection = function (opts, fn) {
-        agentUsed = true
-        return net.createConnection(opts as net.TcpSocketConnectOpts, fn as () => void)
-      }
-      const client = new Client({
-        infoHash: fixtures.leaves.parsedTorrent.infoHash,
-        announce: announceUrl,
-        peerId: peerId1,
-        port,
-        wrtc: testWrtc,
-        proxyOpts: {
-          httpAgent: agent,
-        },
-      })
-
-      client.on('error', function (err) {
-        throw err
-      })
-      client.on('warning', function (err) {
-        throw err
-      })
-
-      client.once('update', function (data) {
-        expect(data.announce).toBe(announceUrl)
-        expect(typeof data.complete).toBe('number')
-        expect(typeof data.incomplete).toBe('number')
-
-        expect(agentUsed).toBeTruthy()
-
-        client.stop()
-
-        client.once('update', function () {
-          server.close()
-          client.destroy()
-          resolve()
-        })
-      })
-
-      client.start()
-    })
+async function testClientStartHttpAgent(serverType: 'http' | 'ws'): Promise<void> {
+  const { server, announceUrl } = await new Promise<{ server: Server; announceUrl: string }>(
+    (resolve) => {
+      common.createServer(serverType, (server, announceUrl) => resolve({ server, announceUrl }))
+    }
+  )
+  const agent = new Agent()
+  const connect = vi.spyOn(agent, 'createConnection')
+  const client = new Client({
+    infoHash: fixtures.leaves.parsedTorrent.infoHash,
+    announce: announceUrl,
+    peerId: peerId1,
+    port,
+    wrtc: testWrtc,
+    proxyOpts: { httpAgent: agent },
   })
+  try {
+    const started = once(client, 'update')
+    client.start({ numwant: 0 })
+    const [data] = await started
+    expect(data.announce).toBe(announceUrl)
+    expect(typeof data.complete).toBe('number')
+    expect(typeof data.incomplete).toBe('number')
+    expect(connect).toHaveBeenCalled()
+    const stopped = once(client, 'update')
+    client.stop()
+    await stopped
+  } finally {
+    await new Promise<void>((resolve) => client.destroy(resolve))
+    agent.destroy()
+    await new Promise<void>((resolve) => server.close(resolve))
+  }
 }
 
-test.skip('http: client.start(httpAgent)', () => testClientStartHttpAgent('http'))
-test.skip('ws: client.start(httpAgent)', () => testClientStartHttpAgent('ws'))
+test('http: client.start(httpAgent)', () => testClientStartHttpAgent('http'))
+test('ws: client.start(httpAgent)', () => testClientStartHttpAgent('ws'))

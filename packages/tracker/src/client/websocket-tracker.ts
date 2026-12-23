@@ -35,9 +35,11 @@ export class WebSocketTracker extends Tracker {
   _onSocketCloseBound!: () => void
   DEFAULT_ANNOUNCE_INTERVAL = 30 * 1000
   static _socketPool = socketPool
+  readonly _socketKey: string
 
   constructor(client: TrackerClientContext, announceUrl: string) {
     super(client, announceUrl)
+    this._socketKey = `${client.peerId}:${announceUrl}`
     debug('new websocket tracker %s', announceUrl)
 
     this.peers = {}
@@ -121,12 +123,12 @@ export class WebSocketTracker extends Tracker {
     this._onSocketErrorBound = null!
     this._onSocketDataBound = null!
     this._onSocketCloseBound = null!
-    if (socketPool[this.announceUrl]) {
-      socketPool[this.announceUrl].consumers -= 1
+    if (socketPool[this._socketKey]) {
+      socketPool[this._socketKey].consumers -= 1
     }
-    if (socketPool[this.announceUrl]?.consumers > 0) return cb?.()
-    const socket = socketPool[this.announceUrl]
-    delete socketPool[this.announceUrl]
+    if (socketPool[this._socketKey]?.consumers > 0) return cb?.()
+    const socket = socketPool[this._socketKey]
+    delete socketPool[this._socketKey]
     socket.on('error', noop)
     socket.once('close', cb || noop)
     let timeout: NodeJS.Timeout | null
@@ -151,9 +153,9 @@ export class WebSocketTracker extends Tracker {
     this._onSocketErrorBound = (err: Error) => this._onSocketError(err)
     this._onSocketDataBound = (data: any) => this._onSocketData(data)
     this._onSocketCloseBound = () => this._onSocketClose()
-    this.socket = socketPool[this.announceUrl]
+    this.socket = socketPool[this._socketKey]
     if (this.socket) {
-      socketPool[this.announceUrl].consumers += 1
+      socketPool[this._socketKey].consumers += 1
       if (this.socket.connected) this._onSocketConnectBound()
     } else {
       const parsedUrl = new URL(this.announceUrl)
@@ -165,7 +167,7 @@ export class WebSocketTracker extends Tracker {
             : this.client.proxyOpts.httpAgent
         if (!agent && this.client.proxyOpts.socksProxy) agent = this.client.proxyOpts.socksProxy
       }
-      this.socket = socketPool[this.announceUrl] = new Socket({
+      this.socket = socketPool[this._socketKey] = new Socket({
         url: this.announceUrl,
         agent,
       })
@@ -250,6 +252,7 @@ export class WebSocketTracker extends Tracker {
       let initialAnswer: any = null
       const candidateLines: string[] = []
       let sent = false
+      let bufferExpired = false
 
       const sendAnswer = () => {
         if (!initialAnswer?.sdp) return
@@ -272,9 +275,9 @@ export class WebSocketTracker extends Tracker {
       }
 
       const trySendAnswer = () => {
-        if (sent || !initialAnswer) return
+        if (sent || this.destroyed || !initialAnswer) return
         const hasSrflx = candidateLines.some((c) => c.includes('typ srflx'))
-        if (hasSrflx) {
+        if (hasSrflx || bufferExpired) {
           sent = true
           clearTimeout(timer)
           sendAnswer()
@@ -282,8 +285,8 @@ export class WebSocketTracker extends Tracker {
       }
 
       const timer = setTimeout(() => {
-        sent = true
-        sendAnswer()
+        bufferExpired = true
+        trySendAnswer()
       }, TRICKLE_BUFFER_MS)
 
       peer.once('signal', function onFirstSignal(answer: any) {
@@ -452,6 +455,7 @@ export class WebSocketTracker extends Tracker {
       let initialOffer: any = null
       const candidateLines: string[] = []
       let sent = false
+      let bufferExpired = false
 
       peer.once('signal', function onFirstSignal(offer: any) {
         if (offer.sdp) {
@@ -476,14 +480,14 @@ export class WebSocketTracker extends Tracker {
       })
 
       const timer = setTimeout(() => {
-        sent = true
-        sendOffer()
+        bufferExpired = true
+        trySend()
       }, TRICKLE_BUFFER_MS)
 
       function trySend() {
-        if (sent || !initialOffer) return
+        if (sent || self.destroyed || !initialOffer) return
         const hasSrflx = candidateLines.some((c) => c.includes('typ srflx'))
-        if (hasSrflx) {
+        if (hasSrflx || bufferExpired) {
           sent = true
           clearTimeout(timer)
           sendOffer()

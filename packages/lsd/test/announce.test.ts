@@ -1,5 +1,5 @@
 import dgram from 'dgram'
-import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, vi, test } from 'vitest'
 
 import * as common from './common.js'
 import { LSD } from '../src/index.js'
@@ -39,13 +39,13 @@ test('should emit peer when receiving a valid announce', () => {
   })
 })
 
-describe.serial('announce timers', () => {
+describe('announce timers', () => {
   beforeEach(() => {
-    jest.useFakeTimers()
+    vi.useFakeTimers()
   })
 
   afterEach(() => {
-    jest.useRealTimers()
+    vi.useRealTimers()
   })
 
   test('should not announce twice when 3min passed', () => {
@@ -78,7 +78,7 @@ describe.serial('announce timers', () => {
         if (counter === 2) {
           reject(new Error('Should not announce twice'))
         } else {
-          jest.advanceTimersByTime(180000)
+          vi.advanceTimersByTime(180000)
 
           lsd.destroy(() => {
             client.close()
@@ -124,7 +124,7 @@ describe.serial('announce timers', () => {
             resolve()
           })
         } else {
-          jest.advanceTimersByTime(300000)
+          vi.advanceTimersByTime(300000)
         }
       })
 

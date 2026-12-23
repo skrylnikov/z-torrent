@@ -61,22 +61,6 @@ export const isIntersecting =
     isInsideExisting(newItem, existing) ||
     isCoveringExisting(newItem, existing)
 
-function _isLowerIntersecting(item: MinimalSelectionItem, existing: MinimalSelectionItem): boolean {
-  return item.from <= existing.from && item.to >= existing.from && item.to < existing.to
-}
-
-function _isUpperIntersecting(item: MinimalSelectionItem, existing: MinimalSelectionItem): boolean {
-  return item.from > existing.from && item.from <= existing.to && item.to >= existing.to
-}
-
-function _isInsideExisting(item: MinimalSelectionItem, existing: MinimalSelectionItem): boolean {
-  return item.from > existing.from && item.to < existing.to
-}
-
-function _isCoveringExisting(item: MinimalSelectionItem, existing: MinimalSelectionItem): boolean {
-  return item.from <= existing.from && item.to >= existing.to
-}
-
 export class Selections {
   private _items: SelectionItem[] = []
 
@@ -90,37 +74,16 @@ export class Selections {
           this._items.splice(i, 1)
           break
         }
-      } else {
-        if (item.from > existing.from && item.from <= existing.to && item.to > existing.to) {
-          existing.to = Math.max(item.from - 1, 0)
-        } else if (item.from < existing.from && item.to >= existing.from && item.to < existing.to) {
-          existing.from = item.to + 1
-        } else if (item.from === existing.to && item.to === existing.to) {
-          existing.to = existing.to - 1
-        } else if (
-          item.from > existing.from &&
-          item.to === existing.to &&
-          item.from <= existing.to
-        ) {
-          existing.to = Math.max(item.from - 1, 0)
-        } else if (_isLowerIntersecting(item, existing)) {
-          existing.to = Math.max(item.from - 1, 0)
-        } else if (_isUpperIntersecting(item, existing)) {
-          existing.from = item.to + 1
-        } else if (_isInsideExisting(item, existing)) {
-          const replacingItems: SelectionItem[] = []
-          const existingStart = { ...existing, to: Math.max(item.from - 1, 0) }
-          if (existingStart.to - existingStart.from >= 0 && item.from !== 0)
-            replacingItems.push(existingStart)
-          const existingEnd = { ...existing, from: item.to + 1 }
-          if (existingEnd.to - existingEnd.from >= 0) replacingItems.push(existingEnd)
-          this._items.splice(i, 1, ...replacingItems)
-          i = i - 1 + replacingItems.length
-        } else if (_isCoveringExisting(item, existing)) {
-          this._items.splice(i, 1)
-          i--
-        }
+        continue
       }
+
+      if (item.to < existing.from || item.from > existing.to) continue
+
+      const remaining: SelectionItem[] = []
+      if (existing.from < item.from) remaining.push({ ...existing, to: item.from - 1 })
+      if (existing.to > item.to) remaining.push({ ...existing, from: item.to + 1 })
+      this._items.splice(i, 1, ...remaining)
+      i += remaining.length - 1
     }
   }
 

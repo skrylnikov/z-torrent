@@ -301,7 +301,7 @@ Health check (no auth required).
 
 ## Storage — Deployment Database
 
-Use SQLite (via `bun:sqlite`) for deployment records. Lightweight, no external dependencies, works well with Docker volumes.
+Use SQLite (via `node:sqlite`) for deployment records. Lightweight, no external dependencies, works well with Docker volumes.
 
 ### Schema
 
@@ -431,15 +431,15 @@ if (httpPort > 0) {
 
 ## API Server Implementation
 
-Using native Bun HTTP (no framework dependency):
+Using Node.js HTTP with @hono/node-server:
 
 ```typescript
 export function createApiServer(
   client: ZTorrent,
   db: Database,
   apiKeys: ApiKeyConfig[]
-): Bun.Server {
-  return Bun.serve({
+): ServerType {
+  return serve({
     port: apiPort,
 
     async fetch(req: Request): Promise<Response> {

@@ -89,6 +89,6 @@ client.add(magnetUri, (torrent) => {
 
 ## Scripts
 
-- `bun run build` — bundler entry (`index.js`), standalone (`z-torrent.min.js`), service worker (`sw.min.js`), Vite plugin (`vite-plugin.js`)
-- `bun run typecheck` — `tsc --noEmit`
-- `bun test` — public API tests (run after build)
+- `pnpm run build` — bundler entry (`index.js`), standalone (`z-torrent.min.js`), service worker (`sw.min.js`), Vite plugin (`vite-plugin.js`)
+- `pnpm run typecheck` — `tsc --noEmit`
+- `pnpm test` — public API tests (run after build)

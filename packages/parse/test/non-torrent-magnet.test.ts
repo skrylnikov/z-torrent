@@ -1,5 +1,5 @@
 import { parse } from '@z-torrent/parse'
-import { expect, test } from 'bun:test'
+import { expect, test } from 'vitest'
 
 test('exception thrown with non-bittorrent URNs', async () => {
   // Non-bittorrent URNs (examples from Wikipedia)

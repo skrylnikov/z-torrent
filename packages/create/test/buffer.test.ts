@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { expect, test } from 'vitest'
 import { parseTorrent } from '@z-torrent/parse'
 import path from 'path'
 import { hash } from 'uint8-util'
@@ -29,7 +29,7 @@ test('create nested torrent with array of buffers', async () => {
   expect(parsedTorrent.info!.pieces!.length).toBe(20)
   expect(parsedTorrent.pieceLength).toBe(16384)
   expect(parsedTorrent.pieces).toEqual(['5bf1fd927dfb8679496a2e6cf00cbe50c1c87145'])
-  expect(await hash(parsedTorrent.infoBuffer!, 'hex')).toBe(
+  expect(await hash(Uint8Array.from(parsedTorrent.infoBuffer!), 'hex')).toBe(
     '8fa3c08e640db9576156b21f31353402456a0208'
   )
 })

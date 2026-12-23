@@ -1,6 +1,6 @@
 /**
  * e2e/setup.ts — brings up the full local stack, publishes sintel-web, and
- * exposes the portal URL to the tests. Runs under bun (spawned by
+ * exposes the portal URL to the tests. Runs under node (spawned by
  * e2e/global-setup.ts).
  *
  * It starts three long-lived services (WSS tracker, seed-server, web-portal) as
@@ -50,6 +50,7 @@ const API_KEY = process.env.ZT_API_KEY ?? 'zt_e2e_test'
 const SINTEL_WEB_DIR = resolve(ROOT, 'examples/sintel-web')
 const SINTEL_DIST_DIR = resolve(SINTEL_WEB_DIR, 'dist')
 const TRACKER_BIN = resolve(ROOT, 'packages/tracker/dist/bin/cmd.js')
+const SEED_ENTRY = resolve(ROOT, 'examples/seed-server/dist/index.js')
 const PUBLISH_DIST = resolve(ROOT, 'packages/publish/dist/index.js')
 const PORTAL_DIR = resolve(ROOT, 'examples/web-portal')
 
@@ -63,17 +64,20 @@ function log(msg: string): void {
 function ensureBuilt(): void {
   if (!existsSync(TRACKER_BIN)) {
     throw new Error(
-      `Tracker bin not found (${TRACKER_BIN}). Run \`bun run build\` at the repo root first.`
+      `Tracker bin not found (${TRACKER_BIN}). Run \`pnpm run build\` at the repo root first.`
     )
+  }
+  if (!existsSync(SEED_ENTRY)) {
+    throw new Error('Seed server not built. Run pnpm run build at the repo root first.')
   }
   if (!existsSync(PUBLISH_DIST)) {
     throw new Error(
-      `Publish dist not found (${PUBLISH_DIST}). Run \`bun run build\` at the repo root first.`
+      `Publish dist not found (${PUBLISH_DIST}). Run \`pnpm run build\` at the repo root first.`
     )
   }
   if (!existsSync(resolve(PORTAL_DIR, 'node_modules'))) {
     throw new Error(
-      `Portal deps not installed (${PORTAL_DIR}/node_modules). Run \`bun install\` at the repo root.`
+      `Portal deps not installed (${PORTAL_DIR}/node_modules). Run \`pnpm install\` at the repo root.`
     )
   }
 }
@@ -182,7 +186,7 @@ async function main(): Promise<void> {
   log(`[1/7] Starting WSS tracker on port ${TRACKER_PORT}...`)
   const trackerPid = spawnDetached(
     'tracker',
-    `bun "${TRACKER_BIN}" --ws --port ${TRACKER_PORT}`,
+    `node "${TRACKER_BIN}" --ws --port ${TRACKER_PORT}`,
     { cwd: ROOT, env: {} }
   )
   if (!(await waitFor(`http://localhost:${TRACKER_PORT}/stats`, 15_000))) {
@@ -194,7 +198,7 @@ async function main(): Promise<void> {
   const tmpDir = mkdtempSync(join(tmpdir(), 'zt-sintel-e2e-'))
   const downloadsDir = join(tmpDir, 'downloads')
   const dbPath = join(tmpDir, 'e2e.db')
-  const seedPid = spawnDetached('seed', `bun run examples/seed-server/src/index.ts`, {
+  const seedPid = spawnDetached('seed', `node "${SEED_ENTRY}"`, {
     cwd: ROOT,
     env: {
       API_PORT: String(SEED_API_PORT),
@@ -229,7 +233,7 @@ async function main(): Promise<void> {
   log(`[3/7] Starting web-portal on port ${PORTAL_PORT}...`)
   const portalPid = spawnDetached(
     'portal',
-    `bun --bun vite --host 0.0.0.0 --port ${PORTAL_PORT}`,
+    `node ./node_modules/vite/bin/vite.js --host 0.0.0.0 --port ${PORTAL_PORT}`,
     {
       cwd: PORTAL_DIR,
       env: {
@@ -245,7 +249,7 @@ async function main(): Promise<void> {
 
   log('[4/7] Building sintel-web (fresh dist for a deterministic publish)...')
   rmSync(SINTEL_DIST_DIR, { recursive: true, force: true })
-  execSync('bun run build', { cwd: SINTEL_WEB_DIR, stdio: 'inherit' })
+  execSync('pnpm run build', { cwd: SINTEL_WEB_DIR, stdio: 'inherit' })
 
   log('[5/7] Publishing sintel-web as a torrent...')
   const torrentPath = join(tmpDir, 'site.torrent')
@@ -266,7 +270,7 @@ async function main(): Promise<void> {
   // at `downloads/<infoHash>/` leaves WebTorrent waiting for a download that
   // never starts — peers stay 0.)
   const torrentBuf = new Uint8Array(readFileSync(torrentPath))
-  const torrentName = String(bencode.decode(torrentBuf, 'utf8').info.name)
+  const torrentName = new TextDecoder().decode(bencode.decode(torrentBuf).info.name)
   const seedTarget = join(downloadsDir, result.infoHash, torrentName)
   mkdirSync(seedTarget, { recursive: true })
   cpSync(SINTEL_DIST_DIR, seedTarget, { recursive: true })

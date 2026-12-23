@@ -1,4 +1,4 @@
-import { test } from 'bun:test'
+import { test } from 'vitest'
 import { DHT } from '../src/index.js'
 import * as common from './common.js'
 

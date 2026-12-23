@@ -96,7 +96,9 @@ function main() {
       console.log(`[restore] ${torrent.name} (${dep.info_hash.slice(0, 8)}...) — ${dep.status}`)
 
       torrent.on('done', () => {
-        db.run("UPDATE deployments SET status = 'seeding' WHERE info_hash = ?", [dep.info_hash])
+        db.prepare("UPDATE deployments SET status = 'seeding' WHERE info_hash = ?").run(
+          dep.info_hash
+        )
       })
 
       let lastAccessUpdate = 0
@@ -104,11 +106,9 @@ function main() {
         const now = Date.now()
         if (now - lastAccessUpdate < 60_000) return
         lastAccessUpdate = now
-        db.run('UPDATE deployments SET last_accessed_at = ?, uploaded = ? WHERE info_hash = ?', [
-          new Date().toISOString(),
-          torrent.uploaded,
-          dep.info_hash,
-        ])
+        db.prepare(
+          'UPDATE deployments SET last_accessed_at = ?, uploaded = ? WHERE info_hash = ?'
+        ).run(new Date().toISOString(), torrent.uploaded, dep.info_hash)
       })
 
       attachLogging(torrent)
@@ -135,7 +135,7 @@ function main() {
   const shutdown = (signal: string): void => {
     console.log(`\nShutting down (${signal})...`)
     clearInterval(cleanupTimer)
-    apiServer.stop()
+    apiServer.close()
     client.destroy(() => {
       db.close()
       process.exit(0)

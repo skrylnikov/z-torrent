@@ -1,4 +1,4 @@
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 import { DHT } from '../src/index.js'
 import * as common from './common.js'
 

@@ -524,7 +524,7 @@ cat z-torrent.config.json
 }
 
 # Build the site
-bun run build
+pnpm run build
 
 # Publish
 npx @z-torrent/publish
@@ -557,7 +557,7 @@ Publish can run in CI pipelines:
   env:
     ZT_API_KEY: ${{ secrets.ZT_API_KEY }}
   run: |
-    bun run build
+    pnpm run build
     npx @z-torrent/publish
 ```
 

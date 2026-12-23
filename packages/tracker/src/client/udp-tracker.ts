@@ -250,17 +250,8 @@ export class UDPTracker extends Tracker {
 
           break
         }
-        case 3: {
-          cleanup()
-          if (self.destroyed) return
-
-          if (msg.length < 8) {
-            onError(new Error('invalid error message'))
-            return self.client.emit('warning', new Error(msg.slice(8).toString()))
-          }
-
-          break
-        }
+        case 3:
+          return onError(new Error(msg.subarray(8).toString() || 'invalid error message'))
         default:
           onError(new Error('tracker sent invalid action'))
           break

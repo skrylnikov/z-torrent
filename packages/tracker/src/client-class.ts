@@ -70,8 +70,7 @@ function v2SwarmContext(base: TrackerClientContext, v2Hex: string): TrackerClien
     rtcConfig: base.rtcConfig,
     wrtc: base.wrtc,
     proxyOpts: base.proxyOpts,
-    getDefaultAnnounceOpts: (opts?: Record<string, unknown>) =>
-      base.getDefaultAnnounceOpts(opts as AnnounceOptions),
+    getDefaultAnnounceOpts: (opts?: Record<string, unknown>) => base.getDefaultAnnounceOpts(opts),
     on: base.on.bind(base),
     once: base.once.bind(base),
     off: base.off.bind(base),

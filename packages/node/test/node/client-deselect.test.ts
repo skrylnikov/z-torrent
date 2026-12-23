@@ -1,9 +1,10 @@
-import { fixtures } from '@z-torrent/fixtures'
 import MemoryChunkStore from 'memory-chunk-store'
-import { test, expect } from 'bun:test'
-import { ZTorrent } from '../../dist/index.js'
-import { PEER_LOCAL_TIMEOUT_MS } from '../common.js'
+import { test, expect } from 'vitest'
 import type { Torrent } from '@z-torrent/core'
+import { fixtures } from '@z-torrent/fixtures'
+
+import { ZTorrent } from '../../dist/index.js'
+import { LOCAL_CLIENT_OPTIONS, PEER_LOCAL_TIMEOUT_MS } from '../common.js'
 
 function setupClient({
   onTorrent,
@@ -15,7 +16,7 @@ function setupClient({
   addTorrentProps?: Record<string, unknown>
 }) {
   return new Promise<void>((resolve, reject) => {
-    const client1 = new ZTorrent({ dht: false, tracker: false, lsd: false, utp: false })
+    const client1 = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: false })
     client1.on('error', (err) => {
       throw err
     })
@@ -23,7 +24,7 @@ function setupClient({
       throw err
     })
 
-    const client2 = new ZTorrent({ dht: false, tracker: false, lsd: false, utp: false })
+    const client2 = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: false })
     client2.on('error', (err) => {
       throw err
     })
@@ -135,44 +136,29 @@ test(
   }
 )
 
-// Idle can fire before all wanted pieces are flushed; piece counts are timing-sensitive.
-test.skip(
-  'client.deselect: partial torrent - second half deselected',
-  { timeout: PEER_LOCAL_TIMEOUT_MS },
-  async () => {
-    let lastPieceIndex: number
-    await setupClient({
-      onTorrent: (torrent) => {
-        lastPieceIndex = Math.floor((torrent.pieces.length - 1) / 2)
-        torrent.deselect(0, lastPieceIndex)
-      },
-      onIdle: (torrent) => {
-        expect(torrent.pieces.filter((a) => a === null).length).toBe(
-          torrent.pieces.length - 1 - lastPieceIndex!
-        )
-      },
-    })
-  }
-)
-
-test.skip(
-  'client.deselect: partial torrent - second half deselected (alt)',
-  { timeout: PEER_LOCAL_TIMEOUT_MS },
-  async () => {
-    let lastPieceIndex: number
-    await setupClient({
-      onTorrent: (torrent) => {
-        lastPieceIndex = Math.floor((torrent.pieces.length - 1) / 2)
-        torrent.deselect(lastPieceIndex, torrent.pieces.length - 1)
-      },
-      onIdle: (torrent) => {
-        expect(torrent.pieces.filter((a) => a === null).length).toBe(
-          torrent.pieces.length - 1 - lastPieceIndex!
-        )
-      },
-    })
-  }
-)
+for (const half of ['first', 'second'] as const) {
+  test(
+    `client.deselect: partial torrent - ${half} half deselected`,
+    { timeout: PEER_LOCAL_TIMEOUT_MS },
+    async () => {
+      await setupClient({
+        onTorrent: (torrent) => {
+          const middle = Math.floor(torrent.pieces.length / 2)
+          const last = torrent.pieces.length - 1
+          if (half === 'first') torrent.deselect(0, middle)
+          else torrent.deselect(middle, last)
+        },
+        onIdle: (torrent) => {
+          const middle = Math.floor(torrent.pieces.length / 2)
+          torrent.pieces.forEach((piece, index) => {
+            const wanted = half === 'first' ? index > middle : index < middle
+            expect(piece === null).toBe(wanted)
+          })
+        },
+      })
+    }
+  )
+}
 
 test(
   'client.deselect: multiple overlapping ranges',

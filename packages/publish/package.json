@@ -17,7 +17,7 @@
     "@z-torrent/utils": "workspace:*"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=24.0.0"
   },
   "exports": {
     ".": {
@@ -52,7 +52,7 @@
   },
   "scripts": {
     "build": "tsdown",
-    "test": "bun test",
+    "test": "vitest run --no-file-parallelism --testTimeout=30000",
     "typecheck": "tsc --noEmit"
   }
 }

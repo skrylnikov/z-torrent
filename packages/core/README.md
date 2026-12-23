@@ -60,9 +60,9 @@ Used by the Node connection pool and similar integrations:
 ## Scripts
 
 ```bash
-bun run build      # tsdown → dist/
-bun run typecheck  # tsc --noEmit
-bun test           # bun:test in test/
+pnpm run build      # tsdown → dist/
+pnpm run typecheck  # tsc --noEmit
+pnpm test           # vitest in test/
 ```
 
 ## License

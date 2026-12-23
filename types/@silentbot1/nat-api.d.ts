@@ -21,21 +21,10 @@ declare module "@silentbot1/nat-api" {
   export default class NatAPI extends EventEmitter {
     constructor(opts?: NatApiOptions);
 
-    map(
-      publicPort: number,
-      privatePort: number,
-      callback?: (err: Error | null) => void,
-    ): void;
-    map(
-      publicPort: number,
-      privatePort: number,
-      options?: { ttl?: number; description?: string },
-      callback?: (err: Error | null) => void,
-    ): void;
-
-    unmap(publicPort: number, callback?: (err: Error | null) => void): void;
-
-    destroy(callback?: (err: Error | null) => void): void;
+    map(opts: Record<string, unknown>): Promise<boolean>;
+    map(publicPort: number, privatePort: number): Promise<boolean>;
+    unmap(publicPort: number, privatePort: number): Promise<boolean>;
+    destroy(): Promise<void>;
 
     on(event: "mapping", listener: (mapping: PortMapping) => void): this;
     on(event: "unmapping", listener: (mapping: PortMapping) => void): this;

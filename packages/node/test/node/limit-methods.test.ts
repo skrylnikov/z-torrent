@@ -1,6 +1,7 @@
 import { fixtures } from '@z-torrent/fixtures'
 import MemoryChunkStore from 'memory-chunk-store'
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
+import { LOCAL_CLIENT_OPTIONS } from '../common.js'
 import { ZTorrent } from '../../dist/index.js'
 
 const DOWNLOAD_SPEED_LIMIT = 200 * 1000
@@ -15,8 +16,8 @@ function testSpeed(
   const { uploadLimit, ...restUploaderOpts } = uploaderOpts
 
   return new Promise<void>((resolve, reject) => {
-    const client1 = new ZTorrent({ dht: false, tracker: false, ...restDownloaderOpts })
-    const client2 = new ZTorrent({ dht: false, tracker: false, ...restUploaderOpts })
+    const client1 = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: false, ...restDownloaderOpts })
+    const client2 = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: false, ...restUploaderOpts })
 
     if (downloadLimit) client1.throttleDownload(downloadLimit)
     if (uploadLimit) client2.throttleUpload(uploadLimit)
@@ -64,15 +65,17 @@ function testSpeed(
         downloadSpeeds.push(torrent.downloadSpeed)
       })
 
-      torrent.on('done', () => {
-        cb(downloadSpeeds, uploadSpeeds)
-
-        client1.destroy((err) => {
-          if (err) reject(err)
-        })
-        client2.destroy((err) => {
-          if (err) reject(err)
-          else resolve()
+      torrent.once('done', () => {
+        client2.destroy((uploadError) => {
+          client1.destroy((downloadError) => {
+            if (uploadError || downloadError) return reject(uploadError || downloadError)
+            try {
+              cb(downloadSpeeds, uploadSpeeds)
+              resolve()
+            } catch (error) {
+              reject(error)
+            }
+          })
         })
       })
     })

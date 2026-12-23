@@ -1,12 +1,17 @@
+import { Agent, get as httpGet, type IncomingMessage } from 'node:http'
+import { get as httpsGet } from 'node:https'
+import { buffer } from 'node:stream/consumers'
+
 import arrayRemove from 'unordered-array-remove'
 import bencode from 'bencode'
 import Debug from 'debug'
 import { bin2hex, hex2bin, arr2text, text2arr, arr2hex } from 'uint8-util'
 
+import { compact2stringMulti, compact2stringMulti6 } from '@z-torrent/utils'
+
 import * as common from '../common.js'
 import type { TrackerClientContext } from '../client-context.js'
 import { Tracker } from './tracker.js'
-import { compact2stringMulti, compact2stringMulti6 } from '@z-torrent/utils'
 
 const debug = Debug('@z-torrent/tracker:http-tracker')
 const HTTP_SCRAPE_SUPPORT = /\/(announce)[^/]*$/
@@ -43,6 +48,7 @@ function abortTimeout(ms: number): AbortController {
   const timeout = setTimeout(() => {
     controller.abort()
   }, ms)
+  controller.signal.addEventListener('abort', () => clearTimeout(timeout), { once: true })
   if (timeout.unref) timeout.unref()
   return controller
 }
@@ -169,40 +175,46 @@ export class HTTPTracker extends Tracker {
       }
     }
 
-    let controller = abortTimeout(common.REQUEST_TIMEOUT)
-
-    const cleanup = () => {
-      if (!controller!.signal.aborted) {
-        arrayRemove(this.cleanupFns, this.cleanupFns.indexOf(cleanup))
-        controller!.abort()
-        controller = null!
-      }
-      if (this.maybeDestroyCleanup) this.maybeDestroyCleanup()
+    const controller = abortTimeout(common.REQUEST_TIMEOUT)
+    const cleanup = (): void => {
+      const index = this.cleanupFns.indexOf(cleanup)
+      if (index < 0) return
+      arrayRemove(this.cleanupFns, index)
+      controller.abort()
+      this.maybeDestroyCleanup?.()
     }
 
     this.cleanupFns.push(cleanup)
 
-    let res: Response
+    let status: number | undefined
+    let data: Uint8Array
+    const signal = controller.signal
+    const headers = { 'user-agent': this.client.userAgent || '' }
     try {
-      const init: RequestInit & { dispatcher?: unknown } = {
-        signal: controller.signal,
-        headers: {
-          'user-agent': this.client.userAgent || '',
-        },
+      if (agent instanceof Agent) {
+        const get = parsedUrl.protocol === 'https:' ? httpsGet : httpGet
+        const response = await new Promise<IncomingMessage>((resolve, reject) => {
+          get(parsedUrl, { agent, signal, headers }, resolve).once('error', reject)
+        })
+        status = response.statusCode
+        data = await buffer(response)
+      } else {
+        const init: RequestInit & { dispatcher?: unknown } = { signal, headers }
+        if (agent) init.dispatcher = agent
+        const response = await globalThis.fetch(parsedUrl, init)
+        status = response.status
+        data = new Uint8Array(await response.arrayBuffer())
       }
-      if (agent) init.dispatcher = agent
-      res = await globalThis.fetch(parsedUrl.toString(), init)
-      if ((res.body as any).on) (res.body as any).on('error', cb)
-    } catch (err: any) {
-      if (err) return cb(err)
+    } catch (err) {
+      if (!this.destroyed) cb(err instanceof Error ? err : new Error(String(err)))
       return
+    } finally {
+      cleanup()
     }
-    const data = new Uint8Array(await res.arrayBuffer())
-    cleanup()
     if (this.destroyed) return
 
-    if (res.status !== 200) {
-      return cb(new Error(`Non-200 response code ${res.status} from ${this.announceUrl}`))
+    if (status !== 200) {
+      return cb(new Error(`Non-200 response code ${status} from ${this.announceUrl}`))
     }
     if (!data || data.length === 0) {
       return cb(new Error(`Invalid tracker response from${this.announceUrl}`))

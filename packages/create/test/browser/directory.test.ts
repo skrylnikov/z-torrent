@@ -1,6 +1,6 @@
 /* global Blob */
 
-import { expect, test } from 'bun:test'
+import { expect, test } from 'vitest'
 import { fixtures } from '@z-torrent/fixtures'
 import fs from 'fs'
 import { parseTorrent } from '@z-torrent/parse'
@@ -57,7 +57,7 @@ test('create multi file torrent with directory at root', async () => {
   expect(parsedTorrent.length).toBe(6)
   expect(parsedTorrent.info!.pieces!.length).toBe(20)
   expect(parsedTorrent.pieces).toEqual(['1f74648e50a6a6708ec54ab327a163d5536b7ced'])
-  expect(await hash(parsedTorrent.infoBuffer!, 'hex')).toBe(
+  expect(await hash(Uint8Array.from(parsedTorrent.infoBuffer!), 'hex')).toBe(
     '89d97c2261a21b040cf11caa661a3ba7233bb7e6'
   )
 })

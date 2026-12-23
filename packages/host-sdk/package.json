@@ -44,5 +44,8 @@
   "devDependencies": {
     "tsdown": "^0.21.3",
     "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=24.0.0"
   }
 }

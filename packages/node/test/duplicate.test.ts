@@ -1,11 +1,12 @@
 // @ts-expect-error - no types available
 import { fixtures } from '@z-torrent/fixtures'
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 import { ZTorrent } from '../dist/index.js'
 import { SEED_HEAVY_TIMEOUT_MS } from './common.js'
 
 test(
   'client.seed followed by duplicate client.add (sync)',
+  { timeout: SEED_HEAVY_TIMEOUT_MS },
   async () => {
     const client = new ZTorrent({
       dht: false,
@@ -43,12 +44,12 @@ test(
         }
       )
     })
-  },
-  { timeout: SEED_HEAVY_TIMEOUT_MS }
+  }
 )
 
 test(
   'client.seed followed by duplicate client.add (async)',
+  { timeout: SEED_HEAVY_TIMEOUT_MS },
   async () => {
     const client = new ZTorrent({
       dht: false,
@@ -86,12 +87,12 @@ test(
         }
       )
     })
-  },
-  { timeout: SEED_HEAVY_TIMEOUT_MS }
+  }
 )
 
 test(
   'client.seed followed by two duplicate client.add calls (sync)',
+  { timeout: SEED_HEAVY_TIMEOUT_MS },
   async () => {
     const client = new ZTorrent({
       dht: false,
@@ -134,12 +135,12 @@ test(
         }
       )
     })
-  },
-  { timeout: SEED_HEAVY_TIMEOUT_MS }
+  }
 )
 
 test(
   'client.seed followed by two duplicate client.add calls (async)',
+  { timeout: SEED_HEAVY_TIMEOUT_MS },
   async () => {
     const client = new ZTorrent({
       dht: false,
@@ -182,12 +183,12 @@ test(
         }
       )
     })
-  },
-  { timeout: SEED_HEAVY_TIMEOUT_MS }
+  }
 )
 
 test(
   'successive sync client.add, client.remove, client.add, client.remove (sync)',
+  { timeout: SEED_HEAVY_TIMEOUT_MS },
   async () => {
     const client = new ZTorrent({
       dht: false,
@@ -226,6 +227,5 @@ test(
         }
       )
     })
-  },
-  { timeout: SEED_HEAVY_TIMEOUT_MS }
+  }
 )

@@ -8,6 +8,7 @@ declare module "streamx" {
   }
 
   export class Readable extends Stream {
+    static from(source: Iterable<unknown> | AsyncIterable<unknown>): Readable;
     readableEnded: boolean;
     readableLength: number;
     readableObjectMode: boolean;

@@ -499,7 +499,7 @@ export class DHT extends EventEmitter {
         salt: value.salt,
       }
       value = createGetResponse(this.#rpc.id, null, tableVal)
-      return queueMicrotask(done)
+      return queueMicrotask(() => done(null))
     }
 
     this.#closest(
@@ -738,6 +738,7 @@ export class DHT extends EventEmitter {
     this.emit('announce_peer', infoHash, { host, port: peer.port })
 
     this.#addPeer({ host, port }, infoHash, { host, port: peer.port })
+    if (this.destroyed) return
     this.#rpc.response(peer, query, { id: this.#rpc.id })
   }
 

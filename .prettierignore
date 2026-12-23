@@ -2,7 +2,6 @@ node_modules
 dist
 **/dist
 *.min.js
-bun.lock
 package-lock.json
 pnpm-lock.yaml
 yarn.lock

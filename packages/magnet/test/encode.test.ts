@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { expect, test } from 'vitest'
 import { magnet } from '../src/index.js'
 
 test('encode: complicated magnet uri (multiple xt params, and as, xs)', () => {

@@ -1,12 +1,13 @@
 import { Readable } from 'stream'
 import series from 'run-series'
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 import { Server as Tracker } from '@z-torrent/tracker'
 import { ZTorrent } from '../../dist/index.js'
 import { LIVE_NETWORK, LIVE_TEST_TIMEOUT_MS } from '../common.js'
 
 test.skipIf(!LIVE_NETWORK)(
   'client.seed: stream',
+  { timeout: LIVE_TEST_TIMEOUT_MS },
   async () => {
     const tracker = new Tracker({ udp: false, ws: false })
 
@@ -96,6 +97,5 @@ test.skipIf(!LIVE_NETWORK)(
         }
       )
     })
-  },
-  { timeout: LIVE_TEST_TIMEOUT_MS }
+  }
 )

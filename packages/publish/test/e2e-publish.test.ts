@@ -3,7 +3,7 @@ import path from 'path'
 import os from 'os'
 import { mkdtempSync, writeFileSync, rmSync } from 'fs'
 
-import { test, expect, describe, beforeAll, afterAll } from 'bun:test'
+import { test, expect, describe, beforeAll, afterAll } from 'vitest'
 import { parseTorrentSync } from '@z-torrent/parse'
 
 import { publish, waitForReady } from '../src/index.js'
@@ -115,7 +115,7 @@ describe('full publish flow', () => {
     const torrentData = fs.readFileSync(outputPath)
     const parsed = parseTorrentSync(torrentData)
     expect(parsed.infoHash).toBe(result.infoHash)
-    expect(parsed.files!.some((f) => f.path.endsWith('zt-manifest.json'))).toBeTrue()
+    expect(parsed.files!.some((f) => f.path.endsWith('zt-manifest.json'))).toBe(true)
   })
 
   test('dry-run with Sintel demo produces valid torrent', async () => {
@@ -186,7 +186,7 @@ describe('seed server integration', () => {
     })
 
     expect(result.infoHash).toHaveLength(40)
-    expect(fs.existsSync(outputPath)).toBeTrue()
+    expect(fs.existsSync(outputPath)).toBe(true)
     infoHash = result.infoHash
 
     const statusRes = await fetch(`${SEED_SERVER_URL}/api/status/${infoHash}`, {

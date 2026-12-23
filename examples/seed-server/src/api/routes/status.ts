@@ -2,20 +2,20 @@ import type { ZTorrent } from '@z-torrent/node'
 import { json } from '../http.js'
 import type { ApiKeyConfig } from '../../config.js'
 import type { ZTManifest } from '../../schema.js'
-import type { DeploymentRow } from '../../storage/db.js'
+import type { DatabaseSync } from 'node:sqlite'
 import { getDeployment } from '../../storage/db.js'
 
 export function handleStatus(
   infoHash: string,
   client: ZTorrent,
-  db: { query: (sql: string) => { get: (...args: any[]) => DeploymentRow | null } },
+  db: DatabaseSync,
   apiKey: ApiKeyConfig,
   portalUrl: string
 ): Response {
   const torrent = client.torrents.find((t) => t.infoHash === infoHash)
 
   if (!torrent) {
-    const dep = getDeployment(db as any, infoHash)
+    const dep = getDeployment(db, infoHash)
     if (!dep || dep.api_key !== apiKey.key) {
       return json({ error: 'not_found', infoHash }, 404)
     }
@@ -36,7 +36,7 @@ export function handleStatus(
     })
   }
 
-  const dep = getDeployment(db as any, infoHash)
+  const dep = getDeployment(db, infoHash)
   if (!dep || dep.api_key !== apiKey.key) {
     return json({ error: 'not_found', infoHash }, 404)
   }

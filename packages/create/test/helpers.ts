@@ -1,4 +1,4 @@
-import { expect } from 'bun:test'
+import { expect } from 'vitest'
 
 import type { Instance } from '@z-torrent/parse'
 

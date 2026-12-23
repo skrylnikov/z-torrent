@@ -1,5 +1,5 @@
 import fs from 'fs'
-import { expect, test } from 'bun:test'
+import { expect, test } from 'vitest'
 import { fixtures } from '@z-torrent/fixtures'
 import { parseTorrent } from '@z-torrent/parse'
 import path from 'path'

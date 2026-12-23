@@ -1,6 +1,6 @@
 import bencode from 'bencode'
 import ed from 'bittorrent-dht-sodium'
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 import { DHT } from '../src/index.js'
 import * as common from './common.js'
 

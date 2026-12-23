@@ -236,8 +236,8 @@ interface ServerOptions {
 | Torrent client (browser) | `@z-torrent/browser`     | Existing package, WebRTC + SW                 |
 | Torrent client (server)  | `@z-torrent/node`        | Existing package, TCP + uTP + WebRTC          |
 | Host SDK                 | `@z-torrent/host-sdk`    | PostMessage bridge for hosted sites → portal  |
-| Seed server              | Bun + Hono/native HTTP   | Already runs on Bun, lightweight API          |
-| Publish CLI              | Bun executable           | Consistent with monorepo tooling              |
+| Seed server              | Node.js + @hono/node-server   | Fetch-compatible Node.js API          |
+| Publish CLI              | Node.js executable           | Consistent with monorepo tooling              |
 | Service Worker           | Existing SW + extensions | Already handles fetch intercept               |
 | Peer discovery           | WSS trackers             | Required for browser WebRTC signaling         |
 | NAT traversal            | STUN + TURN              | Existing infrastructure at turn.z-torrent.xyz |

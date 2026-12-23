@@ -4,7 +4,7 @@ Guidelines for AI coding agents working in this repository.
 
 ## Project Overview
 
-Z-Torrent is a streaming torrent client for Node.js and the browser. This is a TypeScript monorepo using Turborepo and Bun, containing multiple packages for BitTorrent protocol implementation.
+Z-Torrent is a streaming torrent client for Node.js and the browser. This is a TypeScript monorepo using Turborepo, Node.js 24+ (26 for development) and pnpm, containing multiple packages for BitTorrent protocol implementation.
 
 ## Build/Lint/Test Commands
 
@@ -12,28 +12,28 @@ Z-Torrent is a streaming torrent client for Node.js and the browser. This is a T
 
 ```bash
 # Install dependencies
-bun install
+pnpm install
 
 # Build all packages
-bun run build
+pnpm run build
 
 # Run all tests across all packages
-bun run test
+pnpm run test
 
 # Run live tests (network-dependent tests)
-bun run test-live
+pnpm run test-live
 
 # Lint all packages
-bun run lint
+pnpm run lint
 
 # Fix lint issues automatically
-bun run lint:fix
+pnpm run lint:fix
 
 # Format code with Prettier
-bun run format
+pnpm run format
 
 # Clean all build artifacts
-bun run clean
+pnpm run clean
 ```
 
 ### Package-level commands (run from within a package directory)
@@ -41,30 +41,30 @@ bun run clean
 ```bash
 # Build a specific package
 cd packages/<package-name>
-bun run build
+pnpm run build
 
 # Run tests for a specific package
-bun run test
+pnpm run test
 
 # Run a single test file
-bun test test/path/to/test.test.ts
+pnpm exec vitest run test/path/to/test.test.ts
 
-# Example: Run a single test in webtorrent package
-cd packages/webtorrent
-bun test test/node/client-deselect.test.ts
+# Example: Run a single test in the Node.js package
+cd packages/node
+pnpm exec vitest run test/node/client-deselect.test.ts
 
 # Run size limit check
-bun run size
+pnpm run size
 ```
 
 ### Running specific test patterns
 
 ```bash
 # Run tests matching a pattern
-bun test --test-name-pattern="test name here"
+pnpm exec vitest run --testNamePattern="test name here"
 
 # Run tests in a specific directory
-bun test test/node/
+pnpm exec vitest run test/node/
 ```
 
 ## Code Style Guidelines
@@ -220,13 +220,13 @@ packages/
 
 ## Testing
 
-- Tests use Bun's built-in test runner
-- Import test utilities: `import { test, expect } from 'bun:test'`
+- Tests use Vitest on Node.js
+- Import test utilities: `import { test, expect } from 'vitest'`
 - Test files use `.test.ts` suffix
 - Use `describe` and `test` for organization:
 
   ```typescript
-  import { test, expect } from 'bun:test'
+  import { test, expect } from 'vitest'
 
   test('description of test', () => {
     expect(something).toBe(expected)
@@ -240,15 +240,15 @@ packages/
     expect(result).toBeDefined()
   })
   ```
-- Use `webtorrent-fixtures` package for test data
+- Use `@z-torrent/fixtures` package for test data
 
 ## Before Committing
 
-1. Run lint: `bun run lint`
-2. Fix any issues: `bun run lint:fix`
-3. Run tests: `bun run test`
-4. Build: `bun run build`
-5. Format code: `bun run format`
+1. Run lint: `pnpm run lint`
+2. Fix any issues: `pnpm run lint:fix`
+3. Run tests: `pnpm run test`
+4. Build: `pnpm run build`
+5. Format code: `pnpm run format`
 
 ## Important Notes
 

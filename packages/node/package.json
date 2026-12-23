@@ -24,10 +24,15 @@
     "uint8-util": "^2.2.6"
   },
   "devDependencies": {
+    "@types/pump": "^1.1.3",
     "@z-torrent/fixtures": "workspace:*",
+    "@z-torrent/protocol": "workspace:*",
     "@z-torrent/tracker": "workspace:*",
+    "finalhandler": "^2.1.1",
     "memory-chunk-store": "^1.3.5",
+    "network-address": "^1.1.2",
     "run-series": "1.1.9",
+    "serve-static": "^2.2.0",
     "typescript": "^5.9.3"
   },
   "optionalDependencies": {
@@ -35,7 +40,7 @@
     "webrtc-polyfill": "^1.1.5"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=24.0.0"
   },
   "keywords": [
     "bittorrent",
@@ -75,14 +80,14 @@
   },
   "scripts": {
     "build": "tsdown",
-    "prepublishOnly": "npm run build && npm run update-authors",
-    "preversion": "npm run build && npm run update-authors",
+    "prepublishOnly": "pnpm run build && pnpm run update-authors",
+    "preversion": "pnpm run build && pnpm run update-authors",
     "size": "size-limit",
     "size-disc": "echo 'Use z-torrent-browser for browser build'",
     "size-js": "echo 'Use z-torrent-browser for browser build'",
-    "test": "bun test test/ test/node/",
-    "test-live": "Z_TORRENT_LIVE=1 bun test test/ test/node/",
-    "test-single": "bun test test/node/client-deselect.test.ts",
+    "test": "vitest run --no-file-parallelism --testTimeout=30000 --exclude test/browser/server.test.ts",
+    "test-live": "Z_TORRENT_LIVE=1 vitest run --no-file-parallelism --testTimeout=30000 --exclude test/browser/server.test.ts",
+    "test-single": "vitest run --no-file-parallelism --testTimeout=30000 test/node/client-deselect.test.ts",
     "typecheck": "tsc --noEmit",
     "update-authors": "./scripts/update-authors.sh"
   },

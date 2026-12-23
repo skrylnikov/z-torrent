@@ -1,4 +1,4 @@
-import { expect, test, describe } from 'bun:test'
+import { expect, test, describe } from 'vitest'
 
 import { Netmask, ip2long, long2ip } from '../src/netmask'
 

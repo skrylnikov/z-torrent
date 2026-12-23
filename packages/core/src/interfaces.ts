@@ -8,12 +8,7 @@ export interface ChunkStore {
     opts: { offset?: number; length?: number },
     cb: (err: Error | null, chunk?: Uint8Array) => void
   ): void
-  put(
-    index: number,
-    chunk: Uint8Array,
-    opts: Record<string, unknown>,
-    cb: (err?: Error) => void
-  ): void
+  put(index: number, chunk: Uint8Array, cb: (err?: Error) => void): void
   close(cb: () => void): void
   destroy?(cb: () => void): void
 }
@@ -72,7 +67,7 @@ export interface DHTInstance {
 
 /** UPnP/NAT-PMP helper used by ZTorrentCore. */
 export interface NatTraversalInstance {
-  map(opts: Record<string, unknown>): Promise<void>
+  map(opts: Record<string, unknown>): Promise<boolean | void>
   destroy(): Promise<void>
 }
 

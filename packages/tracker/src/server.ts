@@ -66,6 +66,7 @@ interface RequestParams {
   httpReq?: IncomingMessage
   httpRes?: ServerResponse
   offers?: Array<{ offer: RTCSessionDescriptionInit; offer_id: string }>
+  candidate?: RTCIceCandidateInit
   answer?: RTCSessionDescriptionInit
   offer_id?: string
   to_peer_id?: string
@@ -528,8 +529,8 @@ export class Server extends EventEmitter {
         this.emit('warning', err)
       }
 
-      if (params!.action === common.ACTIONS.ANNOUNCE) {
-        this.emit(common.EVENT_NAMES[params!.event!] as any, params!.addr, params)
+      if (!err && params.action === common.ACTIONS.ANNOUNCE) {
+        this.emit(common.EVENT_NAMES[params.event!] as any, params.addr, params)
       }
     })
   }
@@ -579,6 +580,13 @@ export class Server extends EventEmitter {
       return
     }
 
+    // Late signaling after a stop must not re-register the peer in the swarm.
+    if (
+      (params.answer || params.candidate) &&
+      !socket.infoHashes?.includes(params.info_hash as string)
+    ) {
+      return
+    }
     if (!socket.peerId) socket.peerId = params.peer_id
 
     this._onRequest(params, (err, response) => {
@@ -604,7 +612,10 @@ export class Server extends EventEmitter {
         peers = response.peers
         delete response.peers
 
-        if (!socket.infoHashes!.includes(params!.info_hash as string)) {
+        if (
+          params!.event !== 'stopped' &&
+          !socket.infoHashes!.includes(params!.info_hash as string)
+        ) {
           socket.infoHashes!.push(params!.info_hash as string)
         }
 
@@ -613,7 +624,7 @@ export class Server extends EventEmitter {
         response.interval = Math.ceil(this.intervalMs / 1000 / 5)
       }
 
-      if (!(params as any).answer && !(params as any).candidate) {
+      if (!params.answer && !params.candidate) {
         socket.send(JSON.stringify(response), socket.onSend as any)
         debug('sent response %s to %s', JSON.stringify(response), params!.peer_id)
       }

@@ -1,4 +1,4 @@
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 import { ZTorrent, FileIterator } from '../dist/index.js'
 
 test('FileIterator is exported', () => {

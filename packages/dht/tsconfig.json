@@ -1,5 +1,5 @@
 {
-  "extends": "@tsconfig/bun/tsconfig.json",
+  "extends": "../../tsconfig.package.json",
   "compilerOptions": {
     "rootDir": ".",
     "outDir": "dist"

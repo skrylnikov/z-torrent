@@ -1,12 +1,18 @@
 import { fixtures } from '@z-torrent/fixtures'
 import MemoryChunkStore from 'memory-chunk-store'
 import { randomBytes } from 'uint8-util'
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 import { ZTorrent } from '../../dist/index.js'
-import { LIVE_NETWORK, LIVE_TEST_TIMEOUT_MS, SEED_HEAVY_TIMEOUT_MS } from '../common.js'
+import {
+  LOCAL_CLIENT_OPTIONS,
+  LIVE_NETWORK,
+  LIVE_TEST_TIMEOUT_MS,
+  SEED_HEAVY_TIMEOUT_MS,
+} from '../common.js'
 
 test(
   'client.add: emit torrent events in order',
+  { timeout: SEED_HEAVY_TIMEOUT_MS },
   async () => {
     const leavesContent = fixtures.leaves.content
     const leavesInfoHash = fixtures.leaves.parsedTorrent?.infoHash
@@ -81,12 +87,12 @@ test(
         })
       })
     })
-  },
-  { timeout: SEED_HEAVY_TIMEOUT_MS }
+  }
 )
 
 test(
   'client.seed: emit torrent events in order',
+  { timeout: SEED_HEAVY_TIMEOUT_MS },
   async () => {
     const leavesContent = fixtures.leaves.content
     if (!leavesContent) throw new Error('leaves fixture incomplete')
@@ -131,15 +137,15 @@ test(
         client.destroy(() => resolve())
       })
     })
-  },
-  { timeout: SEED_HEAVY_TIMEOUT_MS }
+  }
 )
 
 test.skipIf(!LIVE_NETWORK)(
   'file.select: check multiple idle events',
+  { timeout: LIVE_TEST_TIMEOUT_MS },
   async () => {
-    const client1 = new ZTorrent({ dht: false, tracker: false, lsd: false, utp: false })
-    const client2 = new ZTorrent({ dht: false, tracker: false, lsd: false, utp: false })
+    const client1 = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: false })
+    const client2 = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: false })
 
     client1.on('error', (err) => {
       throw err
@@ -159,44 +165,50 @@ test.skipIf(!LIVE_NETWORK)(
     const fileB = Buffer.from(randomBytes(16 * 1024))
 
     await new Promise<void>((resolve, reject) => {
-      client2.seed([fileA, fileB], { announce: [] }, (seedTorrent: any) => {
-        const magnet = seedTorrent.magnetURI + '&so=0'
+      client2.seed(
+        [fileA, fileB],
+        { announce: [], pieceLength: fileA.length },
+        (seedTorrent: any) => {
+          const magnet = seedTorrent.magnetURI + '&so=0'
 
-        const torrent = client1.add(magnet, { store: MemoryChunkStore })
+          const torrent = client1.add(magnet, { store: MemoryChunkStore })
 
-        let order = 0
+          let order = 0
 
-        torrent.on('infoHash', () => {
-          const addr = client2.address()
-          if (!addr) {
-            reject(new Error('client2 not listening'))
-            return
-          }
-          torrent.addPeer(`127.0.0.1:${addr.port}`)
-          expect(++order).toBe(1)
-        })
+          torrent.on('infoHash', () => {
+            const addr = client2.address()
+            if (!addr) {
+              reject(new Error('client2 not listening'))
+              return
+            }
+            torrent.addPeer(`127.0.0.1:${addr.port}`)
+            expect(++order).toBe(1)
+          })
 
-        torrent.on('metadata', () => {
-          expect(++order).toBe(2)
-        })
+          torrent.on('metadata', () => {
+            expect(++order).toBe(2)
+          })
 
-        torrent.on('ready', () => {
-          expect(++order).toBe(3)
-        })
+          torrent.on('ready', () => {
+            expect(++order).toBe(3)
+          })
 
-        torrent.on('idle', () => {
-          ++order
+          torrent.on('idle', () => {
+            ++order
 
-          if (order === 4) {
-            torrent.files[1].select(0)
-          } else if (order === 5) {
-            client1.destroy(() => {
-              client2.destroy(() => resolve())
-            })
-          }
-        })
-      })
+            if (order === 4) {
+              expect(torrent.files[0].done).toBe(true)
+              expect(torrent.files[1].done).toBe(false)
+              torrent.files[1].select(0)
+            } else if (order === 5) {
+              expect(torrent.files[1].done).toBe(true)
+              client1.destroy(() => {
+                client2.destroy(() => resolve())
+              })
+            }
+          })
+        }
+      )
     })
-  },
-  { timeout: LIVE_TEST_TIMEOUT_MS }
+  }
 )

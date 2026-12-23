@@ -3,13 +3,21 @@ import os from 'os'
 import fs from 'fs'
 import path from 'path'
 
+export const LOCAL_CLIENT_OPTIONS = {
+  dht: false,
+  lsd: false,
+  tracker: false,
+  natUpnp: false,
+  natPmp: false,
+} as const
+
 /**
- * `bun test` (default): только быстрые тесты без хрупкой UDP/DHT/трекер-сокетной математики.
- * `Z_TORRENT_LIVE=1 bun run test-live` — полный набор localhost-интеграции.
+ * `pnpm test` (default): только быстрые тесты без хрупкой UDP/DHT/трекер-сокетной математики.
+ * `Z_TORRENT_LIVE=1 pnpm run test-live` — полный набор localhost-интеграции.
  */
 export const LIVE_NETWORK = process.env.Z_TORRENT_LIVE === '1'
 
-/** Обычный `bun test`: seed/hash крупных фикстур, duplicate, bitfield и т.д. */
+/** Обычный `pnpm test`: seed/hash крупных фикстур, duplicate, bitfield и т.д. */
 export const SEED_HEAVY_TIMEOUT_MS = 5_000
 
 /** `Z_TORRENT_LIVE=1`: трекер, DHT-файл, blocklist, addPeer, seed-stream, file.select+idle. */

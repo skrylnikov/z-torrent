@@ -1,6 +1,6 @@
 /**
  * e2e/teardown.ts — tears down the stack started by e2e/setup.ts. Runs under
- * bun (spawned by e2e/global-teardown.ts). Safe to run multiple times and when
+ * node (spawned by e2e/global-teardown.ts). Safe to run multiple times and when
  * no state exists.
  */
 

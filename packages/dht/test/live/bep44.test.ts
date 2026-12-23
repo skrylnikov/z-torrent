@@ -1,5 +1,5 @@
 import ed from 'bittorrent-dht-sodium'
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 import { DHT } from '../../src/index.js'
 
 function sign(k: { sk: Buffer; pk: Buffer }) {

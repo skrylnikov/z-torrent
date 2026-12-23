@@ -84,7 +84,7 @@ parse-torrent --stdin
 parse-torrent --raw /path/to/file.torrent
 ```
 
-Install globally or run via `npx` / `bunx` from the package that depends on `@z-torrent/parse`.
+Install globally or run via `npx` / `pnpm dlx` from the package that depends on `@z-torrent/parse`.
 
 ## Types
 

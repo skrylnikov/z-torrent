@@ -4,7 +4,7 @@ import { defineConfig, devices } from '@playwright/test'
  * Playwright config for sintel-web live E2E.
  *
  * The stack (tracker + seed-server + web-portal) is brought up by
- * `e2e/global-setup.ts` (which shells out to `e2e/setup.ts` under bun) and
+ * `e2e/global-setup.ts` (which shells out to `e2e/setup.ts` under Node.js) and
  * torn down by `e2e/global-teardown.ts`. Tests run single-workered against the
  * shared local stack. The portal URL + infoHash are read from e2e/.state.json.
  */

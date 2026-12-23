@@ -53,6 +53,7 @@ export class ConnPool {
     tcp.on('error', this.#onTCPError)
 
     tcp.listen(client.torrentPort, () => {
+      if (this.tcpServer !== tcp) return
       const addr = tcp.address() as net.AddressInfo
       debug('creating tcpServer in port %s', addr.port)
       if (this.#client.utp) {
@@ -89,19 +90,17 @@ export class ConnPool {
       conn.destroy()
     })
 
-    if (this.utpServer) {
-      try {
-        this.utpServer.close(cb)
-      } catch {
-        if (cb) queueMicrotask(cb)
-      }
+    const servers = [srv, this.utpServer].filter(Boolean)
+    let pending = servers.length
+    const onClose = (): void => {
+      if (--pending === 0) cb?.()
     }
-
-    if (srv) {
+    if (!pending && cb) queueMicrotask(cb)
+    for (const server of servers) {
       try {
-        srv.close(cb)
+        server.close(onClose)
       } catch {
-        if (cb) queueMicrotask(cb)
+        queueMicrotask(onClose)
       }
     }
 

@@ -1,4 +1,4 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 
 /**
  * scripts/e2e-demo.ts
@@ -8,7 +8,7 @@
  * then opens the portal. Cleans up on exit.
  *
  * Usage:
- *   bun run scripts/e2e-demo.ts
+ *   node scripts/e2e-demo.ts
  *
  * Env vars:
  *   ZT_TRACKER_PORT   default: 9000
@@ -17,7 +17,7 @@
  *   ZT_API_KEY        default: zt_e2e_test
  */
 
-import { spawn, ChildProcess, execSync } from 'child_process'
+import { spawn, type ChildProcess, execSync } from 'child_process'
 import { resolve, dirname } from 'path'
 import { fileURLToPath } from 'url'
 import { cpSync, mkdirSync, readFileSync, existsSync } from 'fs'
@@ -106,7 +106,7 @@ async function main() {
   log('')
 
   log(`[1/8] Starting WSS tracker on port ${TRACKER_PORT}...`)
-  trackerProc = run('bun', [TRACKER_BIN, '--ws', '--port', String(TRACKER_PORT)], {})
+  trackerProc = run(process.execPath, [TRACKER_BIN, '--ws', '--port', String(TRACKER_PORT)], {})
   const trackerOk = await waitFor(`http://localhost:${TRACKER_PORT}/stats`, 10000)
   if (!trackerOk) {
     log('FAILED: Tracker did not start')
@@ -117,7 +117,7 @@ async function main() {
   log('')
 
   log(`[2/8] Starting seed server (API :${SEED_API_PORT}, HTTP :${SEED_HTTP_PORT})...`)
-  seedProc = run('bun', ['run', 'examples/seed-server/src/index.ts'], {
+  seedProc = run(process.execPath, ['examples/seed-server/dist/index.js'], {
     API_PORT: String(SEED_API_PORT),
     TORRENT_HTTP_PORT: String(SEED_HTTP_PORT),
     TORRENT_DOWNLOAD_PATH: resolve(ROOT, 'examples/seed-server/downloads'),
@@ -154,7 +154,7 @@ async function main() {
 
   log('[3/8] Starting web portal on port 5173...')
   const PORTAL_DIR = resolve(ROOT, 'examples/web-portal')
-  portalProc = spawn('bun', ['--bun', 'vite', '--host', '0.0.0.0', '--port', '5173'], {
+  portalProc = spawn('node', ['./node_modules/vite/bin/vite.js', '--host', '0.0.0.0', '--port', '5173'], {
     cwd: PORTAL_DIR,
     env: {
       ...process.env,
@@ -186,7 +186,7 @@ async function main() {
 
   if (!existsSync(SINTEL_DIST_DIR)) {
     log('  Running astro build...')
-    execSync('bun run build', { cwd: SINTEL_WEB_DIR, stdio: 'inherit' })
+    execSync('pnpm run build', { cwd: SINTEL_WEB_DIR, stdio: 'inherit' })
     log('  Astro build complete.')
   } else {
     log('  Using existing dist/ (delete to rebuild).')
@@ -244,7 +244,7 @@ async function main() {
   // `downloads/<infoHash>/` leaves WebTorrent waiting for a download that never
   // starts (peers stay 0, status never reaches `seeding`).
   const torrentBuf = readFileSync(torrentOutputPath)
-  const torrentName = String(bencode.decode(torrentBuf, 'utf8').info.name)
+  const torrentName = new TextDecoder().decode(bencode.decode(torrentBuf).info.name)
   const torrentFilesDir = resolve(downloadsDir, result.infoHash, torrentName)
   mkdirSync(torrentFilesDir, { recursive: true })
   cpSync(SINTEL_DIST_DIR, torrentFilesDir, { recursive: true })

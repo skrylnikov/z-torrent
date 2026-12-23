@@ -1,27 +1,24 @@
 # syntax=docker/dockerfile:1
 # Build context: repository root (docker build -f examples/seed-server/Dockerfile .)
-FROM oven/bun:1 AS builder
+FROM node:26-bookworm AS builder
 
 WORKDIR /app
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    python3 \
-    && rm -rf /var/lib/apt/lists/*
 
 COPY . .
 
-RUN bun install --frozen-lockfile
-RUN bun run build -- --filter=@z-torrent/node
+ENV PNPM_HOME=/pnpm
+RUN --mount=type=cache,target=/pnpm/store \
+    npm install -g "$(node -p 'require("./package.json").packageManager')" && \
+    pnpm install --frozen-lockfile
+RUN --mount=type=cache,target=/pnpm/store \
+    pnpm run build --filter=seed-server && \
+    pnpm --filter seed-server deploy --prod /out
 
-FROM oven/bun:1 AS runner
-
-WORKDIR /app
-
-COPY --from=builder /app /app
+FROM node:26-bookworm-slim
 
 WORKDIR /app/examples/seed-server
+COPY --from=builder /out/ ./
 
 EXPOSE 3000
 
-CMD ["bun", "run", "src/index.ts"]
+CMD ["node", "dist/index.js"]

@@ -3,12 +3,13 @@ import { DHT } from '@z-torrent/dht'
 import { fixtures } from '@z-torrent/fixtures'
 import MemoryChunkStore from 'memory-chunk-store'
 import series from 'run-series'
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 import { ZTorrent } from '../../dist/index.js'
 import { LIVE_NETWORK, LIVE_TEST_TIMEOUT_MS } from '../common.js'
 
 test.skipIf(!LIVE_NETWORK)(
   'Download using DHT (via .torrent file)',
+  { timeout: LIVE_TEST_TIMEOUT_MS },
   async () => {
     const dhtServer = new DHT({ bootstrap: false })
 
@@ -140,6 +141,5 @@ test.skipIf(!LIVE_NETWORK)(
         }
       )
     })
-  },
-  { timeout: LIVE_TEST_TIMEOUT_MS }
+  }
 )

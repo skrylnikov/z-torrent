@@ -1,5 +1,5 @@
 import type { ZTorrent } from '@z-torrent/node'
-import Database from 'bun:sqlite'
+import type { DatabaseSync as Database } from 'node:sqlite'
 import type { DeploymentRow } from './db.js'
 import { purgeExpiredDeployments } from './db.js'
 import { rmSync } from 'fs'
@@ -13,7 +13,7 @@ export async function cleanupExpired(
   const now = new Date()
 
   const expired = db
-    .query(
+    .prepare(
       `
       SELECT info_hash, ttl_seconds, last_accessed_at
       FROM deployments
@@ -21,7 +21,7 @@ export async function cleanupExpired(
         AND ttl_seconds IS NOT NULL
     `
     )
-    .all() as DeploymentRow[]
+    .all() as Pick<DeploymentRow, 'info_hash' | 'ttl_seconds' | 'last_accessed_at'>[]
 
   for (const row of expired) {
     const lastAccess = new Date(row.last_accessed_at)
@@ -36,7 +36,7 @@ export async function cleanupExpired(
         // torrent may already be removed
       }
 
-      db.run("UPDATE deployments SET status = 'expired' WHERE info_hash = ?", [row.info_hash])
+      db.prepare("UPDATE deployments SET status = 'expired' WHERE info_hash = ?").run(row.info_hash)
 
       try {
         rmSync(join(downloadPath, row.info_hash), { recursive: true, force: true })

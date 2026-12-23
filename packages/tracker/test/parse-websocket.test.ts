@@ -1,4 +1,4 @@
-import { test, expect, describe } from 'bun:test'
+import { test, expect, describe } from 'vitest'
 import { parseWebSocketRequest } from '../src/server/parse-websocket.js'
 import { hex2bin } from 'uint8-util'
 

@@ -1,5 +1,5 @@
 import dgram from 'dgram'
-import { expect, test } from 'bun:test'
+import { expect, test } from 'vitest'
 
 import * as common from './common.js'
 import { LSD } from '../src/index.js'
@@ -138,13 +138,13 @@ test('should emit peer when receiving a valid announce without cookie', async ()
   const lsd = new LSD(opts)
 
   const host = '239.192.152.143:6771'
-  const port = '51413'
+  const port = String(opts.port)
   const ihash = 'F60AE72E07713D4F14878A5B24ADB34992401AC9'
   const announce = `BT-SEARCH * HTTP/1.1\r\nHost: ${host}\r\nPort: ${port}\r\nInfohash: ${ihash}\r\n\r\n\r\n`
 
   const peerEvent = new Promise<[string, string]>((resolve) => {
     lsd.on('peer', (peerAddress: string, peerInfoHash: string) => {
-      resolve([peerAddress, peerInfoHash])
+      if (peerAddress.endsWith(`:${port}`)) resolve([peerAddress, peerInfoHash])
     })
   })
 
@@ -172,14 +172,14 @@ test('should emit peer when receiving a valid announce with cookie', async () =>
   const lsd = new LSD(opts)
 
   const host = '239.192.152.143:6771'
-  const port = '51413'
+  const port = String(opts.port)
   const ihash = 'F60AE72E07713D4F14878A5B24ADB34992401AC9'
   const cookie = 'cookie'
   const announce = `BT-SEARCH * HTTP/1.1\r\nHost: ${host}\r\nPort: ${port}\r\nInfohash: ${ihash}\r\ncookie: ${cookie}\r\n\r\n\r\n`
 
   const peerEvent = new Promise<[string, string]>((resolve) => {
     lsd.on('peer', (peerAddress: string, peerInfoHash: string) => {
-      resolve([peerAddress, peerInfoHash])
+      if (peerAddress.endsWith(`:${port}`)) resolve([peerAddress, peerInfoHash])
     })
   })
 
@@ -207,15 +207,15 @@ test('should emit peer for each infohash when announce lists multiple', async ()
   const lsd = new LSD(opts)
 
   const host = '239.192.152.143:6771'
-  const port = '51413'
+  const port = String(opts.port)
   const ihashA = 'F60AE72E07713D4F14878A5B24ADB34992401AC9'
   const ihashB = '562A86EFE4DC660E9D216A901D74338AF34205AA'
   const cookie = 'cookie'
   const announce = `BT-SEARCH * HTTP/1.1\r\nHost: ${host}\r\nPort: ${port}\r\nInfohash: ${ihashA}\r\nInfohash: ${ihashB}\r\ncookie: ${cookie}\r\n\r\n\r\n`
 
   const hashes: string[] = []
-  lsd.on('peer', (_addr: string, infoHash: string) => {
-    hashes.push(infoHash)
+  lsd.on('peer', (addr: string, infoHash: string) => {
+    if (addr.endsWith(`:${port}`)) hashes.push(infoHash)
   })
 
   lsd.start()
@@ -237,14 +237,14 @@ test('should emit peer when announce uses ipv6 host header', async () => {
   const lsd = new LSD(opts)
 
   const host = '[ff15::efc0:988f]:6771'
-  const port = '51413'
+  const port = String(opts.port)
   const ihash = 'F60AE72E07713D4F14878A5B24ADB34992401AC9'
   const cookie = 'cookie'
   const announce = `BT-SEARCH * HTTP/1.1\r\nHost: ${host}\r\nPort: ${port}\r\nInfohash: ${ihash}\r\ncookie: ${cookie}\r\n\r\n\r\n`
 
   const peerEvent = new Promise<string>((resolve) => {
-    lsd.on('peer', (_peerAddress: string, peerInfoHash: string) => {
-      resolve(peerInfoHash)
+    lsd.on('peer', (peerAddress: string, peerInfoHash: string) => {
+      if (peerAddress.endsWith(`:${port}`)) resolve(peerInfoHash)
     })
   })
 

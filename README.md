@@ -17,10 +17,10 @@ To make BitTorrent work over WebRTC (which is the only P2P transport that works 
 
 ### Features
 
-- **Torrent client for node.js & the browser** (same npm package!)
+- **Torrent client for Node.js and the browser**
 - **Insanely fast**
 - Download **multiple torrents** simultaneously, efficiently
-- **Pure Javascript** (no native dependencies)
+- Optional native uTP and WebRTC support in Node.js
 - Exposes files as **streams**
   - Fetches pieces from the network on-demand so seeking is supported (even before torrent is finished)
   - Seamlessly switches between sequential and rarest-first piece selection strategy
@@ -33,7 +33,7 @@ To make BitTorrent work over WebRTC (which is the only P2P transport that works 
   - **[protocol extension api](https://github.com/webtorrent/bittorrent-protocol#extension-api)**
     for adding new extensions
 - **Comprehensive test suite** (runs completely offline, so it's reliable and fast)
-- Check all the **[supported BEPs here](packages/webtorrent/docs/bep_support.md)**
+- Check all the **[supported BEPs here](packages/node/docs/bep_support.md)**
 
 #### Browser/WebRTC environment features
 
@@ -44,15 +44,16 @@ To make BitTorrent work over WebRTC (which is the only P2P transport that works 
 
 ### Install
 
-To install Z-Torrent for use in node or the browser with `import ZTorrent from 'z-torrent'`, run:
+Choose the package for your runtime.
 
 ```bash
-npm install z-torrent
+pnpm add @z-torrent/node     # Node.js 24+
+pnpm add @z-torrent/browser  # Browser
 ```
 
 ### Z-Torrent API Documentation
 
-**[Read the full API Documentation](packages/webtorrent/docs/api.md).**
+**[Read the full API Documentation](packages/node/docs/api.md).**
 
 ### Usage
 
@@ -94,7 +95,7 @@ dragDrop("body", (files) => {
 });
 ```
 
-There are more examples in [docs/get-started.md](packages/webtorrent/docs/get-started.md).
+There are more examples in [docs/get-started.md](packages/node/docs/get-started.md).
 
 ##### Webpack
 
@@ -129,7 +130,7 @@ Most of the active development is happening inside of small npm packages which a
 | webtorrent-fixtures | 14.95 KB | 9 | 2 |
 | z-torrent | 216.48 KB | 63 | 84 |
 
-_Sizes and dependency counts are from `bun run size` and `bun run deps:count`._
+_Sizes and dependency counts are from `pnpm run size` and `pnpm run deps:count`._
 
 #### The Node Way™
 
@@ -160,6 +161,23 @@ Disable by running this:
 ```js
 localStorage.removeItem('debug')
 ```
+
+## Development
+
+Use Node.js 26 (see `.node-version`) and the pnpm version pinned in `package.json`.
+The packages support Node.js 24+. Installing the development tools requires at least
+Node.js 24.11.0. CI checks both Node.js 24 and 26.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm run build
+pnpm run typecheck
+pnpm run lint
+pnpm test
+```
+
+Run `pnpm run test-live` for network-dependent tests. For the browser suite, run
+`pnpm run test:e2e:install` once and then `pnpm run test:e2e`.
 
 ## Acknowledgments
 

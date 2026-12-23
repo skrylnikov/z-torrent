@@ -2,10 +2,10 @@ import fs from 'fs'
 import { fixtures } from '@z-torrent/fixtures'
 import MemoryChunkStore from 'memory-chunk-store'
 import series from 'run-series'
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 import { Server as TrackerServer } from '@z-torrent/tracker'
 import { ZTorrent } from '../../dist/index.js'
-import { LIVE_NETWORK, LIVE_TEST_TIMEOUT_MS } from '../common.js'
+import { LOCAL_CLIENT_OPTIONS, LIVE_NETWORK, LIVE_TEST_TIMEOUT_MS } from '../common.js'
 
 test.skipIf(!LIVE_NETWORK)(
   'Download using UDP tracker (via magnet uri)',
@@ -62,7 +62,10 @@ function magnetDownloadTest(serverType: 'udp' | 'http' | 'ws') {
           parsedTorrent.announce = [announceUrl]
           magnetURI = `magnet:?xt=urn:btih:${parsedTorrent.infoHash}&tr=${encodeURIComponent(announceUrl)}`
 
-          client1 = new ZTorrent({ dht: false, lsd: false })
+          client1 = new ZTorrent({
+            ...LOCAL_CLIENT_OPTIONS,
+            tracker: { rtcConfig: { iceServers: [] } },
+          })
           client1.on('error', (err) => {
             throw err
           })
@@ -99,7 +102,10 @@ function magnetDownloadTest(serverType: 'udp' | 'http' | 'ws') {
         },
 
         (cb) => {
-          client2 = new ZTorrent({ dht: false, lsd: false })
+          client2 = new ZTorrent({
+            ...LOCAL_CLIENT_OPTIONS,
+            tracker: { rtcConfig: { iceServers: [] } },
+          })
           client2.on('error', (err) => {
             throw err
           })

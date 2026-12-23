@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { expect, test } from 'vitest'
 import { createTorrent } from '@z-torrent/create'
 
 test('error handling', () => {

@@ -1,7 +1,7 @@
 import fs from 'fs'
 import http from 'http'
 import path, { dirname } from 'path'
-import { expect, test } from 'bun:test'
+import { expect, test } from 'vitest'
 import zlib from 'zlib'
 import { fileURLToPath } from 'url'
 

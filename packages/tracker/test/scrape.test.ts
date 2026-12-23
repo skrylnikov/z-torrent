@@ -1,3 +1,4 @@
+import { test, expect } from 'vitest'
 import bencode from 'bencode'
 import { Client } from '../src/index.js'
 import common from './common.js'

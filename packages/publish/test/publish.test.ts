@@ -5,7 +5,7 @@ import { fileURLToPath } from 'url'
 import { mkdtempSync, writeFileSync, mkdirSync } from 'fs'
 import os from 'os'
 
-import { test, expect, describe, beforeEach, afterEach } from 'bun:test'
+import { test, expect, describe, beforeEach, afterEach } from 'vitest'
 import { parseTorrentSync } from '@z-torrent/parse'
 
 import { publish, loadConfig, buildManifest } from '../src/index.js'
@@ -262,16 +262,16 @@ describe('publish', () => {
 
     expect(fs.existsSync(manifestPath)).toBe(true)
     expect(result.torrentPath).toBe(outputPath)
-    expect(fs.existsSync(outputPath)).toBeTrue()
+    expect(fs.existsSync(outputPath)).toBe(true)
 
     const torrentData = fs.readFileSync(outputPath)
     const parsed = parseTorrentSync(torrentData)
     expect(parsed.infoHash).toBe(result.infoHash)
     expect(parsed.files).toBeDefined()
     const fileNames = parsed.files!.map((f) => f.path)
-    expect(fileNames.some((f) => f.endsWith('zt-manifest.json'))).toBeTrue()
-    expect(fileNames.some((f) => f.endsWith('index.html'))).toBeTrue()
-    expect(fileNames.some((f) => f.endsWith('style.css'))).toBeTrue()
+    expect(fileNames.some((f) => f.endsWith('zt-manifest.json'))).toBe(true)
+    expect(fileNames.some((f) => f.endsWith('index.html'))).toBe(true)
+    expect(fileNames.some((f) => f.endsWith('style.css'))).toBe(true)
   })
 
   test('manifest in torrent is valid JSON', async () => {

@@ -1,14 +1,15 @@
 import fs from 'fs'
 import { fixtures } from '@z-torrent/fixtures'
 import MemoryChunkStore from 'memory-chunk-store'
-import { test, expect } from 'bun:test'
+import { test, expect } from 'vitest'
 import { ZTorrent } from '../../dist/index.js'
-import { LIVE_NETWORK, LIVE_TEST_TIMEOUT_MS } from '../common.js'
+import { LOCAL_CLIENT_OPTIONS, LIVE_NETWORK, LIVE_TEST_TIMEOUT_MS } from '../common.js'
 
 test.skipIf(!LIVE_NETWORK)(
   'Download via torrent.addPeer()',
+  { timeout: LIVE_TEST_TIMEOUT_MS },
   async () => {
-    const seeder = new ZTorrent({ tracker: false, dht: false, lsd: false })
+    const seeder = new ZTorrent(LOCAL_CLIENT_OPTIONS)
 
     seeder.on('error', (err) => {
       throw err
@@ -30,7 +31,7 @@ test.skipIf(!LIVE_NETWORK)(
       torrent.load(fs.createReadStream(fixtures.leaves.contentPath), (err) => {
         if (err) throw err
 
-        const downloader = new ZTorrent({ tracker: false, dht: false, lsd: false })
+        const downloader = new ZTorrent(LOCAL_CLIENT_OPTIONS)
 
         downloader.on('error', (err) => {
           throw err
@@ -66,19 +67,14 @@ test.skipIf(!LIVE_NETWORK)(
         )
       })
     })
-  },
-  { timeout: LIVE_TEST_TIMEOUT_MS }
+  }
 )
 
 test.skipIf(!LIVE_NETWORK)(
   'Download via magnet x.pe (BEP09)',
+  { timeout: LIVE_TEST_TIMEOUT_MS },
   async () => {
-    const seeder = new ZTorrent({
-      tracker: false,
-      dht: false,
-      lsd: false,
-      torrentPort: 63000,
-    })
+    const seeder = new ZTorrent(LOCAL_CLIENT_OPTIONS)
 
     seeder.on('error', (err) => {
       throw err
@@ -100,7 +96,7 @@ test.skipIf(!LIVE_NETWORK)(
       torrent.load(fs.createReadStream(fixtures.leaves.contentPath), (err) => {
         if (err) throw err
 
-        const downloader = new ZTorrent({ tracker: false, dht: false, lsd: false })
+        const downloader = new ZTorrent(LOCAL_CLIENT_OPTIONS)
 
         downloader.on('error', (err) => {
           throw err
@@ -109,10 +105,11 @@ test.skipIf(!LIVE_NETWORK)(
           throw err
         })
 
-        const peerAddress = '127.0.0.1:63000'
+        const peerAddress = `127.0.0.1:${seeder.address().port}`
         const magnetURI = fixtures.leaves.magnetURI + `&x.pe=${peerAddress}`
 
         downloader.add(magnetURI, { store: MemoryChunkStore }, (torrent: any) => {
+          expect(torrent.discovery.dht).toBeNull()
           torrent.once('done', async () => {
             for (const file of torrent.files) {
               try {
@@ -134,6 +131,5 @@ test.skipIf(!LIVE_NETWORK)(
         })
       })
     })
-  },
-  { timeout: LIVE_TEST_TIMEOUT_MS }
+  }
 )

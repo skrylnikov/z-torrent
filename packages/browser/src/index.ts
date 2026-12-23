@@ -1,6 +1,8 @@
 import SimplePeerLite from '@thaunknown/simple-peer/lite.js'
-import type { ServerOptions, ZTorrentCoreOpts } from '@z-torrent/core'
+
+import type { Server, ZTorrentCoreOpts } from '@z-torrent/core'
 import { ZTorrentCore, FileIterator, VERSION } from '@z-torrent/core'
+
 import { createBrowserPlatformAdapter } from './platform.js'
 import type { BrowserServerOptions } from './lib/server.js'
 
@@ -22,7 +24,7 @@ export class ZTorrent extends ZTorrentCore {
     })
   }
 
-  override createServer(options: BrowserServerOptions): unknown {
-    return super.createServer(options as ServerOptions)
+  override createServer(options: BrowserServerOptions): Server {
+    return super.createServer(options)
   }
 }

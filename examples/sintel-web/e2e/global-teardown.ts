@@ -10,7 +10,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 const teardownScript = resolve(__dirname, 'teardown.ts')
 
 export default function globalTeardown(): void {
-  const result = spawnSync('bun', [teardownScript], {
+  const result = spawnSync(process.execPath, [teardownScript], {
     stdio: 'inherit',
     env: process.env,
   })

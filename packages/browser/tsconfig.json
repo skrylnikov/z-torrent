@@ -1,11 +1,11 @@
 {
-  "extends": "@tsconfig/bun/tsconfig.json",
+  "extends": "../../tsconfig.package.json",
   "compilerOptions": {
     "rootDir": ".",
     "outDir": "dist",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "customConditions": ["browser"]
   },
-  "include": ["src/**/*", "test/**/*", "types/**/*.d.ts"],
+  "include": ["src/**/*", "test/**/*", "types/**/*.d.ts", "../../types/debug.d.ts"],
   "exclude": ["node_modules", "dist", "src/lib/worker.ts", "src/lib/worker-server.ts"]
 }
