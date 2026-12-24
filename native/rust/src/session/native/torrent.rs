@@ -60,6 +60,8 @@ pub(super) struct Torrent {
     pub store: Store,
     pub events: Arc<events::Events>,
     pub meter: events::Meter,
+    pub dirty: std::sync::atomic::AtomicBool,
+    pub previous: [u64; 2],
     pub received: AtomicU64,
     pub addresses: tokio::sync::watch::Sender<network::Addresses>,
     pub progress: Mutex<Progress>,
@@ -185,6 +187,8 @@ impl Torrent {
             store,
             events: Arc::default(),
             meter: events::Meter::default(),
+            dirty: true.into(),
+            previous: [0, 0],
             received: AtomicU64::new(0),
             addresses: tokio::sync::watch::channel(network::Addresses {
                 manual: peers,

@@ -25,7 +25,7 @@ def manifest(name):
     if META["optionalDependencies"][name] != version:
         raise ValueError(f"{name} must be pinned to {version}")
     system, cpu, *abi = name.removeprefix("@z-torrent/native-").split("-")
-    result = {k: META[k] for k in ("license", "engines", "repository", "publishConfig")}
+    result = {k: META[k] for k in ("author", "license", "engines", "repository", "publishConfig")}
     result.update(name=name, version=version, os=[system], cpu=[cpu], main="ztorrent.node",
                   description=f"Z-Torrent Rust Node-API binary for {system} {cpu}")
     if abi:

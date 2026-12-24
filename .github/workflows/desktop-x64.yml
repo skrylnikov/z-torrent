@@ -1,0 +1,80 @@
+name: Desktop x64
+on:
+  workflow_dispatch:
+  push:
+    tags: ['desktop-v*']
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - 'native/rust/**'
+      - '.github/workflows/desktop-x64.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - run: dotnet tool install --global vpk --version 1.3.39-g8d2844f
+      - run: rustup show active-toolchain
+      - name: Check release version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          test "$GITHUB_REF_NAME" = "desktop-v$version"
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config cmake clang libssl-dev libasound2-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb-shape0-dev libxcb-xfixes0-dev libfontconfig1-dev libvulkan-dev libzstd-dev desktop-file-utils dpkg-dev squashfs-tools
+      - run: cargo fmt --check
+      - run: cargo test --locked
+      - run: cargo test --manifest-path ../native/rust/Cargo.toml --locked --lib --test client
+      - if: runner.os == 'Linux'
+        run: ./dist-linux.sh
+      - if: runner.os == 'Windows'
+        run: ./dist-windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Z-Torrent-${{ runner.os }}-x64
+          path: desktop/target/dist/
+          if-no-files-found: error
+
+  draft:
+    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Z-Torrent-*-x64
+          path: packages
+      - name: Verify payloads and create release draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for os in windows linux; do
+            (cd packages/*/$os-x64 && sha256sum -c SHA256SUMS-$os)
+          done
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --draft --verify-tag --latest=false --title "Z-Torrent ${GITHUB_REF_NAME#desktop-v}" \
+            --generate-notes packages/*/*/*.deb packages/*/*/*.AppImage \
+            packages/*/*/*Setup.exe packages/*/*/SHA256SUMS-* \
+            packages/*/*/*.nupkg packages/*/*/releases.*.json

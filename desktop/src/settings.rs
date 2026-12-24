@@ -146,11 +146,18 @@ mod tests {
         }
         client.close().await;
         source.close().await;
+        let open = |roots| {
+            local("first")
+                .download_roots(roots)
+                .state_dir(state.join("resume"))
+                .build_sqlite()
+        };
         assert!(open(vec![]).await.is_err());
         let saved = Settings::load(&state)?;
         assert_eq!((saved.accent, saved.download), (COLORS[2], 128));
         let client = open(saved.roots).await?;
         assert_eq!(client.torrents().len(), 2);
+        assert!(state.join("resume/session.db").is_file());
         assert!(
             client
                 .torrents()
@@ -160,6 +167,10 @@ mod tests {
         assert_eq!(fs::read(root.join("first/one"))?, b"one");
         assert_eq!(fs::read(second.join("two"))?, b"two");
         assert!(!root.join("first/two").exists());
+        client.torrents()[0].remove().await?;
+        client.close().await;
+        let client = open(Settings::load(&state)?.roots).await?;
+        assert_eq!(client.torrents().len(), 1);
         client.close().await;
         Ok(())
     }

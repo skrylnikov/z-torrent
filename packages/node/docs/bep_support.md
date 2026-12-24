@@ -1,5 +1,7 @@
 # BEP Support
 
+This table covers the JavaScript engine. For the Rust engine, see the [session protocol reference](../../../native/SESSION.md).
+
 These are the [BitTorrent Extension Protocols (BEP)](https://www.bittorrent.org/beps/bep_0001.html) supported by **Z-Torrent** (see also upstream [WebTorrent](https://github.com/webtorrent/webtorrent) issues linked where behaviour still tracks that project):
 
 :white_check_mark: = implemented

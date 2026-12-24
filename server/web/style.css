@@ -370,3 +370,63 @@ p {
     max-height: 42dvh;
   }
 }
+
+.traffic {
+  padding: 18px 0;
+  overflow-y: auto;
+  font-variant-numeric: tabular-nums;
+}
+.traffic .metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 10px;
+  margin: 18px 0 8px;
+}
+.traffic .metrics div,
+.traffic section {
+  border-radius: 14px;
+  padding: 16px;
+  background: #f5f7fa;
+}
+.traffic strong {
+  display: block;
+  font-size: clamp(16px, 2vw, 24px);
+  letter-spacing: -0.03em;
+}
+.traffic section {
+  margin-top: 16px;
+  background: linear-gradient(180deg, white, color-mix(in srgb, currentColor 5%, white));
+  border: 1px solid #e6ecf2;
+}
+.traffic .axis {
+  display: flex;
+  justify-content: space-between;
+  color: #596678;
+  padding: 6px 0 0;
+  font-size: 11px;
+}
+.histogram {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  height: clamp(75px, 14vh, 175px);
+  background: repeating-linear-gradient(to top, #64738720 0 1px, transparent 1px 25%);
+}
+.histogram > div {
+  width: 1.666666%;
+  border-inline: 1px solid transparent;
+  background: linear-gradient(currentColor, color-mix(in srgb, currentColor 45%, transparent))
+    padding-box;
+  border-radius: 4px 4px 0 0;
+}
+.histogram > div:hover {
+  background: currentColor;
+}
+@media (max-width: 460px) {
+  .traffic .metrics div:last-child {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+}

@@ -4,9 +4,19 @@ Node.js entry for [Z-Torrent](https://github.com/skrylnikov/z-torrent): streamin
 
 ## Install
 
+[Run a JS ↔ Rust transfer](docs/get-started.md) · [API](docs/api.md) · [FAQ](docs/faq.md)
+
 ```bash
 npm install @z-torrent/node
 ```
+
+For the prebuilt Rust engine on Node.js 24.11 or newer, keep optional dependencies enabled.
+
+```sh
+npm install @z-torrent/node @z-torrent/native
+```
+
+Use [the engine selector](#choosing-an-engine) to switch at runtime. If installation scripts are disabled, import `@z-torrent/node/native` directly. The main entry can load JS WebRTC dependencies that require an install script.
 
 ## Usage
 
@@ -31,10 +41,9 @@ torrent.on('ready', () => {
   console.log('Torrent metadata ready', torrent.name)
 })
 
-// …
-
-client.destroy(() => {
-  console.log('Client destroyed')
+torrent.once('done', () => {
+  console.log('Download complete')
+  client.destroy()
 })
 ```
 
@@ -96,6 +105,10 @@ Rust selection resolves `native.addonPath`, then `ZTORRENT_NODE_ADDON`, then a l
 - Native control methods enqueue changes. Rust signals state changes through Node-API. Traffic updates are batched over 100 ms, with a final refresh when speed samples expire. Call `destroy()` to release the subscription and session. Subscribe to `nativeEvent` for the underlying session events. JS-specific wire objects, plugins and server construction remain on the JS engine.
 - For direct access, await the native client's `ready` event and use `client.session.call({ op: 'info' })`. For independent management use `await NativeSession.open({ root })`, `session.call(command, payload, timeoutMs)` and `await session.close()`. See the [session API](../../native/SESSION.md). Blocking ABI calls use the Node worker pool. Avoid filling it with concurrent long waits.
 
+## Local performance
+
+With the published 0.2.0 Node client and 0.1.0 Rust engine, a 512 MiB TCP loopback transfer on Apple M3 Pro reached a median 3,261 MiB/s through the native entry and 886 MiB/s through JavaScript. The test used seven measured rounds with one seed and one receiver. On a Linux VM with a 2 GiB file and high I/O pressure, JS led at 502 MiB/s versus 160 MiB/s with Rust across three rounds. Moving both files to tmpfs on that VM gave 1,586 MiB/s with Rust and 564 MiB/s with JS across seven rounds. See [all measurements and limits](https://github.com/skrylnikov/z-torrent/tree/main/native/bench#release-comparison) before extrapolating to other workloads.
+
 ## Scripts (package development)
 
 ```bash
@@ -107,4 +120,4 @@ pnpm run test-live  # sets Z_TORRENT_LIVE=1; needs working local UDP/TCP sockets
 
 ## License
 
-MIT
+[MIT](LICENSE). Z-Torrent is maintained by Dmitriy Skrylnikov. The original WebTorrent notices are included.

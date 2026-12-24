@@ -1,6 +1,6 @@
 # Z-Torrent for Rust
 
-A BitTorrent client for an existing Tokio runtime. The safe Rust API and the managed C ABI share one torrent engine. The default build supports TCP, optional uTP, DHT, trackers, web seeds, magnets and v1, v2 and hybrid torrents. It requires a Unix platform and a native toolchain for dependencies such as AWS-LC. Development is on macOS arm64. Linux still needs release testing.
+A BitTorrent client for an existing Tokio runtime. The safe Rust API and the managed C ABI share one torrent engine. The default build supports TCP, optional uTP, DHT, trackers, web seeds, magnets and v1, v2 and hybrid torrents. It requires a Unix platform and a native toolchain for dependencies such as AWS-LC. The [prebuilt C libraries](https://github.com/skrylnikov/z-torrent/releases/tag/native-v0.1.1) and Node bindings have transfer tests on macOS and Linux. The standalone Cargo consumer was tested on macOS arm64.
 
 ## Installation
 
@@ -8,7 +8,7 @@ Use Rust 2024 (tested with Rust 1.95). For a local checkout replace the crate ve
 
 ```toml
 [dependencies]
-ztorrent-rust = "0.1.0"
+ztorrent-rust = "0.1.1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "net"] }
 ```
 

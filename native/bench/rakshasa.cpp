@@ -117,6 +117,8 @@ int main(int argc, char **argv) try {
     };
     torrent::this_thread::scheduler()->wait_for(&tick, 1ms);
     torrent::main_thread::thread()->event_loop();
+    if (tick.is_scheduled())
+        torrent::this_thread::scheduler()->erase(&tick);
     if (seed) {
         stop.join();
         std::cout << cpu() - initial << std::endl;

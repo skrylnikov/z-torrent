@@ -1,6 +1,6 @@
 # @z-torrent/browser
 
-Browser build of Z-Torrent — WebRTC, Service Worker, Web API bindings.
+Stream verified torrent data in a browser using WebRTC. Peers must support WebRTC and use a common WebSocket tracker for signaling. A TCP-only seed cannot serve the browser directly. For a Rust seed enable WebRTC and configure the same tracker. See [browser peers](https://github.com/skrylnikov/z-torrent/blob/main/native/SESSION.md#browser-peers).
 
 Use this package for browser/SPA projects. For Node.js, use [`@z-torrent/node`](https://www.npmjs.com/package/@z-torrent/node).
 
@@ -8,8 +8,6 @@ Use this package for browser/SPA projects. For Node.js, use [`@z-torrent/node`](
 
 ```bash
 npm install @z-torrent/browser
-# optional, for WebRTC in environments that need it:
-npm install webrtc-polyfill
 ```
 
 ## Bundler-friendly entry (default)

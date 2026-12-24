@@ -9,7 +9,9 @@ import { promisify } from 'node:util'
 import { createClient } from './clients.mjs'
 
 const [, , source, path, port] = process.argv
-const client = await createClient(process.env.ZT_ENGINE)
+const native = process.env.ZT_ENGINE === 'node-rust'
+const client = await createClient(process.env.ZT_ENGINE, path)
+if (native && !client.ready) await once(client, 'ready')
 const stream = Number(port) !== 0 && process.env.ZT_ENGINE === 'node-stream'
 const memory = process.env.ZT_BENCH_RAM === '1'
 
@@ -68,6 +70,8 @@ try {
   const metainfo = await readFile(source)
   const setupCpu = process.cpuUsage()
   const setupStart = performance.now()
+  const peer = '127.0.0.1:' + port
+  if (native) Object.assign(opts, Number(port) === 0 ? { overwrite: true } : { peers: [peer] })
   const torrent = client.add(metainfo, opts)
   const ready = once(torrent, 'ready')
   const done = once(torrent, 'done')
@@ -90,10 +94,10 @@ try {
     console.log(cpuSeconds(cpu))
   } else {
     if (process.env.ZT_ENGINE === 'node-fragmented') torrent.on('wire', fragmentReads)
-    const cpu = process.cpuUsage()
-    const start = performance.now()
+    const cpu = native ? setupCpu : process.cpuUsage()
+    const start = native ? setupStart : performance.now()
     if (stream) torrent.selectStreamPieces(0, torrent.pieces.length - 1)
-    if (!torrent.addPeer('127.0.0.1:' + port)) throw new Error('Rejected benchmark peer')
+    if (!native && !torrent.addPeer(peer)) throw new Error('Rejected benchmark peer')
     await done
     console.log((performance.now() - start) / 1000, cpuSeconds(cpu))
     if (memory) await pipeline(torrent.files[0], createWriteStream(join(path, 'bench')))

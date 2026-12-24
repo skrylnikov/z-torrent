@@ -15,7 +15,10 @@ The desktop app uses the engine defaults including DHT and trackers.
 Adding a file or magnet starts downloading immediately. Completed downloads
 continue seeding until paused, removed or the app exits. Removing keeps the payload.
 Downloads go to Z-Torrent under the system Downloads directory (fallback home).
-Session state lives in z-torrent/resume under the local application data directory.
+Session state lives in z-torrent/resume/session.db under the local application data directory.
+The first launch imports legacy session files once and leaves the originals untouched.
+Statistics show live speeds for the last minute and cumulative payload traffic since migration.
+The global ratio includes removed torrents. Each torrent tracks its own ratio until removal.
 Only one instance can own the session. Pending magnet lookups time out after two minutes.
 
 ## Platforms
@@ -57,7 +60,7 @@ Authenticode and protect the release channel before production distribution.
 The desktop client enables TCP and µTP. The footer shows the local listening
 port and the size of the DHT routing tables. Neither proves inbound reachability.
 Each row separates connected peers from candidate addresses (including stale
-addresses and retries). Upload totals cover the current session. A complete
+addresses and retries). Transfer totals survive restarts. A complete
 torrent can be waiting for requests even when discovery is working.
 
 The loopback tests cover a local HTTP tracker as the only source of peers,

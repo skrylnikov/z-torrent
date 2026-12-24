@@ -2,6 +2,8 @@
 mod announce;
 pub mod api;
 mod chunks;
+#[cfg(feature = "sqlite")]
+mod database;
 mod events;
 mod fast;
 mod http;
@@ -65,6 +67,8 @@ pub(super) struct Native {
     root: PathBuf,
     download_dir: Mutex<PathBuf>,
     state: Option<PathBuf>,
+    #[cfg(feature = "sqlite")]
+    database: Option<Mutex<database::Database>>,
     torrents: Mutex<HashMap<usize, Arc<Torrent>>>,
     mutations: tokio::sync::Mutex<()>,
     next_id: AtomicUsize,
@@ -106,6 +110,16 @@ struct Options {
 }
 
 impl Native {
+    fn uses_database(&self) -> bool {
+        #[cfg(feature = "sqlite")]
+        {
+            self.database.is_some()
+        }
+        #[cfg(not(feature = "sqlite"))]
+        {
+            false
+        }
+    }
     fn webrtc_enabled(&self) -> bool {
         #[cfg(feature = "webrtc")]
         {
@@ -122,7 +136,12 @@ impl Native {
     }
 
     pub async fn stop(&self) {
+        #[cfg(feature = "sqlite")]
+        if let Err(e) = self.sample(true) {
+            eprintln!("saving transfer statistics: {e}")
+        }
         if self.fast_resume
+            && !self.uses_database()
             && let Some(dir) = &self.state
         {
             for torrent in self.torrents.lock().values() {
@@ -135,7 +154,16 @@ impl Native {
         }
     }
 
-    pub async fn open(mut cfg: Config, root: PathBuf, state: Option<PathBuf>) -> Result<Arc<Self>> {
+    pub async fn open(
+        mut cfg: Config,
+        root: PathBuf,
+        state: Option<PathBuf>,
+        sqlite: bool,
+    ) -> Result<Arc<Self>> {
+        ensure!(
+            !sqlite || cfg!(feature = "sqlite"),
+            "SQLite support disabled"
+        );
         let backend = chunks::Backend::new(&cfg)?;
         ensure!(
             matches!(backend, chunks::Backend::Disk) || state.is_none(),
@@ -278,6 +306,14 @@ impl Native {
             memory: memory::Memory::new(limit, cache),
             root,
             download_dir: Mutex::default(),
+            #[cfg(feature = "sqlite")]
+            database: if sqlite {
+                Some(Mutex::new(database::Database::open(
+                    state.as_deref().context("SQLite requires state_dir")?,
+                )?))
+            } else {
+                None
+            },
             state,
             torrents: Mutex::default(),
             mutations: tokio::sync::Mutex::new(()),
@@ -312,7 +348,39 @@ impl Native {
             up: Limit::default(),
         });
         client.limits(cfg.download_bps, cfg.upload_bps)?;
-        if let Some(dir) = &client.state {
+        #[cfg(feature = "sqlite")]
+        if let Some(db) = &client.database {
+            let hashes = db.lock().hashes()?;
+            for hash in hashes {
+                let (raw, opts, previous) = db.lock().load(&hash)?;
+                ensure!(
+                    !opts.base.is_absolute() || cfg.download_roots.contains(&opts.base),
+                    "unapproved download directory"
+                );
+                client.add(raw, opts, true, false, Some(previous)).await?;
+            }
+            let weak = Arc::downgrade(&client);
+            tokio::spawn(async move {
+                let mut tick = 0;
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                    let Some(c) = weak.upgrade() else { break };
+                    if c.cancel.is_cancelled() {
+                        break;
+                    }
+                    tick = (tick + 1) % 15;
+                    let _ = tokio::task::spawn_blocking(move || {
+                        if let Err(e) = c.sample(tick == 0) {
+                            eprintln!("saving transfer statistics: {e}")
+                        }
+                    })
+                    .await;
+                }
+            });
+        }
+        if !client.uses_database()
+            && let Some(dir) = &client.state
+        {
             for file in fs::read_dir(dir)? {
                 let path = file?.path();
                 if path.extension().is_none_or(|e| e != "ztstate") {
@@ -326,7 +394,7 @@ impl Native {
                     );
                 }
                 let raw = fs::read(path.with_extension("torrent"))?;
-                client.add(raw, opts, true, false, true).await?;
+                client.add(raw, opts, true, false, Some([0, 0])).await?;
             }
         }
         if ip && cfg.upnp.unwrap_or(false) {
@@ -383,7 +451,7 @@ impl Native {
         };
         let l = &t.store.layout;
         let path = dir.join(l.hash.as_string());
-        if new {
+        if new && !self.uses_database() {
             fs::write(path.with_extension("part"), &t.raw)?;
             fs::rename(path.with_extension("part"), path.with_extension("torrent"))?;
         }
@@ -401,6 +469,10 @@ impl Native {
                 .to_owned(),
         };
         drop(p);
+        #[cfg(feature = "sqlite")]
+        if let Some(db) = &self.database {
+            return db.lock().save(t, new, &opts);
+        }
         fs::write(path.with_extension("tmp"), serde_json::to_vec(&opts)?)?;
         fs::rename(path.with_extension("tmp"), path.with_extension("ztstate"))?;
         Ok(())
@@ -412,7 +484,7 @@ impl Native {
         opts: Options,
         overwrite: bool,
         created: bool,
-        restoring: bool,
+        previous: Option<[u64; 2]>,
     ) -> Result<Arc<Torrent>> {
         let _guard = self.mutations.lock().await;
         let storage_root = if opts.base.is_absolute() {
@@ -477,6 +549,7 @@ impl Native {
             opts.strategy,
             self.cancel.child_token(),
         )?;
+        torrent.previous = previous.unwrap_or_default();
         let p = torrent.progress.get_mut();
         p.picker.ahead.limit = self.read_ahead;
         if !opts.spans.is_empty() {
@@ -496,11 +569,19 @@ impl Native {
         if self.fast_resume {
             torrent.track_files()?;
         }
-        if let Some(dir) = &self.state {
+        #[cfg(feature = "sqlite")]
+        if let Some(db) = &self.database {
+            if previous.is_some() {
+                torrent.resume_bits = db.lock().resume(&torrent)?;
+            }
+        }
+        if !self.uses_database()
+            && let Some(dir) = &self.state
+        {
             let path = dir
                 .join(torrent.store.layout.hash.as_string())
                 .with_extension("ztresume");
-            if restoring {
+            if previous.is_some() {
                 torrent.resume_bits = torrent.restore_bits(&path);
             }
             let _ = fs::remove_file(path);
@@ -516,7 +597,9 @@ impl Native {
         if !opts.paused {
             t.progress.lock().active = Some(t.removed.child_token());
         }
-        self.save(&t, true)?;
+        if previous.is_none() {
+            self.save(&t, true)?;
+        }
         self.torrents.lock().insert(id, t.clone());
         self.events.push(id,"added",json!({"hash":t.store.layout.hash.as_string(),"finished":t.progress.lock().finished(),"paused":opts.paused}));
         self.launch(&t);
@@ -572,7 +655,7 @@ impl Native {
                     paused: paused.unwrap_or(false),
                     ..Default::default()
                 };
-                self.add(raw, options, overwrite.unwrap_or(false), false, false)
+                self.add(raw, options, overwrite.unwrap_or(false), false, None)
                     .await
             }
             Command::Seed {
@@ -611,7 +694,7 @@ impl Native {
                     },
                     true,
                     true,
-                    false,
+                    None,
                 )
                 .await
             }
@@ -756,13 +839,22 @@ impl Native {
             Command::Remove { id } => {
                 let _guard = self.mutations.lock().await;
                 let t = self.torrent(id)?;
-                if let Some(dir) = &self.state {
-                    let path = dir.join(t.store.layout.hash.as_string());
-                    fs::remove_file(path.with_extension("ztstate"))?;
-                    let _ = fs::remove_file(path.with_extension("ztresume"));
-                    let _ = fs::remove_file(path.with_extension("torrent"));
+                {
+                    let mut jobs = self.torrents.lock();
+                    #[cfg(feature = "sqlite")]
+                    if let Some(db) = &self.database {
+                        db.lock().remove(&t)?;
+                    }
+                    if !self.uses_database()
+                        && let Some(dir) = &self.state
+                    {
+                        let path = dir.join(t.store.layout.hash.as_string());
+                        fs::remove_file(path.with_extension("ztstate"))?;
+                        let _ = fs::remove_file(path.with_extension("ztresume"));
+                        let _ = fs::remove_file(path.with_extension("torrent"));
+                    }
+                    jobs.remove(&id);
                 }
-                self.torrents.lock().remove(&id);
                 self.events.push(id, "removed", json!({}));
                 // Wait for ongoing positional writes before the same paths can be reused.
                 let _drain = t.writes.write();

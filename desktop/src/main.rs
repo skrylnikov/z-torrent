@@ -8,6 +8,7 @@ mod package_update;
 mod ports;
 mod preferences;
 mod settings;
+mod statistics;
 mod system;
 #[cfg(target_os = "macos")]
 mod updates;
@@ -29,7 +30,13 @@ use tokio::sync::{mpsc, watch};
 use ztorrent_rust::Status;
 
 const MUTED: u32 = 0x596678;
-const FILTERS: [&str; 4] = ["Все торренты", "Загрузки", "Раздачи", "На паузе"];
+const FILTERS: [&str; 5] = [
+    "Все торренты",
+    "Загрузки",
+    "Раздачи",
+    "На паузе",
+    "Статистика",
+];
 
 struct Desktop {
     #[cfg(not(target_os = "macos"))]
@@ -361,13 +368,19 @@ impl Render for Desktop {
                 )
             })
             .children(FILTERS.iter().enumerate().map(|(i, label)| {
-                let count = state.counts[i];
+                let count = state.counts.get(i).copied();
                 let selected = !self.preferences && self.filter == i;
                 line()
                     .id(("filter", i))
                     .when(self.collapsed, |d| {
                         d.tooltip(move |window, cx| {
-                            Tooltip::new(format!("{label} · {count}")).build(window, cx)
+                            Tooltip::new(
+                                count.map_or_else(
+                                    || label.to_string(),
+                                    |n| format!("{label} · {n}"),
+                                ),
+                            )
+                            .build(window, cx)
                         })
                     })
                     .px(inset)
@@ -381,16 +394,29 @@ impl Render for Desktop {
                             .hover(|d| d.bg(rgba((self.prefs.accent << 8) | 0x4a)))
                     })
                     .when(!selected, |d| d.hover(|d| d.bg(rgba(0x18233821))))
-                    .child(icon(
-                        [
-                            IconName::Inbox,
-                            IconName::ArrowDown,
-                            IconName::ArrowUp,
-                            IconName::Pause,
-                        ][i]
-                            .clone(),
-                        self.prefs.accent,
-                    ))
+                    .when(i == 4, |d| {
+                        d.child(div().flex().items_end().w(px(17.)).gap(px(2.)).children(
+                            [6., 11., 16.].map(|h| {
+                                div()
+                                    .w(px(4.))
+                                    .h(px(h))
+                                    .rounded_sm()
+                                    .bg(rgb(self.prefs.accent))
+                            }),
+                        ))
+                    })
+                    .when(i != 4, |d| {
+                        d.child(icon(
+                            [
+                                IconName::Inbox,
+                                IconName::ArrowDown,
+                                IconName::ArrowUp,
+                                IconName::Pause,
+                            ][i]
+                                .clone(),
+                            self.prefs.accent,
+                        ))
+                    })
                     .when(labels > 0., |d| {
                         d.child(
                             line()
@@ -409,7 +435,7 @@ impl Render for Desktop {
                                     div()
                                         .text_color(rgb(MUTED))
                                         .opacity(labels * labels)
-                                        .child(count.to_string()),
+                                        .child(count.map(|n| n.to_string()).unwrap_or_default()),
                                 ),
                         )
                     })
@@ -487,6 +513,9 @@ impl Render for Desktop {
             .child(sidebar);
         if self.preferences {
             return frame.child(self.preferences_view(cx));
+        }
+        if self.filter == 4 {
+            return frame.child(statistics::view(&state, self.prefs.accent));
         }
         let rows = &state.rows;
         let query = self.search.read(cx).value().trim().to_lowercase();

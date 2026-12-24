@@ -68,6 +68,7 @@ impl Torrent {
 
     pub fn record_write(&self, pieces: std::ops::Range<usize>) {
         let Some(stamps) = &self.stamps else { return };
+        self.dirty.store(true, Ordering::Relaxed);
         let mut files = stamps.lock();
         let l = &self.store.layout;
         for i in pieces {
@@ -81,19 +82,22 @@ impl Torrent {
         }
     }
 
-    pub fn checkpoint(&self, dir: &Path) -> Result<()> {
-        let Some(stamps) = &self.stamps else {
-            return Ok(());
-        };
+    pub fn snapshot(&self) -> Result<Vec<u8>> {
+        let stamps = self.stamps.as_ref().context("missing file stamps")?;
         let _guard = self.writes.write();
-        let path = dir.join(self.store.layout.hash.as_string());
+
         let snapshot = Snapshot {
             files: stamps.lock().clone(),
             bits: self.progress.lock().bits.clone(),
         };
+        drop(_guard);
         let mut raw = serde_json::to_vec(&snapshot)?;
         raw.extend_from_slice(&digest(self, &raw));
-        fs::write(path.with_extension("resume-part"), raw)?;
+        Ok(raw)
+    }
+    pub fn checkpoint(&self, dir: &Path) -> Result<()> {
+        let path = dir.join(self.store.layout.hash.as_string());
+        fs::write(path.with_extension("resume-part"), self.snapshot()?)?;
         fs::rename(
             path.with_extension("resume-part"),
             path.with_extension("ztresume"),
@@ -109,6 +113,12 @@ impl Torrent {
             return None;
         }
         let raw = fs::read(path).ok()?;
+        drop(stamps);
+        self.decode_snapshot(&raw)
+    }
+    pub fn decode_snapshot(&self, raw: &[u8]) -> Option<Vec<Option<bool>>> {
+        let stamps = self.stamps.as_ref()?.lock();
+        let l = &self.store.layout;
         let (data, checksum) = raw.split_at_checked(raw.len().checked_sub(32)?)?;
         if checksum != digest(self, data) {
             return None;

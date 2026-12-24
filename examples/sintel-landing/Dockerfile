@@ -10,12 +10,12 @@ ENV PNPM_HOME=/pnpm
 RUN --mount=type=cache,target=/pnpm/store \
     npm install -g "$(node -p 'require("./package.json").packageManager')" && \
     pnpm install --frozen-lockfile
-RUN pnpm run build --filter=sintel-landing
+RUN pnpm run build --filter=@z-torrent/browser && pnpm run build:site
 
 # --- Runtime stage ---
 FROM nginx:alpine
 
-COPY --from=builder /app/examples/sintel-landing/dist /usr/share/nginx/html
+COPY --from=builder /app/site/dist /usr/share/nginx/html
 COPY examples/sintel-landing/nginx.conf /etc/nginx/conf.d/default.conf
 
 EXPOSE 80

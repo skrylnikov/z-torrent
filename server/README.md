@@ -74,12 +74,19 @@ You can also provide ZT_DHT_CONTACTS as a comma-separated list of up to
 
 ## Session files
 
-The server and desktop share a storage format. Each info hash in /data/resume
-has a .torrent file and a .ztstate JSON file with download location, selections,
-strategy, manual peers and pause state. A clean shutdown writes a .ztresume
-checkpoint with file stamps, verified pieces and a checksum. The engine can
-recheck payloads when the checkpoint is missing or stale. DHT uses dht.json.
-Keep desktop and server sessions in separate directories.
+Desktop and server use separate SQLite databases with the same schema.
+Keep /data/resume/session.db on local storage. The database holds original
+metainfo, options, traffic counters and checksummed piece maps. The first
+launch imports legacy .ztstate, .torrent and .ztresume files once, leaving
+them untouched. Older clients will see only that old queue. Back up the
+whole volume before upgrading. DHT still uses /data/resume/dht.json.
+
+The statistics view shows one minute of live rates. Totals start at migration
+and include removed jobs. The ratio divides payload sent by payload received,
+including unverified downloads. A seed with only uploads shows infinity.
+Counters and changed piece maps are checkpointed every 15 seconds and on
+clean shutdown. A crash can lose recent counters. Changed files and invalid
+snapshots trigger verification on restart.
 
 ## Images and releases
 

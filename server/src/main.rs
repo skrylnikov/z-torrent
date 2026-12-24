@@ -37,12 +37,14 @@ async fn list(State(client): Session) -> Json<Value> {
                 "id": torrent.info_hash().ok()?,
                 "name": s.name, "size": s.total_bytes,
                 "done": s.progress_bytes, "down": s.download_bps, "up": s.upload_bps,
-                "peers": s.peers, "seeds": s.seeds, "uploaded": s.uploaded_bytes,
+                "peers": s.peers, "seeds": s.seeds, "uploaded": s.uploaded_bytes,"lifetime":s.lifetime,
                 "paused": s.paused, "finished": s.finished, "error": s.error
             }))
         })
         .collect();
-    Json(json!({"rows":rows,"nodes":client.dht_nodes(),"port":client.local_addr().port()}))
+    Json(
+        json!({"statistics":client.statistics(),"rows":rows,"nodes":client.dht_nodes(),"port":client.local_addr().port()}),
+    )
 }
 
 async fn add(
@@ -167,7 +169,7 @@ async fn main() -> anyhow::Result<()> {
             .web_seeds(p.web_seeds)
             .download_dir(root.join("downloads"))
             .state_dir(root.join("resume"))
-            .build()
+            .build_sqlite()
             .await?,
     );
     p.apply(&root, &client)?;
@@ -223,7 +225,7 @@ mod tests {
                 .trackers(false)
                 .download_dir(downloads.clone())
                 .state_dir(dir.path().join("state"))
-                .build()
+                .build_sqlite()
         };
         let client = Arc::new(build().await.unwrap());
         let router = app(

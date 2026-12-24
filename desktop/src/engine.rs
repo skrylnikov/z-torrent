@@ -21,6 +21,7 @@ pub enum Command {
 
 #[derive(Clone, Default, PartialEq)]
 pub struct Snapshot {
+    pub statistics: ([u64; 2], Vec<[u64; 2]>),
     pub inspector: Option<(
         usize,
         Arc<ztorrent_rust::TorrentInfo>,
@@ -61,7 +62,7 @@ pub async fn run(
             .download_roots(prefs.roots.clone())
             .download_dir(downloads.clone())
             .state_dir(root.join("resume"))
-            .build()
+            .build_sqlite()
     };
     let client = match build(prefs.port).await {
         Ok(c) => c,
@@ -187,6 +188,7 @@ async fn serve(
                 .ok()
         });
         let next = Snapshot {
+            statistics: client.statistics(),
             inspector,
             rows: rows.into(),
             counts,
@@ -232,7 +234,7 @@ mod tests {
         let payload = vec![42u8; 524305];
         fs::write(root.join("source/sample"), &payload)?;
         let seed = source.seed("sample").await?;
-        let open = || local("target").state_dir(root.join("state")).build();
+        let open = || local("target").state_dir(root.join("state")).build_sqlite();
         let target = open().await?;
         let path = root.join("sample.torrent");
         fs::write(&path, seed.metainfo()?)?;
@@ -275,6 +277,9 @@ mod tests {
         task.await?;
         let target = open().await?;
         assert!(target.torrents()[0].status()?.paused);
+        let totals = target.statistics().0;
+        assert!(totals[0] >= payload.len() as u64);
+        assert_eq!(target.torrents()[0].status()?.lifetime, totals);
         let (tx, rx) = mpsc::unbounded_channel();
         let (updates, _) = watch::channel(Snapshot::default());
         tx.send(Command::Remove(0)).unwrap();
@@ -282,6 +287,7 @@ mod tests {
         serve(target, rx, updates, false, false).await;
         let target = open().await?;
         assert!(target.torrents().is_empty());
+        assert_eq!(target.statistics().0, totals);
         assert_eq!(fs::read(root.join("target/sample"))?, payload);
         target.close().await;
         source.close().await;

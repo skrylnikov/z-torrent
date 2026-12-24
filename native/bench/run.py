@@ -4,7 +4,9 @@ import argparse
 import hashlib
 import json
 import os
+import resource
 import select
+import shutil
 import socket
 import statistics
 import subprocess
@@ -35,6 +37,7 @@ COMMANDS["rasterbar-tuned"] = COMMANDS["rasterbar"]
 COMMANDS["rust-session"] = [sys.executable, ROOT / "bench/managed.py"]
 COMMANDS["rust-native"] = COMMANDS["rust-session"]
 COMMANDS["node-stream"] = COMMANDS["node"]
+COMMANDS["node-rust"] = COMMANDS["node"]
 COMMANDS["node-fragmented"] = COMMANDS["node"]
 COMMANDS["node-ram"] = COMMANDS["node"]
 COMMANDS["rust-ram"] = COMMANDS["rust"]
@@ -199,6 +202,37 @@ def run(seed, client, root, digest, mbps=None, download_mbps=None, upload_mbps=N
         return result
 
 
+def linux_counter(path, key):
+    with open(path) as counters:
+        for line in counters:
+            fields = line.split()
+            if fields and fields[0] == key:
+                return int(fields[1])
+    raise ValueError(f"{path} does not expose {key}")
+
+
+def check_tmpfs(root, size):
+    if sys.platform != "linux":
+        raise ValueError("--tmpfs requires Linux")
+    fs = subprocess.check_output(["stat", "-f", "-c", "%T", root], text=True).strip()
+    if fs != "tmpfs":
+        raise ValueError(f"--tmpfs requires a tmpfs mount, found {fs}")
+    if shutil.disk_usage(root).free < 2 * size + 16 * 2**20:
+        raise ValueError("Insufficient tmpfs space for both files and metadata")
+    available = linux_counter("/proc/meminfo", "MemAvailable:") * 1024
+    cgroup = Path("/sys/fs/cgroup")
+    if (cgroup / "memory.max").exists():
+        limit = (cgroup / "memory.max").read_text().strip()
+        if limit != "max":
+            available = min(available, int(limit) - int((cgroup / "memory.current").read_text()))
+    if available < 2 * size + 2**30:
+        raise ValueError("Insufficient available RAM for both files and 1 GiB of headroom")
+
+
+def swap_out():
+    return linux_counter("/proc/vmstat", "pswpout")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -229,7 +263,13 @@ def main():
         "--upload-mbps", type=int, help="Use the rust-native seed's own limiter"
     )
     parser.add_argument("--json", type=Path)
+    parser.add_argument("--checkpoint", type=Path, help="Save complete rounds to a separate JSON file")
+    parser.add_argument("--tmpfs", type=Path, help="Store both peers' files on this Linux tmpfs mount")
     cfg = parser.parse_args()
+    if cfg.checkpoint and cfg.json and cfg.checkpoint.resolve() == cfg.json.resolve():
+        parser.error("--checkpoint must differ from --json")
+    if cfg.tmpfs and not cfg.tmpfs.is_dir():
+        parser.error("--tmpfs requires an existing directory")
     if (
         not 1 <= cfg.mib <= MAX_MIB
         or cfg.runs < 1
@@ -255,21 +295,52 @@ def main():
         if seed != client and (seed in BASELINES or client in BASELINES):
             parser.error("Use each baseline on its own, without a mixed peer")
     samples = {}
-    with tempfile.TemporaryDirectory(prefix="zt-bench-") as tmp:
+    report = {"bytes": size, "piece": piece, "samples": samples}
+    if cfg.tmpfs:
+        report.update(storage="tmpfs", swap_out_pages=0)
+    for key in ("mbps", "download_mbps", "upload_mbps"):
+        if getattr(cfg, key):
+            report[key] = getattr(cfg, key)
+    with tempfile.TemporaryDirectory(prefix="zt-bench-", dir=cfg.tmpfs) as tmp:
         root = Path(tmp)
+        if cfg.tmpfs:
+            try:
+                check_tmpfs(root, size)
+                initial_swap = swap_out()
+            except (ValueError, OSError, subprocess.CalledProcessError) as error:
+                parser.error(str(error))
         digest = fixture(root, size, piece)
         for i in range(cfg.runs + 1):
             shift = i % len(pairs)
             for seed, client in pairs[shift:] + pairs[:shift]:
                 name = seed if seed == client else f"{seed}->{client}"
+                if cfg.tmpfs:
+                    before = resource.getrusage(resource.RUSAGE_CHILDREN)
                 r = run(seed, client, root, digest, *limits)
+                if cfg.tmpfs:
+                    after = resource.getrusage(resource.RUSAGE_CHILDREN)
+                    r["block_in"] = after.ru_inblock - before.ru_inblock
+                    r["block_out"] = after.ru_oublock - before.ru_oublock
+                    if swap_out() != initial_swap:
+                        raise RuntimeError("System swap-out detected during tmpfs benchmark")
                 print(
                     f"{i or 'warmup'} {name}: {size / 2**20 / r['elapsed']:.1f} MiB/s",
                     flush=True,
                 )
                 if i:
                     samples.setdefault(name, []).append(r)
+            if i and cfg.checkpoint:
+                checkpoint = dict(report, completed_rounds=i, requested_rounds=cfg.runs)
+                with tempfile.NamedTemporaryFile(
+                    mode="w", dir=cfg.checkpoint.parent, delete=False
+                ) as out:
+                    json.dump(checkpoint, out, indent=2)
+                os.replace(out.name, cfg.checkpoint)
     print(f"TCP localhost, {size} bytes, {piece} byte pieces, median of {cfg.runs}")
+    if cfg.tmpfs:
+        rows = [r for group in samples.values() for r in group]
+        print(f"tmpfs, no swap-out, measured child block I/O: "
+              f"{sum(r['block_in'] for r in rows)} in, {sum(r['block_out'] for r in rows)} out")
     if rate:
         mode = "Link" if cfg.mbps else "Receiver" if cfg.download_mbps else "Seed"
         print(f"{mode} limit {rate} Mbit/s, 100% CPU = one core")
@@ -294,13 +365,6 @@ def main():
             f" {median(up):11.3f} {median(down):15.3f} {median(total):12.3f}{usage}"
         )
     if cfg.json:
-        report = {"bytes": size, "piece": piece, "samples": samples}
-        if cfg.mbps:
-            report["mbps"] = cfg.mbps
-        if cfg.download_mbps:
-            report["download_mbps"] = cfg.download_mbps
-        if cfg.upload_mbps:
-            report["upload_mbps"] = cfg.upload_mbps
         cfg.json.write_text(json.dumps(report, indent=2) + "\n")
 
 

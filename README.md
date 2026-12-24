@@ -1,151 +1,85 @@
-<h1 align="center">
-  <br>
-  Z-Torrent
-  <br>
-  <br>
-</h1>
+# Z-Torrent
 
-<h4 align="center">The streaming torrent client. For node.js and the web.</h4>
+Stream verified pieces while a torrent downloads. Use JavaScript in the browser, choose JavaScript or Rust in Node.js, or embed the Rust engine in a native application. The Node clients share file ranges, async iteration, piece priorities and lifecycle events.
 
-**Z-Torrent** is a streaming torrent client for **node.js** and the **browser**. Both packages share a TypeScript core. Experimental [Rust and Blood libraries](native/README.md) share a C API for native applications. [Rust sessions](native/SESSION.md) add DHT, magnets, trackers, streaming and persistent multi-peer downloads. See the [transfer benchmarks](native/bench/README.md).
+[Quick start](packages/node/docs/get-started.md) · [JavaScript API](packages/node/docs/api.md) · [Native sessions](native/SESSION.md) · [Benchmarks](native/bench/README.md#release-comparison) · [Live demo](https://z-torrent.xyz/) · [Site build](site/README.md)
 
-In node.js, this module is a simple torrent client, using TCP and UDP to talk to other torrent clients.
+## Choose a runtime
 
-In the browser, Z-Torrent uses **WebRTC** (data channels) for peer-to-peer transport. It can be used **without** browser plugins, extensions, or installations.
+| Runtime                                                                     | Install                                          | When to use it                                      |
+| --------------------------------------------------------------------------- | ------------------------------------------------ | --------------------------------------------------- |
+| [Node.js](packages/node/README.md)                                          | `npm install @z-torrent/node`                    | JS wire plugins, custom stores and Node streams     |
+| [Node.js with Rust](packages/node/README.md#choosing-an-engine)             | `npm install @z-torrent/node @z-torrent/native`  | Native TCP, optional µTP, WebRTC and HTTP playback  |
+| [Browser](packages/browser/README.md)                                       | `npm install @z-torrent/browser`                 | WebRTC peers, Web Seeds and service worker playback |
+| [Self-hosted server](server/README.md)                                     | Docker Compose                                   | Manage a persistent Rust queue from a browser      |
+| [Rust](native/rust/README.md)                                               | `cargo add ztorrent-rust`                        | Async clients inside a Tokio runtime                |
+| [C ABI](https://github.com/skrylnikov/z-torrent/releases/tag/native-v0.1.1) | Extract the header and shared libraries together | Embed in other languages without a Node process     |
 
-To make BitTorrent work over WebRTC (which is the only P2P transport that works on the web) we made some protocol changes. Therefore, a browser-based Z-Torrent client or **"web peer"** can only connect to other clients that support WebTorrent/WebRTC. The programmatic client class is exported as **`ZTorrent`** from `@z-torrent/node` and `@z-torrent/browser`.
+Prebuilt Rust packages support macOS arm64 and x64, Linux glibc arm64 and x64, and Linux musl x64. Keep optional npm dependencies enabled. The native Node entry requires Node.js 24.11 or newer. [Blood](native/README.md) is a separate single-peer experiment.
 
-### Features
+## Download and seed in Node.js
 
-- **Torrent client for Node.js and the browser**
-- **Insanely fast**
-- Download **multiple torrents** simultaneously, efficiently
-- Optional native uTP and WebRTC support in Node.js
-- Exposes files as **streams**
-  - Fetches pieces from the network on-demand so seeking is supported (even before torrent is finished)
-  - Seamlessly switches between sequential and rarest-first piece selection strategy
-- Supports advanced torrent client features
-  - **magnet uri** support via **[ut_metadata](https://github.com/webtorrent/ut_metadata)**
-  - **peer discovery** via **[dht](https://github.com/webtorrent/bittorrent-dht)**,
-    **[tracker](https://github.com/webtorrent/bittorrent-tracker)**,
-    **[lsd](https://github.com/webtorrent/bittorrent-lsd)**, and
-    **[ut_pex](https://github.com/webtorrent/ut_pex)**
-  - **[protocol extension api](https://github.com/webtorrent/bittorrent-protocol#extension-api)**
-    for adding new extensions
-- **Comprehensive test suite** (runs completely offline, so it's reliable and fast)
-- Check all the **[supported BEPs here](packages/node/docs/bep_support.md)**
-
-#### Browser/WebRTC environment features
-
-- **WebRTC data channels** for lightweight peer-to-peer communication with **no plugins**
-- **No silos.** Z-Torrent is a P2P network for the **entire web.** Z-Torrent clients running on one domain can connect to clients on any other domain.
-- Stream video torrents into a `<video>` tag (`webm, mkv, mp4, ogv, mov, etc (AV1, H264, HEVC*, VP8, VP9, AAC, FLAC, MP3, OPUS, Vorbis, etc)`)
-- Supports Chrome, Firefox, Opera and Safari.
-
-### Install
-
-Choose the package for your runtime.
-
-```bash
-pnpm add @z-torrent/node     # Node.js 24+
-pnpm add @z-torrent/browser  # Browser
-```
-
-### Z-Torrent API Documentation
-
-**[Read the full API Documentation](packages/node/docs/api.md).**
-
-### Usage
-
-Z-Torrent is a BitTorrent client that works in the browser, using open web standards (no plugins, just HTML5 and WebRTC)! It's easy to get started!
-
-#### In the browser
-
-##### Downloading a file is simple:
+Install both Node packages above. Save the example as `download.mjs` and run `node download.mjs ./example.torrent` or pass a magnet link. Set `ZTORRENT_ENGINE=js` to run the same code in JavaScript.
 
 ```js
-import ZTorrent from "z-torrent";
+import { resolve } from 'node:path'
 
-const client = new ZTorrent();
-const magnetURI = "...";
+import { createClient } from '@z-torrent/node'
 
-client.add(magnetURI, (torrent) => {
-  // Got torrent metadata!
-  console.log("Client is downloading:", torrent.infoHash);
-
-  for (const file of torrent.files) {
-    document.body.append(file.name);
-  }
-});
+const path = resolve('downloads')
+const engine = process.env.ZTORRENT_ENGINE === 'js' ? 'js' : 'rust'
+const client = createClient({ engine, native: { root: path } })
+client.on('error', console.error)
+const torrent = client.add(process.argv[2], { path })
+torrent.once('ready', () => console.log(torrent.files.map((file) => file.name)))
+torrent.once('done', () => console.log('Seeding', torrent.magnetURI))
+process.once('SIGINT', () => client.destroy())
 ```
 
-##### Seeding a file is simple, too:
+The main entry defaults to JS when `engine` is omitted. For Rust-only applications import `createClient` from `@z-torrent/node/native` to skip loading the JS engine. Specify a persistent download root before closing a native session. See [storage and API differences](packages/node/README.md#native-behavior).
+
+## Browser
 
 ```js
-import dragDrop from "drag-drop";
-import ZTorrent from "z-torrent";
+import { ZTorrent } from '@z-torrent/browser/standalone'
 
-const client = new ZTorrent();
-
-// When user drops files on the browser, create a new torrent and start seeding it!
-dragDrop("body", (files) => {
-  client.seed(files, (torrent) => {
-    console.log("Client is seeding:", torrent.infoHash);
-  });
-});
+const client = new ZTorrent()
+client.on('error', console.error)
+const input = document.querySelector('input[type=file]')
+input.onchange = () => {
+  if (input.files.length) client.seed(input.files[0], (torrent) => console.log(torrent.magnetURI))
+}
 ```
 
-There are more examples in [docs/get-started.md](packages/node/docs/get-started.md).
+Add a file input to the page and choose a file to seed. Browser peers need WebRTC and a shared signaling tracker. TCP-only seeds cannot connect directly. See [WebRTC setup for Rust](native/SESSION.md#browser-peers), [browser playback](packages/browser/README.md) and [tested interoperability](docs/interop.md).
 
-##### Webpack
+## Performance
 
-Z-Torrent works with [webpack](https://webpack.js.org/). You can find the webpack config in [scripts/browser.webpack.js](packages/webtorrent/scripts/browser.webpack.js).
+On an Apple M3 Pro, the published Node.js client transferred a 512 MiB file at a median **3,261 MiB/s with Rust** and **886 MiB/s with JS**. Combined sender and receiver CPU cost was **1.069** and **3.651 ms/MiB**, respectively. These are local TCP measurements with warm-up and seven rounds. Public swarms, disk persistence and browser WebRTC have different bottlenecks.
 
-Or, you can just use the pre-built version via `import ZTorrent from 'z-torrent/dist/z-torrent.min.js'` and skip the webpack configuration.
+With both files in Linux tmpfs, the 2 GiB test reached **1,586 MiB/s in Node.js with Rust** and **564 MiB/s in JS**. The Rust engine used 63% less CPU per MiB. Both engines used their normal file APIs.
 
-#### In Node.js
+On the same Linux VM with disk-backed files, Node.js with Rust reached 1,582 MiB/s versus 465 MiB/s for JS at 512 MiB.
 
-Z-Torrent also works in node.js, using the _same npm package!_ It's mad science!
+See the [comparison with WebTorrent, Rasterbar and Rakshasa](native/bench/README.md#release-comparison) for Linux, ranges, versions and raw samples.
 
-### Modules
+## Packages
 
-Most of the active development is happening inside of small npm packages which are used by Z-Torrent.
+- [Core](packages/core), [wire protocol](packages/protocol), [metadata](packages/ut-metadata) and [peer exchange](packages/ut-pex)
+- [Discovery](packages/discovery), [DHT](packages/dht), [trackers](packages/tracker) and [local discovery](packages/lsd)
+- [Create](packages/create), [parse](packages/parse), [magnets](packages/magnet), [Merkle trees](packages/merkle-tree) and [utilities](packages/utils)
+- [Site publishing](packages/publish), [portal SDK](packages/host-sdk) and [examples](examples)
 
-| Package | Size (brotli) | Dependencies (total) | Dev-dependencies (total) |
-|---------|---------------|----------------------|---------------------------|
-| addr-to-ip-port | 268 B | 0 | 5 |
-| bittorrent-dht | 22.24 KB | 7 | 10 |
-| bittorrent-lsd | 7.25 KB | 2 | 5 |
-| bittorrent-protocol | 24.6 KB | 7 | 7 |
-| bittorrent-tracker | 231 B | 23 | 29 |
-| create-torrent | 121 B | 11 | 15 |
-| load-ip-set | 16.77 KB | 5 | 4 |
-| magnet-uri | 2.31 KB | 3 | 4 |
-| parse-torrent | 158 B | 8 | 4 |
-| string2compact | 4.81 KB | 2 | 5 |
-| torrent-discovery | 101.32 KB | 31 | 9 |
-| torrent-piece | 1.04 KB | 1 | 2 |
-| ut_metadata | 10.88 KB | 3 | 24 |
-| ut_pex | 8.79 KB | 5 | 16 |
-| webtorrent-fixtures | 14.95 KB | 9 | 2 |
-| z-torrent | 216.48 KB | 63 | 84 |
-
-_Sizes and dependency counts are from `pnpm run size` and `pnpm run deps:count`._
-
-#### The Node Way™
-
-> "When applications are done well, they are just the really application-specific, brackish residue that can't be so easily abstracted away. All the nice, reusable components sublimate away onto github and npm where everybody can collaborate to advance the commons." — substack from ["how I write modules"](https://gist.github.com/substack/5075355)
-
-#### Enable debug logs
+## Debug logs
 
 Debug namespaces follow **`@z-torrent/<package>:<scope>`** (for example `@z-torrent/protocol:wire` for the wire protocol, `@z-torrent/core:torrent` for the torrent engine). Use `*` segments to widen: `@z-torrent/core:*` for all core scopes, or `@z-torrent/*` for every package.
 
 In **node**, set the `DEBUG` environment variable (comma-separated list is supported):
 
 ```bash
-DEBUG=@z-torrent/protocol:wire z-torrent
-DEBUG=@z-torrent/* z-torrent
-DEBUG=* z-torrent
+DEBUG=@z-torrent/protocol:wire node download.mjs ./example.torrent
+DEBUG=@z-torrent/* node download.mjs ./example.torrent
+DEBUG=* node download.mjs ./example.torrent
 ```
 
 In the **browser**, enable debug logs by running this in the developer console:
@@ -184,17 +118,6 @@ Install the Playwright browsers with `pnpm run test:webrtc:install`, then run
 `pnpm run test:webrtc` for WebRTC transfers in Chromium, Firefox and WebKit.
 See [interoperability tests](docs/interop.md) for setup, coverage and known gaps.
 
-## Acknowledgments
+## License and credits
 
-Z-Torrent is a fork of [WebTorrent](https://github.com/webtorrent/webtorrent).
-
-**Original WebTorrent Authors:**
-
-- **Feross Aboukhadijeh** - [feross.org](https://feross.org)
-- **WebTorrent, LLC** - [webtorrent.io](https://webtorrent.io)
-
-Special thanks to all the [contributors](packages/webtorrent/AUTHORS.md) who have helped build and maintain the original WebTorrent library.
-
-### License
-
-MIT. Copyright (c) [Feross Aboukhadijeh](https://feross.org) and [WebTorrent, LLC](https://webtorrent.io).
+[MIT](LICENSE). Z-Torrent is maintained by [Dmitriy Skrylnikov](https://github.com/skrylnikov). Its JavaScript client started as a fork of [WebTorrent](https://github.com/webtorrent/webtorrent) by Feross Aboukhadijeh, WebTorrent, LLC and contributors. See the individual package licenses for original credits and the native archives for bundled dependency notices.

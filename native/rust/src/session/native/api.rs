@@ -105,6 +105,14 @@ impl ClientBuilder {
 
     /// Open on the current Tokio runtime with I/O and time enabled.
     pub async fn build(self) -> Result<Client> {
+        self.open(false).await
+    }
+    #[cfg(feature = "sqlite")]
+    /// Open a disk session with a persistent SQLite catalog and traffic counters.
+    pub async fn build_sqlite(self) -> Result<Client> {
+        self.open(true).await
+    }
+    async fn open(self, sqlite: bool) -> Result<Client> {
         let cfg = self.0;
         ensure!(!cfg.root.as_os_str().is_empty(), "download_dir is required");
         let root = directory(&std::path::absolute(&cfg.root)?)?;
@@ -123,7 +131,7 @@ impl ClientBuilder {
                 "legacy state requires the rqbit engine"
             );
         }
-        Ok(Client(Native::open(cfg, root, state).await?))
+        Ok(Client(Native::open(cfg, root, state, sqlite).await?))
     }
 }
 
@@ -163,6 +171,12 @@ pub struct AddOptions {
 pub use super::ports::PortMapping;
 
 impl Client {
+    #[cfg(feature = "sqlite")]
+    /// SQLite session totals and last minute of rates, each in download/upload order.
+    pub fn statistics(&self) -> ([u64; 2], Vec<[u64; 2]>) {
+        self.0.statistics()
+    }
+
     /// Whether a non-local peer initiated a valid handshake over TCP or uTP this session.
     pub fn public_incoming(&self) -> [bool; 2] {
         let flags = self.0.public_incoming.load(Ordering::Relaxed);
@@ -355,6 +369,9 @@ pub struct Status {
     pub progress_bytes: usize,
     /// Payload bytes sent.
     pub uploaded_bytes: u64,
+    #[cfg(feature = "sqlite")]
+    /// Lifetime received and sent payload bytes.
+    pub lifetime: [u64; 2],
     /// Payload bytes received, including unverified blocks.
     pub received_bytes: u64,
     /// Recent download rate in bytes per second.
@@ -561,6 +578,8 @@ impl Torrent {
             name: layout.name.clone(),
             total_bytes: layout.size,
             progress_bytes: p.bytes,
+            #[cfg(feature = "sqlite")]
+            lifetime: job.totals(),
             uploaded_bytes: job.uploaded.load(Ordering::Relaxed),
             received_bytes: job.received.load(Ordering::Relaxed),
             download_bps,

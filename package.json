@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "turbo build",
+    "build:site": "node site/build.mjs",
     "test": "turbo test",
     "typecheck": "turbo typecheck",
     "test-live": "turbo run test-live",

@@ -10,6 +10,7 @@ import {
 } from '@mantine/core'
 import { useStore } from '@nanostores/react'
 import {
+  ChartNoAxesCombined,
   ArrowDown,
   ArrowUp,
   Copy,
@@ -29,13 +30,18 @@ import { atom } from 'nanostores'
 import { useState, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 
-import { bytes, Inspector, Preferences, status } from './panels.js'
+import { bytes, Statistics, Inspector, Preferences, status } from './panels.js'
 import type { Row, Info, Config, Settings as Prefs } from './panels.js'
 import './style.css'
 
-const queue = atom<{ rows: Row[]; nodes: number | null; port: number } | null>(null)
-const filters = ['Все торренты', 'Загрузки', 'Раздачи', 'На паузе']
-const icons = [Inbox, ArrowDown, ArrowUp, Pause]
+const queue = atom<{
+  statistics: [[number, number], [number, number][]]
+  rows: Row[]
+  nodes: number | null
+  port: number
+} | null>(null)
+const filters = ['Все торренты', 'Загрузки', 'Раздачи', 'На паузе', 'Статистика']
+const icons = [Inbox, ArrowDown, ArrowUp, Pause, ChartNoAxesCombined]
 function category(r: Row): number {
   return r.paused ? 3 : r.finished ? 2 : 1
 }
@@ -171,7 +177,15 @@ function App(): React.JSX.Element {
   }
   useEffect(() => {
     function onPaste(event: ClipboardEvent): void {
-      if (!data || prefs || adding || remove || folder || event.target instanceof HTMLInputElement)
+      if (
+        !data ||
+        filter === 4 ||
+        prefs ||
+        adding ||
+        remove ||
+        folder ||
+        event.target instanceof HTMLInputElement
+      )
         return
       const value = event.clipboardData?.getData('text/plain').trim() ?? ''
       if (value.startsWith('magnet:?')) {
@@ -182,7 +196,7 @@ function App(): React.JSX.Element {
     }
     window.addEventListener('paste', onPaste)
     return () => window.removeEventListener('paste', onPaste)
-  }, [data, prefs, adding, remove, folder])
+  }, [data, filter, prefs, adding, remove, folder])
   async function paste(): Promise<void> {
     let text = ''
     try {
@@ -271,7 +285,7 @@ function App(): React.JSX.Element {
           return (
             <button
               key={i}
-              title={name + ' · ' + count}
+              title={i === 4 ? name : name + ' · ' + count}
               className={!prefs && filter === i ? 'active' : ''}
               onClick={() => {
                 setFilter(i)
@@ -283,7 +297,7 @@ function App(): React.JSX.Element {
               {!compact && (
                 <>
                   {name}
-                  <span>{count}</span>
+                  {i !== 4 && <span>{count}</span>}
                 </>
               )}
             </button>
@@ -327,6 +341,8 @@ function App(): React.JSX.Element {
             close={() => settings(false)}
             probe={async () => (await (await request('probe', '')).json()).join(' · ')}
           />
+        ) : filter === 4 ? (
+          <Statistics totals={data.statistics[0]} samples={data.statistics[1]} />
         ) : (
           <>
             <header>

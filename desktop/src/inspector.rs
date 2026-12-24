@@ -349,12 +349,20 @@ impl Desktop {
                 ))
                 .child(fact("Папка", s.folder.display().to_string()))
                 .child(fact(
-                    "Получено",
+                    "Готово",
                     format!(
-                        "{} из {}   ·   Отдано {}",
+                        "{} из {}",
                         bytes(s.progress_bytes as u64),
                         bytes(s.total_bytes as u64),
-                        bytes(s.uploaded_bytes)
+                    ),
+                ))
+                .child(fact(
+                    "Трафик",
+                    format!(
+                        "↓ {}   ↑ {}   ·   Рейтинг {}",
+                        bytes(s.lifetime[0]),
+                        bytes(s.lifetime[1]),
+                        crate::statistics::ratio(s.lifetime)
                     ),
                 ))
                 .child(fact(

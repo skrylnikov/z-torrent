@@ -2,6 +2,84 @@
 
 See the [follow-up measurements](diagnostics.md) for seed verification costs and the effect of Rasterbar's scheduling and send buffer settings.
 
+## Release comparison
+
+The [landing page](../../site/README.md) plots the following runs, including ranges and the sum of seed preparation and transfer times. The numbers below are **medians**, with each configuration running at both ends. Higher MiB/s and lower combined CPU ms/MiB are better.
+
+Each cell gives MiB/s followed by CPU ms/MiB.
+
+### Linux VM with both files in memory
+
+| Client | tmpfs 512 MiB | tmpfs 2 GiB |
+| --- | ---: | ---: |
+| Z-Torrent Rust via C | 1632.1 / 1.752 | 1627.7 / 1.799 |
+| Z-Torrent Node + Rust | 1578.5 / 1.782 | 1585.9 / 1.825 |
+| Z-Torrent Node JS | 496.9 / 5.531 | 564.3 / 4.885 |
+| WebTorrent | 219.0 / 8.907 | 274.8 / 7.589 |
+| Rakshasa libTorrent | 826.2 / 2.242 | 820.8 / 2.289 |
+| Rasterbar default | 401.8 / 3.334 | 911.3 / 2.519 |
+| Rasterbar tuned | 1126.8 / 2.227 | 1559.2 / 2.151 |
+
+[512 MiB raw samples](release-0.2.0-linux-tmpfs-512.json) · [2 GiB raw samples](release-0.2.0-linux-tmpfs-2048.json)
+
+The two tmpfs series used the same Linux VM, client versions and order as the disk tests below. Each client had one warm-up and seven measured rounds per size. All 112 transfers passed SHA-256 verification. The system swap-out counter stayed constant. Measured peers reported zero block writes across both sizes. They reported some block reads in 8 of 49 samples at 2 GiB and 1 of 49 at 512 MiB. These counters include startup and loading dependencies. Only the transfer files and metainfo are guaranteed to live in memory.
+
+At 2 GiB, Node + Rust reached 1,585.9 MiB/s (range 1,509.5–1,629.3). Its tmpfs median was 2.81× JS throughput with 63% less CPU per MiB. The Rust C ABI, Node + Rust and tuned Rasterbar ranges overlap. Their small median differences do not establish a consistent lead. At 512 MiB the Node + Rust medians differed by less than 1% between storage modes.
+
+An earlier tmpfs attempt with a 4,900 MiB container limit lost a peer to the OOM killer during WebTorrent and was discarded. We reran both sizes at 5,248 MiB without OOM events. The large run peaked at 4.98 GiB of container memory including tmpfs and cache.
+
+### Disk-backed transfers
+
+| Client | Linux 512 MiB | Mac 512 MiB |
+| --- | ---: | ---: |
+| Z-Torrent Rust via C | 1644.0 / 1.707 | 3374.6 / 1.063 |
+| Z-Torrent Node + Rust | 1582.3 / 1.744 | 3261.4 / 1.069 |
+| Z-Torrent Node JS | 464.5 / 5.715 | 885.6 / 3.651 |
+| WebTorrent | 214.9 / 9.045 | 300.8 / 6.598 |
+| Rakshasa libTorrent | 986.2 / 2.007 | 2317.3 / 1.059 |
+| Rasterbar default | 386.4 / 3.526 | 362.7 / 2.776 |
+| Rasterbar tuned | 1125.3 / 2.317 | 1403.1 / 1.582 |
+
+#### How to read the disk results
+
+On the Linux VM at 512 MiB, the Node.js Rust client delivered **3.41×** the throughput of the JS client while using **69% less process CPU per MiB** across both peers. On the Mac the ratio was **3.68×** and CPU cost fell **71%**. The JS client itself reached **2.16×** WebTorrent's median throughput on Linux and **2.94×** on macOS at this size.
+
+On the M3 Pro, Rakshasa had the lowest median CPU cost per MiB. Its 1.059 ms/MiB was close to the 1.063 ms/MiB of the Rust C ABI. Differences this small should be treated as a tie. The direct Rust row uses a Python host calling the native session ABI. Both Rust rows load the same released shared library on each platform.
+
+#### Method and limitations for disk runs
+
+- [Linux 512 MiB](release-0.2.0-linux-512.json) ran on an Ubuntu 26.04.1 KVM guest, AMD Ryzen 7 7735HS, four vCPUs and 7.7 GiB RAM with swap disabled. The benchmark ran in a Debian Bookworm container with networking disabled except for loopback. A bind mount on the virtual disk held the data. The Linux client order started with Rust, Node + Rust, Rasterbar default, Rasterbar tuned, JS, WebTorrent and Rakshasa.
+- [macOS 512 MiB](release-0.2.0-m3-pro.json) ran on an Apple M3 Pro with 18 GiB RAM and macOS 27.3. The swap-out count stayed constant throughout this series. We stopped a separate 2 GiB attempt during memory pressure. Its incomplete samples are excluded. The Mac order placed Rakshasa third and kept the other clients in the same relative order.
+- Node.js 26.15.1, `@z-torrent/node` 0.2.0, `@z-torrent/native` 0.1.0, WebTorrent 3.0.21, Rakshasa libTorrent 0.16.31 and libtorrent-rasterbar 2.1.3. Rasterbar uses TCP with discovery and encryption disabled. The tuned profile also sets a 100 ms receiver tick and a 256 KiB seed send buffer low watermark. Startup delay has a larger effect on short transfers.
+- One random v1 file per series, nominal size plus 17 bytes, 256 KiB pieces. Fresh peer processes and destination directory for each transfer. One warm-up per configuration, then seven rounds at 512 MiB. The starting client rotates each round. All 112 disk transfers including warm-ups passed independent SHA-256 verification.
+- Single TCP loopback connection without discovery, speed caps or public peers. The timer for both Rust paths begins at torrent registration. Other receivers start at the peer connection request. Transfer figures exclude process startup, seed preparation, shutdown, durable flushes and the harness hash check. CPU is the sum of the two process CPU deltas per sample divided by the payload in MiB. Filesystem cache residency and other host activity were uncontrolled. These tests do not measure Internet throughput, WebRTC, multi-peer performance or durable storage speed.
+
+### Transfers in RAM on Linux
+
+The [runner](run.py) accepts `--tmpfs DIR`. Both peers use their normal file APIs, including the same piece verification, buffering, scheduling and TCP paths as the disk series. The seed, metainfo and each fresh receiver directory live on the specified memory filesystem. This isolates payload storage from physical disk performance while retaining kernel and filesystem overhead.
+
+Follow the [release setup](#repeat-with-the-released-packages) below. Run the tests on a machine with swap disabled or in a container with swap disabled and an adequate memory limit. The default Docker shared memory mount is often too small. For the VM we used `--shm-size=4400m --memory=5248m --memory-swap=5248m` with host swap disabled. npm packages, compilers and JSON reports can remain on disk.
+
+```sh
+python3 native/bench/release.py --tmpfs /dev/shm --mib 2048 --runs 7 --json ram-2048.json --checkpoint rounds.json
+python3 native/bench/release.py --tmpfs /dev/shm --mib 512 --runs 7 --json ram-512.json
+```
+
+The runner checks the actual filesystem and free space for both payload copies plus 16 MiB. It checks available RAM including the cgroup v2 limit when exposed, leaving a minimum of 1 GiB for other allocations. These checks are estimates. Allow extra room for other workloads. It aborts on a change to the system-wide Linux swap-out counter. Each measured sample records `block_in` and `block_out` from the child processes using `getrusage`. These counts cover peer startup through shutdown, including executable and dependency reads. They exclude the parent process, which generates the fixture, checks SHA-256 and writes the report.
+
+The optional `--checkpoint` file is atomically replaced after each complete measured round. Its `completed_rounds` and `requested_rounds` distinguish an interrupted series from a full run. Use a separate output path for the final report.
+
+### Repeat with the released packages
+
+Install [Rakshasa and the Rasterbar Python bindings](#reproduce), Node 26.15.1 and Python 3.13. Set `RAK_PREFIX` to the Rakshasa installation and `INTEROP_PYTHON` to the Python interpreter with libtorrent installed. Use a disk-backed temporary directory with space for two copies of the payload and the npm install. From the repository root run
+
+```sh
+make -C native dist/rakshasa
+python3 native/bench/release.py --mib 512 --runs 7 --json /tmp/release-512.json
+```
+
+The [release runner](release.py) installs the pinned clients from npm in a temporary project and stages the packaged libraries beside the C ABI host. Transitive dependency versions can change. To match the Mac order, append `--engines rust-native node-rust rakshasa rasterbar rasterbar-tuned node webtorrent`. On Linux, Rakshasa was built from tag `v0.16.31` with `autoreconf -fi`, `./configure --disable-static CXXFLAGS=-O3` and the default assertions. The [adapter](rakshasa.cpp) cancels the progress timer after timing so the scheduler can shut down cleanly.
+
 ## Node binding and client overhead
 
 Build the [native prerequisites](../README.md#build) and use Python 3.11+ from the repository root.

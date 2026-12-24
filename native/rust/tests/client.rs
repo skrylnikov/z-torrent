@@ -136,3 +136,51 @@ async fn restore_seed() -> Result<(), Error> {
     restored.close().await;
     Ok(())
 }
+
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn sqlite_checkpoint_survives_interrupted_session() -> Result<(), Error> {
+    let dir = Sandbox::new();
+    let state = dir.0.join("state");
+    let open = || dir.client("source").state_dir(&state).build_sqlite();
+    let source = open().await?;
+    let target = dir.client("target").build().await?;
+    let path = dir.0.join("source/example");
+    fs::write(&path, [7; 16385])?;
+    let seed = source.seed("example").await?;
+    let copy = target.add(seed.metainfo()?.as_slice()).await?;
+    copy.add_peer(source.local_addr()).await?;
+    timeout(Duration::from_secs(8), copy.wait()).await??;
+    target.close().await;
+    let sent = seed.status()?.uploaded_bytes;
+    assert!(sent >= 16385);
+    let db = rusqlite::Connection::open(state.join("session.db"))?;
+    timeout(Duration::from_secs(25), async {
+        loop {
+            let count: i64 = db
+                .query_row(
+                    "SELECT count(*) FROM jobs JOIN snapshots USING(hash) WHERE sent >= 16385",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            if count == 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await?;
+    assert!(source.statistics().1.len() >= 15);
+    drop(source);
+    let source = open().await?;
+    assert_eq!(source.statistics().0, [0, sent]);
+    assert!(source.torrents()[0].status()?.finished);
+    drop(source);
+    db.execute("UPDATE snapshots SET data=x'00'", [])?;
+    fs::write(path, [8; 16385])?;
+    let source = open().await?;
+    assert!(!source.torrents()[0].status()?.finished);
+    source.close().await;
+    Ok(())
+}

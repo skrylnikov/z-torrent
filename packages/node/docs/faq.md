@@ -2,6 +2,14 @@
 
 **Z-Torrent** is a TypeScript fork of [WebTorrent](https://webtorrent.io) with a monorepo of `@z-torrent/*` packages. The ideas below (WebRTC in the browser, same wire protocol as BitTorrent) still apply; use **`npm install @z-torrent/node`** (Node.js) or **`npm install @z-torrent/browser`** (bundled browser build).
 
+## Which engine should I choose?
+
+The browser uses JavaScript and WebRTC. On Node.js choose JS for custom wire extensions or store constructors. For native transfers install `@z-torrent/node` and `@z-torrent/native` and use `createClient({ engine: 'rust' })`. [The engine guide](../README.md#native-behavior) covers persistent storage and WebRTC. See the [benchmark results](../../../native/bench/README.md#release-comparison) for local throughput and CPU cost.
+
+## Can I embed the library without Node.js?
+
+Use [ztorrent-rust](https://crates.io/crates/ztorrent-rust) with Tokio or the [shared library](https://github.com/skrylnikov/z-torrent/releases/tag/native-v0.1.0) with a C-compatible host. The [session reference](../../../native/SESSION.md) describes the API.
+
 ## What is WebTorrent / Z-Torrent?
 
 **WebTorrent** was the first torrent stack aimed at the **browser**, using **WebRTC** for peer-to-peer transport without plugins.
@@ -341,25 +349,7 @@ websites (i.e. the WebTorrent script must be present on both sites).
 
 ## Who builds Z-Torrent?
 
-**Z-Torrent** is maintained in [this repository](https://github.com/skrylnikov/z-torrent). It is a fork of **WebTorrent**, which was built by [Feross Aboukhadijeh][feross] and many contributors and is associated with [WebTorrent, LLC][webtorrent-io].
-
-Feross's other projects include [JavaScript Standard Style][standard],
-[PeerCDN][peercdn] (sold to Yahoo), [Study Notes][studynotes], and
-[YouTube Instant][ytinstant].
-
-In the past, Feross attended [Stanford University][stanford], did research in the
-[Stanford Human-Computer Interaction][hci] and [Computer Security][seclab] labs,
-and worked at [Quora][quora], [Facebook][facebook], and [Intel][intel].
-
-[standard]: http://standardjs.com/
-[studynotes]: https://www.apstudynotes.org/
-[ytinstant]: http://ytinstant.com/
-[stanford]: http://www.stanford.edu/
-[hci]: http://hci.stanford.edu/
-[seclab]: http://seclab.stanford.edu/
-[quora]: https://www.quora.com/
-[facebook]: https://www.facebook.com/
-[intel]: http://intel.com/
+[Dmitriy Skrylnikov](https://github.com/skrylnikov) maintains [Z-Torrent](https://github.com/skrylnikov/z-torrent). The JavaScript client derives from [WebTorrent](https://github.com/webtorrent/webtorrent) by Feross Aboukhadijeh, WebTorrent, LLC and contributors. See [LICENSE](../LICENSE) for both notices.
 
 ## What is WebTorrent, LLC?
 

@@ -493,7 +493,7 @@ impl Client {
         );
         let (backend, cancel) = if !use_rqbit {
             ensure!(!compatibility, "legacy state requires the rqbit engine");
-            let n = runtime.block_on(native::Native::open(cfg, root, state))?;
+            let n = runtime.block_on(native::Native::open(cfg, root, state, false))?;
             let token = n.cancel.clone();
             (Backend::Native(n), token)
         } else {

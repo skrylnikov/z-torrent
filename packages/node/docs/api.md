@@ -1,7 +1,7 @@
 # Z-Torrent Documentation
 
 Z-Torrent is a streaming torrent client for **Node.js** and the **web**. Z-Torrent
-provides the same API in both environments.
+shares its JavaScript core across these environments. This reference describes the JS engine. For Node.js with Rust, see [the common client API and native options](../README.md#choosing-an-engine).
 
 To use Z-Torrent in the browser, [WebRTC] support is required (Chrome, Firefox, Opera, Safari).
 
@@ -131,7 +131,7 @@ If `opts` is specified, then the default options (shown below) will be overridde
   getAnnounceOpts: Function, // Custom callback to allow sending extra parameters to the tracker
   urlList: [String],         // Array of web seeds
   maxWebConns: Number,       // Max number of simultaneous connections per web seed [default=4]
-  path: String,              // Folder to download files to (default=`/tmp/webtorrent/`)
+  path: String,              // Folder to download files to (default=`/tmp/z-torrent/`)
   private: Boolean,          // If true, client will not share the hash with the DHT nor with PEX (default is the privacy of the parsed torrent)
   store: Function,           // Custom chunk store (must follow [abstract-chunk-store](https://www.npmjs.com/package/abstract-chunk-store) API)
   destroyStoreOnDestroy: Boolean, // If truthy, client will delete the torrent's chunk store (e.g. files on disk) when the torrent is destroyed
@@ -298,7 +298,7 @@ If `opts` is specified, it can have the following properties:
 {
   origin: String // Allow requests from specific origin. `false` for same-origin. [default: '*']
   hostname: String // If specified, only allow requests whose `Host` header matches this hostname. Note that you should not specify the port since this is automatically determined by the server. Ex: `localhost` [default: `undefined`]. NodeJS only.
-  path: String // Allows to overwrite the default `/webtorrent` base path. [default: '/webtorrent']. NodeJS only.
+  path: String // Overrides the default `/z-torrent` base path in Node.js.
   controller: ServiceWorkerRegistration // Accepts an existing service worker registration [await navigator.serviceWorker.getRegistration()]. Browser only. Required!
 }
 ```
@@ -309,7 +309,7 @@ If `force` is specified, it can force the client to use a specific implementatio
 'browser' || 'node'
 ```
 
-Visiting the root of the server `/` won't show anything. Visiting `/webtorrent/` will list all torrents. Access individual torrents at `/webtorrent/<infohash>` where `infohash` is the hash of the torrent. To acceess individual files, go to `/webtorrent/<infoHash>/<filepath>` where filepath is the file's path in the torrent.
+Visiting the root of the server `/` won't show anything. Visiting `/z-torrent/` will list all torrents. Access individual torrents at `/z-torrent/<infohash>` where `infohash` is the hash of the torrent. To access individual files, go to `/z-torrent/<infoHash>/<filepath>` where filepath is the file's path in the torrent.
 
 Here is a usage example for Node.js:
 
@@ -325,9 +325,9 @@ client.add(magnetURI, (torrent) => {
 
   const url = torrent.files[0].streamURL
   console.log(url)
-  // visit http://localhost:<port>/webtorrent/ to see a list of torrents
+  // visit http://localhost:<port>/z-torrent/ to see a list of torrents
 
-  // access individual torrents at http://localhost:<port>/webtorrent/<infoHash> where infoHash is the hash of the torrent
+  // access individual torrents at http://localhost:<port>/z-torrent/<infoHash> where infoHash is the hash of the torrent
 })
 
 // later, cleanup...
@@ -353,8 +353,8 @@ client.createServer({ controller })
 client.add(magnetURI, (torrent) => {
   const url = torrent.files[0].streamURL
   console.log(url)
-  // visit <origin>/webtorrent/ to see a list of torrents, where origin is the worker registration scope.
-  // access individual torrents at /webtorrent/<infoHash> where infoHash is the hash of the torrent
+  // visit <origin>/z-torrent/ to see a list of torrents, where origin is the worker registration scope.
+  // access individual torrents at /z-torrent/<infoHash> where infoHash is the hash of the torrent
 })
 
 // later, cleanup...
@@ -481,7 +481,7 @@ Author of the torrent (string).
 
 ## `torrent.comment`
 
-A comment optionnaly set by the author (string).
+A comment optionally set by the author (string).
 
 ## `torrent.destroy([opts], [callback])`
 
@@ -793,57 +793,13 @@ You can pass `opts` to get only a part of an Blob.
 
 ## `file.streamTo(elem)` _(browser only)_
 
-Requires `client.createServer` to be ran beforehand. Sets the element source to the file's streaming URL. Supports streaming, seeking and all browser codecs and containers.
+Call `client.createServer` with the active service worker first. Then call `file.streamTo(video)` to set the media element source to the file’s streaming URL. Seeking requests the corresponding file ranges. See the [browser setup](../../browser/README.md#service-worker).
 
-Support table:
-|Containers|Chromium|Mobile Chromium|Edge|Chrome|Firefox|
-|-|:-:|:-:|:-:|:-:|:-:|
-|3g2|✓|✓|✓|✓|✓|
-|3gp|✓|✓|✓|✓|✘|
-|avi|✘|✘|✘|✘|✘|
-|m2ts|✘|✘|✓\*_|✘|✘|
-|m4v etc.|✓_|✓*|✓*|✓*|✓*|
-|mp4|✓|✓|✓|✓|✓|
-|mpeg|✘|✘|✘|✘|✘|
-|mov|✓|✓|✓|✓|✓|
-|ogm ogv|✓|✓|✓|✓|✓|
-|webm|✓|✓|✓|✓|✓|
-|mkv|✓|✓|✓|✓|✘|
-
-\* Container might be supported, but the container's codecs might not be.  
-\*\* Documented as working, but can't reproduce.
-
-| Video Codecs | Chromium | Mobile Chromium | Edge | Chrome | Firefox |
-| ------------ | :------: | :-------------: | :--: | :----: | :-----: |
-| AV1          |    ✓     |        ✓        |  ✓   |   ✓    |    ✓    |
-| H.263        |    ✘     |        ✘        |  ✘   |   ✘    |    ✘    |
-| H.264        |    ✓     |        ✓        |  ✓   |   ✓    |    ✓    |
-| H.265        |    ✘     |        ✘        | ✓\*  |   ✓    |    ✘    |
-| MPEG-2/4     |    ✘     |        ✘        |  ✘   |   ✘    |    ✘    |
-| Theora       |    ✓     |        ✘        |  ✓   |   ✓    |    ✓    |
-| VP8/9        |    ✓     |        ✓        |  ✓   |   ✓    |    ✓    |
-
-\* Requires MSStore extension which you can get by opening this link `ms-windows-store://pdp/?ProductId=9n4wgh0z6vhq` while using Edge.
-
-| Audio Codecs | Chromium | Mobile Chromium | Edge | Chrome | Firefox |
-| ------------ | :------: | :-------------: | :--: | :----: | :-----: |
-| AAC          |    ✓     |        ✓        |  ✓   |   ✓    |    ✓    |
-| AC3          |    ✘     |        ✘        |  ✓   |   ✘    |    ✘    |
-| DTS          |    ✘     |        ✘        |  ✘   |   ✘    |    ✘    |
-| EAC3         |    ✘     |        ✘        |  ✓   |   ✘    |    ✘    |
-| FLAC         |    ✓     |       ✓\*       |  ✓   |   ✓    |    ✓    |
-| MP3          |    ✓     |        ✓        |  ✓   |   ✓    |    ✓    |
-| Opus         |    ✓     |        ✓        |  ✓   |   ✓    |    ✓    |
-| TrueHD       |    ✘     |        ✘        |  ✘   |   ✘    |    ✘    |
-| Vorbis       |    ✓     |        ✓        |  ✓   |   ✓    |   ✓\*   |
-
-\* Might not work in some video containers.
-
-Since container and codec support is browser dependent these values might change over time.
+Playback depends on both the container and the codecs available to the browser on the current system. Z-Torrent serves the file bytes without transcoding. Check `video.canPlayType(mimeType)` with a MIME type and codec parameters before choosing a file, and handle playback errors.
 
 ## `file.streamURL`
 
-Requires `client.createServer` to be ran beforehand.
+Call `client.createServer` first.
 
 Returns the URL of the file which is recognized by the HTTP server.
 
@@ -853,7 +809,6 @@ This method is useful both for servers which run Z-Torrent or client apps. A few
 const url = file.streamURL
 
 // create download link
-if (err) throw err
 const a = document.createElement('a')
 a.target = '_blank'
 a.href = url

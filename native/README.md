@@ -1,4 +1,6 @@
-# Native Z-Torrent experiment
+# Z-Torrent native engines
+
+Use [ztorrent-rust](https://crates.io/crates/ztorrent-rust) with Tokio, [@z-torrent/native](npm/loader/README.md) with Node.js or the [shared library and C header](https://github.com/skrylnikov/z-torrent/releases/tag/native-v0.1.1) with a host language. Keep the libraries in the same directory. The binary archives include the Rust engine with WebRTC support. Blood is a separate source-only experiment.
 
 The [Rust session API](SESSION.md) defaults to the [Z-Torrent engine](rust/src/session/native) for new sessions. It runs multiple v1, [v2 and hybrid](SESSION.md#bittorrent-v2-and-hybrid) torrents over TCP, uTP and opt-in [WebRTC](SESSION.md#browser-peers), discovers peers through DHT and trackers, retrieves magnet metadata, supports [Web Seeds and loopback HTTP playback](SESSION.md#web-seeds-and-http-playback) and streams verified ranges during downloads. See [wire extensions and TCP encryption](SESSION.md#wire-extensions-and-tcp-encryption) and [NAT-PMP](SESSION.md#nat-pmp) for session options. It includes a [Python binding](examples/session.py). The shared direct API described below supports WebRTC and optimized single-peer transfers.
 
@@ -16,7 +18,7 @@ The [Rust crate](rust/README.md) exposes the async `Client` and `Torrent` API on
 
 For the optional Node-API binding, run `make -C native node` after installing the dependencies below. See the [Node engine selector](../packages/node/README.md#choosing-an-engine) for setup, tests and deployment.
 
-Tested with Rust 1.95, Blood 0.0.20, libdatachannel 0.24.2, Apple Clang and OpenSSL 3 on macOS arm64. Linux has build settings but has not been tested. There is no Windows socket adapter.
+Tested with Rust 1.95, Blood 0.0.20, libdatachannel 0.24.2, Apple Clang and OpenSSL 3 on macOS arm64. The Node packaging matrix tests macOS arm64 and x64, Linux glibc arm64 and x64, and Linux musl x64. There is no Windows socket adapter.
 
 Choose `make -C native rust` with Cargo and a Rust 2024 compiler, `make -C native rust-native` to omit the legacy session engine, `make -C native blood` with Blood, or `make -C native` for both. For the Blood build install [Blood 0.0.20](https://github.com/anomalyco/blood/releases/tag/v0.0.20) on PATH or under `native/.deps/blood`. Build libdatachannel with WebSocket support, CMake, a C++17 compiler and OpenSSL development headers. From the repository root, an example for macOS is
 

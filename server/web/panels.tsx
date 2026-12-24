@@ -11,6 +11,7 @@ export type Row = {
   up: number
   peers: number
   seeds: number
+  lifetime: [number, number]
   uploaded: number
   paused: boolean
   finished: boolean
@@ -85,7 +86,16 @@ export function Inspector({
       'BitTorrent ' + ({ V1: 'v1', V2: 'v2', Hybrid: 'v1 + v2 (гибрид)' }[d.version] ?? d.version),
     ],
     ['Папка', d.folder],
-    ['Получено', bytes(r.done) + ' из ' + bytes(r.size) + ' · Отдано ' + bytes(r.uploaded)],
+    ['Готово', bytes(r.done) + ' из ' + bytes(r.size)],
+    [
+      'Трафик',
+      '↓ ' +
+        bytes(r.lifetime[0]) +
+        '   ↑ ' +
+        bytes(r.lifetime[1]) +
+        '   ·   Рейтинг ' +
+        ratio(r.lifetime),
+    ],
     ['Части', d.pieces + ' × ' + bytes(d.piece) + ' · ' + (d.private ? 'Приватный' : 'Публичный')],
     ['Info hash', r.id],
   ]
@@ -312,5 +322,50 @@ export function Preferences({
         <p>Z-Torrent Server · Rust · Обновляется через Docker Compose</p>
       </section>
     </form>
+  )
+}
+
+type Traffic = [number, number]
+
+function ratio([down, up]: Traffic): string {
+  return down ? (up / down).toFixed(2) : up ? '∞' : '—'
+}
+
+export function Statistics({ totals, samples }: { totals: Traffic; samples: Traffic[] }) {
+  return (
+    <div className="traffic">
+      <h1>Статистика</h1>
+      <div className="metrics">
+        {['Скачано', 'Отдано', 'Рейтинг'].map((name, i) => (
+          <div key={name}>
+            {name}
+            <strong>{i === 2 ? ratio(totals) : bytes(totals[i])}</strong>
+          </div>
+        ))}
+      </div>
+      <small>За всё время · Рейтинг равен отношению отданного к скачанному</small>
+      {['↓ Загрузка', '↑ Раздача'].map((label, i) => {
+        const values = samples.map((pair) => pair[i])
+        const peak = Math.max(0, ...values)
+        return (
+          <section key={label} style={{ color: i ? '#108469' : 'var(--accent)' }}>
+            <b>{label}</b>
+            <strong>{bytes(values.at(-1) ?? 0)}/с</strong>
+            <div className="histogram">
+              {values.map((v, j) => (
+                <div
+                  key={j}
+                  title={bytes(v) + '/с · ' + (values.length - j - 1) + ' с назад'}
+                  style={{ height: (100 * v) / (peak || 1) + '%' }}
+                />
+              ))}
+            </div>
+            <div className="axis">
+              <span>60 с назад</span>Пик {bytes(peak)}/с<span>Сейчас</span>
+            </div>
+          </section>
+        )
+      })}
+    </div>
   )
 }
