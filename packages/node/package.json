@@ -23,7 +23,16 @@
     "streamx": "^2.22.1",
     "uint8-util": "^2.2.6"
   },
+  "peerDependencies": {
+    "@z-torrent/native": "^0.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@z-torrent/native": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@z-torrent/native": "link:../../native/npm/loader",
     "@types/pump": "^1.1.3",
     "@z-torrent/fixtures": "workspace:*",
     "@z-torrent/protocol": "workspace:*",
@@ -58,6 +67,10 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
+    "./native": {
+      "types": "./dist/native.d.ts",
+      "import": "./dist/native.js"
+    },
     ".": {
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
@@ -81,6 +94,8 @@
   },
   "scripts": {
     "build": "tsdown",
+    "build:native": "make -C ../../native node",
+    "test:native": "tsdown && make -C ../../native test-node",
     "prepublishOnly": "pnpm run build && pnpm run update-authors",
     "preversion": "pnpm run build && pnpm run update-authors",
     "size": "size-limit",

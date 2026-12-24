@@ -29,7 +29,7 @@ import { File } from './file.js'
 import { Peer, type PeerSwarm, type ThrottleGroups } from './peer.js'
 import { RarityMap } from './rarity-map.js'
 import { WebConn } from './webconn.js'
-import { Selections } from '../selections.js'
+import { Selections, type SelectionItem } from '../selections.js'
 import MemoryChunkStore from 'memory-chunk-store'
 import type { IPSet } from '@z-torrent/utils'
 
@@ -43,12 +43,13 @@ import type { TorrentWire, TorrentForFile } from './types.js'
 
 const debug = debugFactory('@z-torrent/core:torrent')
 const MAX_BLOCK_LENGTH = 128 * 1024
+// Bound how much cached data a small queued TCP write can keep alive.
+const MAX_UPLOAD_PIECE_RATIO = 32
 const PIECE_TIMEOUT = 30_000
 const CHOKE_TIMEOUT = 5_000
 const SPEED_THRESHOLD = 3 * Piece.BLOCK_LENGTH
 
-const PIPELINE_MIN_DURATION = 0.5
-const PIPELINE_MAX_DURATION = 1
+const PIPELINE_DURATION = 0.5
 
 /** Max wait before requestIdleCallback runs (browser); lower keeps streaming pipeline fed under load */
 const UPDATE_IDLE_CALLBACK_TIMEOUT_MS = 50
@@ -189,6 +190,9 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
   pieces: Piece[]
   private _amInterested: boolean
   #selections: Selections
+  #requestCursors = new WeakMap<SelectionItem, number>()
+  #verifiedCursors = new WeakMap<File | SelectionItem, number>()
+  #updateQueued = false
   private _critical: number[]
   wires: any[]
   private _queue: Peer[]
@@ -1029,6 +1033,13 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
       this.#update()
     })
 
+    const useCachedPiece =
+      (wire.type === 'tcpIncoming' || wire.type === 'tcpOutgoing') &&
+      !this.client.platform.isBrowser &&
+      this._store === this.client.platform.defaultStore &&
+      !this._preloadedStore &&
+      this._storeCacheSlots > 0
+
     wire.on(
       'request',
       (
@@ -1039,13 +1050,29 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
       ) => {
         if (length > MAX_BLOCK_LENGTH) return wire.destroy()
         if (
+          index < 0 ||
           index >= this.pieces.length ||
           this.pieces[index] ||
-          !length ||
+          offset < 0 ||
+          length <= 0 ||
           offset + length >
             (index === this.pieces.length - 1 ? this.lastPieceLength : this.pieceLength)
         ) {
           return cb(new Error('Requested block unavailable'))
+        }
+        if (
+          useCachedPiece &&
+          length < this.pieceLength &&
+          length * MAX_UPLOAD_PIECE_RATIO >= this.pieceLength
+        ) {
+          // The cache already reads whole pieces. A range request would copy each block.
+          return this.store!.get(index, {}, (err: Error | null, piece?: Uint8Array) => {
+            if (err) return cb(err)
+            if (!piece || piece.length < offset + length) {
+              return cb(new Error('Requested block unavailable'))
+            }
+            cb(undefined, piece.subarray(offset, offset + length))
+          })
         }
         this.store!.get(index, { offset, length }, cb)
       }
@@ -1072,6 +1099,10 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
   }
 
   #updateWireInterest(wire: any): void {
+    if (this.done) {
+      wire.uninterested()
+      return
+    }
     let interested = false
     for (let index = 0; index < this.pieces.length; ++index) {
       if ((this.pieces as any[])[index] && wire.peerPieces?.get(index)) {
@@ -1081,6 +1112,16 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     }
     if (interested) wire.interested()
     else wire.uninterested()
+  }
+
+  // One socket read can complete several requests before the scheduler runs.
+  #deferUpdate(): void {
+    if (this.#updateQueued) return
+    this.#updateQueued = true
+    queueMicrotask(() => {
+      this.#updateQueued = false
+      this.#update()
+    })
   }
 
   #update(): void {
@@ -1093,7 +1134,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
   }
 
   #updateWireWrapper(): void {
-    if (!this.ready || this.destroyed || !this.bitfield) return
+    if (!this.ready || this.destroyed || this.done || !this.bitfield) return
     let enqueued = 0
     let anyProgress = true
     while (anyProgress && enqueued < MAX_REQUESTS_PER_UPDATE) {
@@ -1116,61 +1157,39 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
   #updateWire(wire: any): boolean {
     if (wire.destroyed) return false
     const isWebSeed = (wire as any).type === 'webSeed'
-    const getBlockPipelineLength = (w: any, duration: number) =>
-      Math.max(
-        2,
-        2 +
-          Math.ceil(
-            (duration * (typeof w.downloadSpeed === 'function' ? w.downloadSpeed() : 0)) /
-              Piece.BLOCK_LENGTH
-          )
-      )
-    const getPiecePipelineLength = (w: any, duration: number, pl: number) =>
-      Math.max(
-        1,
-        1 +
-          Math.ceil(
-            (duration * (typeof w.downloadSpeed === 'function' ? w.downloadSpeed() : 0)) / pl
-          )
-      )
-    const minOutstanding = isWebSeed
-      ? Math.min(
-          getPiecePipelineLength(wire, PIPELINE_MIN_DURATION, this.pieceLength),
-          this.maxWebConns
-        )
-      : getBlockPipelineLength(wire, PIPELINE_MIN_DURATION)
-    const maxOutstanding = isWebSeed
-      ? Math.min(
-          getPiecePipelineLength(wire, PIPELINE_MAX_DURATION, this.pieceLength),
-          this.maxWebConns
-        )
-      : getBlockPipelineLength(wire, PIPELINE_MAX_DURATION)
-
-    if ((wire.requests?.length ?? 0) >= minOutstanding) return false
     if (wire.peerChoking && !wire.peerAllowedFastSet?.length) return false
+    const speed = typeof wire.downloadSpeed === 'function' ? wire.downloadSpeed() : 0
+    const bytes = PIPELINE_DURATION * Math.max(0, speed)
+    const target = isWebSeed
+      ? Math.min(1 + Math.ceil(bytes / this.pieceLength), this.maxWebConns)
+      : 2 + Math.ceil(bytes / Piece.BLOCK_LENGTH)
+    if ((wire.requests?.length ?? 0) >= target) return false
 
     const selections = this.#selections
     if (!selections) return false
 
-    // Process stream selections first (video/audio) so playback can start immediately.
-    // Then process regular selections (rarest-first for swarm health).
-    const order = [true, false] as const // isStreamSelection: true first, then false
+    // Stream from the beginning of each range, then fill regular selections backwards.
+    const order = [true, false] as const
     for (const wantStream of order) {
       for (let i = 0; i < selections.length; i++) {
         const next = selections.get(i)
         if (!next || !!next.isStreamSelection !== wantStream) continue
         const start = next.from + next.offset
         const end = next.to
-        const ascending = !!next.isStreamSelection
-        for (
-          let piece = ascending ? start : end;
-          ascending ? piece <= end : piece >= start;
-          ascending ? piece++ : piece--
-        ) {
-          if (wire.peerChoking && !wire.peerAllowedFastSet.includes(piece)) continue
-          if (!wire.peerPieces?.get(piece)) continue
-          if (this.bitfield!.get(piece)) continue
-          if (this.#request(wire, piece, (this._critical as any)?.[piece] || false)) return true
+        const step = wantStream ? 1 : -1
+        let cursor = this.#requestCursors.get(next) ?? (wantStream ? start : end)
+        for (let piece = cursor; piece >= start && piece <= end; piece += step) {
+          if (!this.bitfield!.get(piece)) {
+            // A different peer may have this piece. Never skip it for the whole selection.
+            if (wire.peerChoking && !wire.peerAllowedFastSet.includes(piece)) continue
+            if (!wire.peerPieces?.get(piece)) continue
+            if (this.#request(wire, piece, (this._critical as any)?.[piece] || false)) return true
+          }
+          // Only advance past a contiguous run of verified or fully reserved pieces.
+          if (piece === cursor) {
+            cursor += step
+            this.#requestCursors.set(next, cursor)
+          }
         }
       }
     }
@@ -1205,10 +1224,10 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
 
   #request(wire: any, index: number, hotswap: boolean): boolean {
     if (this.bitfield!.get(index)) return false
-    const piece = (this.pieces as any[])[index]
+    const piece = this.pieces[index]
     if (!piece) return false
     const isWebSeed = (wire as any).type === 'webSeed'
-    const reservation = isWebSeed ? piece.reserveRemaining?.() : piece.reserve?.()
+    const reservation = isWebSeed ? piece.reserveRemaining() : piece.reserve()
     if (reservation === -1) return false
 
     if (!this._reservations[index]) this._reservations[index] = []
@@ -1219,53 +1238,47 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
 
     const chunkOffset = piece.chunkOffset(reservation)
     const chunkLength = isWebSeed
-      ? piece.chunkLengthRemaining?.(reservation)
+      ? piece.chunkLengthRemaining(reservation)
       : piece.chunkLength(reservation)
-    if (chunkLength === undefined) return false
 
-    wire.request(index, chunkOffset, chunkLength, async (err: Error | null, chunk?: Uint8Array) => {
+    wire.request(index, chunkOffset, chunkLength, (err: Error | null, chunk?: Uint8Array) => {
       if (this.destroyed) return
       if (resArr[i] === wire) resArr[i] = null
-      if (piece !== (this.pieces as any[])[index]) return queueMicrotask(() => this.#update())
+      if (piece !== this.pieces[index]) return this.#deferUpdate()
 
       if (err) {
-        isWebSeed ? piece.cancelRemaining?.(reservation) : piece.cancel(reservation)
-        return queueMicrotask(() => this.#update())
+        isWebSeed ? piece.cancelRemaining(reservation) : piece.cancel(reservation)
+        this.#requestCursors = new WeakMap()
+        return this.#deferUpdate()
       }
 
-      if (!piece.set(reservation, chunk!, wire)) return queueMicrotask(() => this.#update())
-
+      if (!piece.set(reservation, chunk!, wire)) return this.#deferUpdate()
       const buf = piece.flush()
-      if (!buf) return queueMicrotask(() => this.#update())
-
-      try {
-        const u8 =
-          buf instanceof Uint8Array
-            ? buf
-            : new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
-        if (this.destroyed) return
-        const ok = await this.#verifyPieceBufferForVersion(index, u8)
-        if (this.destroyed) return
-        if (ok) {
-          this.store!.put(index, buf, (storeErr: Error | null) => {
-            if (storeErr) return this.#destroyTorrent(storeErr)
-            ;(this.pieces as any[])[index] = null
-            this.#markVerified(index)
-            this.wires.forEach((w) => w.have(index))
-            this.#checkDone()
-            queueMicrotask(() => this.#update())
-          })
-        } else {
-          ;(this.pieces as any[])[index] = new Piece(piece.length)
-          this.emit('warning', new Error(`Piece ${index} failed verification`))
-          queueMicrotask(() => this.#update())
-        }
-      } catch {
-        queueMicrotask(() => this.#update())
-      }
+      if (!buf) return this.#deferUpdate()
+      void this.#storeReceivedPiece(index, buf).catch((err: Error) => this.#destroyTorrent(err))
     })
 
     return true
+  }
+
+  async #storeReceivedPiece(index: number, buf: Uint8Array): Promise<void> {
+    const ok = await this.#verifyPieceBufferForVersion(index, buf)
+    if (this.destroyed) return
+    if (!ok) {
+      this.pieces[index] = new Piece(buf.length)
+      this.#requestCursors = new WeakMap()
+      this.emit('warning', new Error(`Piece ${index} failed verification`))
+      return this.#deferUpdate()
+    }
+
+    this.store!.put(index, buf, (err: Error | null) => {
+      if (this.destroyed) return
+      if (err) return this.#destroyTorrent(err)
+      this.#markVerified(index)
+      this.wires.forEach((wire) => wire.have(index))
+      this.#checkDone()
+      this.#deferUpdate()
+    })
   }
 
   #hasNoPieces(): boolean {
@@ -1465,21 +1478,20 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     this.#checkDone()
   }
 
+  // Once ready, verified pieces stay verified. Each range can skip its completed prefix.
+  #rangeVerified(range: File | SelectionItem, from: number, to: number): boolean {
+    const start = this.#verifiedCursors.get(range) ?? from
+    let index = start
+    while (index <= to && this.bitfield!.get(index)) index++
+    if (index > start) this.#verifiedCursors.set(range, index)
+    return index > to
+  }
+
   #checkDone(): boolean {
     if (this.destroyed) return false
     for (const file of this.files) {
       if (file.done) continue
-      for (let i = (file as any)._startPiece; i <= (file as any)._endPiece; ++i) {
-        if (!this.bitfield!.get(i)) break
-      }
-      let allPieces = true
-      for (let i = (file as any)._startPiece; i <= (file as any)._endPiece; ++i) {
-        if (!this.bitfield!.get(i)) {
-          allPieces = false
-          break
-        }
-      }
-      if (allPieces) {
+      if (this.#rangeVerified(file, (file as any)._startPiece, (file as any)._endPiece)) {
         file.done = true
         file.emit('done')
       }
@@ -1502,13 +1514,10 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
       for (let i = 0; i < this.#selections.length; i++) {
         const next = this.#selections.get(i)
         if (!next) continue
-        for (let piece = next.from; piece <= next.to; piece++) {
-          if (!this.bitfield!.get(piece)) {
-            hasWork = true
-            break
-          }
+        if (!this.#rangeVerified(next, next.from, next.to)) {
+          hasWork = true
+          break
         }
-        if (hasWork) break
       }
     }
     if (hasWork) {
@@ -1534,7 +1543,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
         let offset = 0
         for (const [index, file] of layout.entries()) {
           if (file.byteOffset > offset) aligned.push([new Uint8Array(file.byteOffset - offset)])
-          aligned.push(streams[index])
+          if (file.length > 0) aligned.push(streams[index])
           offset = file.byteOffset + file.length
         }
         if (this.length > offset) aligned.push([new Uint8Array(this.length - offset)])

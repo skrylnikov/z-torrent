@@ -1,0 +1,60 @@
+[package]
+name = "ztorrent-rust"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Asynchronous BitTorrent client for Tokio with optional WebRTC and a C ABI"
+repository = "https://github.com/skrylnikov/z-torrent"
+readme = "README.md"
+publish = ["crates-io"]
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[features]
+default = []
+webrtc = ["dep:cc"]
+rqbit = ["dep:librqbit"]
+bench = ["dep:memmap2", "dep:nix"]
+
+[build-dependencies]
+cc = { version = "1", optional = true }
+
+[dependencies]
+anyhow = "1"
+aws-lc-sys = "0.48"
+bytes = "1"
+futures = "0.3"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+libc = "0.2"
+memmap2 = { version = "0.9", optional = true }
+librqbit = { optional = true, version = "9.1.0", default-features = false, features = ["rust-tls"] }
+librqbit-core = { version = "9.1.0", default-features = false, features = ["sha1-ring"] }
+librqbit-dht = "9.1.0"
+librqbit-lsd = { version = "9.1.0", default-features = false }
+librqbit-tracker-comms = "9.1.0"
+librqbit-upnp = "9.1.0"
+librqbit-utp = "0.7"
+mime_guess = "2"
+percent-encoding = "2"
+nix = { version = "0.30", features = ["uio"], optional = true }
+parking_lot = "0.12"
+rand = "0.9"
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.11"
+sha2 = "0.11"
+tokio = { version = "1", features = ["rt-multi-thread", "io-util", "time", "net", "sync", "macros", "fs"] }
+tokio-util = "0.7"
+url = "2"
+walkdir = "2"
+zeroize = "1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+# Keep proc macro metadata readable on macOS during release builds.
+strip = "none"

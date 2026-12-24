@@ -1,0 +1,168 @@
+namespace ztorrent
+
+// Offsets refer to the original metainfo. Never re-encode the info dictionary.
+@derive(Copy)
+struct Meta {
+    start: u64 = 0
+    end: u64 = 0
+    hashes: u64 = 0
+    tree: u64 = 0
+    layer: u64 = 0
+    v2: bool = false
+    count: u64 = 0
+    piece: u64 = 0
+    size: u64 = 0
+}
+
+const INVALID: u64 = 0xffff_ffff_ffff_ffff
+const LIMIT: u64 = 1u64 << 50u64
+
+fn number(src: [u8], mut at: u64, delimiter: u8) -> u64 {
+    let start = at
+    let value: u64 = 0
+    while at < src.len {
+        let c = src[at]
+        at += 1
+        if c == delimiter && at > start + 1 { return value }
+        if c < '0' || c > '9' || value > LIMIT / 10 { return INVALID }
+        if at > start + 1 && value == 0 { return INVALID }
+        value = value * 10 + c.to_u64() - 48
+    }
+    INVALID
+}
+
+fn integer(src: [u8], mut at: u64) -> u64 {
+    if at >= src.len || src[at] != 'i' { return INVALID }
+    at += 1
+    number(src, mut at, 'e')
+}
+
+fn string_start(src: [u8], mut at: u64) -> u64 {
+    let n = number(src, mut at, ':')
+    if n > src.len - at { return INVALID }
+    let start = at
+    at += n
+    start
+}
+
+fn skip_value(src: [u8], mut at: u64, depth: u64) -> bool {
+    if depth > 32 || at >= src.len { return false }
+    let tag = src[at]
+    if tag == 'i' {
+        at += 1
+        if at < src.len && src[at] == '-' { at += 1 }
+        return number(src, mut at, 'e') != INVALID
+    }
+    if tag != 'l' && tag != 'd' { return string_start(src, mut at) != INVALID }
+    at += 1
+    while at < src.len && src[at] != 'e' {
+        if tag == 'd' && string_start(src, mut at) == INVALID { return false }
+        if !skip_value(src, mut at, depth + 1) { return false }
+    }
+    if at >= src.len { return false }
+    at += 1
+    true
+}
+
+fn field(src: [u8], key: [u8]) -> u64 {
+    if src.len == 0 || src[0] != 100 { return INVALID }
+    let at: u64 = 1
+    while at < src.len && src[at] != 101 {
+        let start = string_start(src, mut at)
+        if start == INVALID { return INVALID }
+        if std.bytes.eq(src[start..at], key) { return at }
+        if !skip_value(src, mut at, 0) { return INVALID }
+    }
+    INVALID
+}
+
+fn files_size(src: [u8], mut at: u64) -> u64 {
+    if at >= src.len || src[at] != 'l' { return INVALID }
+    at += 1
+    let total: u64 = 0
+    while at < src.len && src[at] == 'd' {
+        at += 1
+        let seen = false
+        while at < src.len && src[at] != 'e' {
+            let key = string_start(src, mut at)
+            if key == INVALID { return INVALID }
+            if std.bytes.eq(src[key..at], b"length") {
+                let size = integer(src, mut at)
+                if seen || size > LIMIT - total { return INVALID }
+                total += size
+                seen = true
+            } else if !skip_value(src, mut at, 0) { return INVALID }
+        }
+        if !seen || at >= src.len { return INVALID }
+        at += 1
+    }
+    if at >= src.len || src[at] != 'e' { return INVALID }
+    at += 1
+    total
+}
+
+fn read_info(src: [u8], mut at: u64, mut meta: Meta) -> bool {
+    if at >= src.len || src[at] != 'd' { return false }
+    meta.start = at
+    at += 1
+    while at < src.len && src[at] != 'e' {
+        let key = string_start(src, mut at)
+        if key == INVALID { return false }
+        let name = src[key..at]
+        if std.bytes.eq(name, b"length") || std.bytes.eq(name, b"files") {
+            if meta.size != 0 { return false }
+            meta.size = if std.bytes.eq(name, b"length") {
+                integer(src, mut at)
+            } else {
+                files_size(src, mut at)
+            }
+            if meta.size == 0 || meta.size > LIMIT { return false }
+        } else if std.bytes.eq(name, b"piece length") {
+            if meta.piece != 0 { return false }
+            meta.piece = integer(src, mut at)
+            if meta.piece == 0 || meta.piece > 16777216 { return false }
+        } else if std.bytes.eq(name, b"file tree") {
+            if meta.tree != 0 { return false }
+            meta.tree = at
+            if !skip_value(src, mut at, 0) { return false }
+        } else if std.bytes.eq(name, b"meta version") {
+            if meta.v2 || integer(src, mut at) != 2 { return false }
+            meta.v2 = true
+        } else if std.bytes.eq(name, b"pieces") {
+            if meta.hashes != 0 { return false }
+            meta.hashes = string_start(src, mut at)
+            if meta.hashes == INVALID || (at - meta.hashes) % 20 != 0 { return false }
+            meta.count = (at - meta.hashes) / 20
+        } else if !skip_value(src, mut at, 0) { return false }
+    }
+    if at >= src.len || meta.piece == 0 { return false }
+    at += 1
+    meta.end = at
+    if meta.v2 != (meta.tree != 0) { return false }
+    if meta.v2 && (meta.size == 0) != (meta.hashes == 0) { return false }
+    meta.v2 || (meta.size > 0 && meta.count == (meta.size - 1) / meta.piece + 1)
+}
+
+fn parse(src: [u8], mut meta: Meta) -> bool {
+    if src.len < 2 || src.len > 67108864 || src[0] != 'd' { return false }
+    let at: u64 = 1
+    while at < src.len && src[at] != 'e' {
+        let key = string_start(src, mut at)
+        if key == INVALID { return false }
+        if std.bytes.eq(src[key..at], b"info") {
+            if meta.end != 0 || !read_info(src, mut at, mut meta) { return false }
+        } else if !skip_value(src, mut at, 0) { return false }
+    }
+    if meta.end == 0 || at + 1 != src.len { return false }
+    if meta.v2 { return single_file(src, mut meta) }
+    true
+}
+
+/// Returns the flat payload length and writes the 20-byte swarm identifier.
+@export("zt_inspect")
+pub fn inspect(src: [u8], mut hash: [u8]) -> u64 {
+    let meta = Meta {}
+    if hash.len != 20 || !parse(src, mut meta) { return 0 }
+    copy(mut hash, 0, swarm_hash(meta, src))
+    meta.size
+}

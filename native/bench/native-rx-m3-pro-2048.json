@@ -1,0 +1,138 @@
+{
+  "bytes": 2147483665,
+  "piece": 262144,
+  "samples": {
+    "rust-native": [
+      {
+        "elapsed": 0.5387491660076194,
+        "upload_cpu": 0.3850539999999999,
+        "download_cpu": 1.5751680000000001,
+        "seed_setup": 0.9037474159849808,
+        "seed_setup_cpu": 0.90341
+      },
+      {
+        "elapsed": 0.514487000007648,
+        "upload_cpu": 0.3971609999999999,
+        "download_cpu": 1.573661,
+        "seed_setup": 0.8921387909795158,
+        "seed_setup_cpu": 0.892057
+      },
+      {
+        "elapsed": 0.41158000001451,
+        "upload_cpu": 0.3787090000000001,
+        "download_cpu": 1.448234,
+        "seed_setup": 0.8919541249633767,
+        "seed_setup_cpu": 0.891789
+      },
+      {
+        "elapsed": 0.426309583010152,
+        "upload_cpu": 0.3910910000000001,
+        "download_cpu": 1.4724949999999999,
+        "seed_setup": 0.8889690000214614,
+        "seed_setup_cpu": 0.8888710000000001
+      },
+      {
+        "elapsed": 0.4507241249666549,
+        "upload_cpu": 0.41352600000000006,
+        "download_cpu": 1.524028,
+        "seed_setup": 0.9338540839962661,
+        "seed_setup_cpu": 0.933405
+      },
+      {
+        "elapsed": 0.39854483294766396,
+        "upload_cpu": 0.366479,
+        "download_cpu": 1.427978,
+        "seed_setup": 0.9044129160465673,
+        "seed_setup_cpu": 0.90416
+      }
+    ],
+    "rakshasa": [
+      {
+        "elapsed": 0.842046,
+        "upload_cpu": 0.494876,
+        "download_cpu": 1.53575,
+        "seed_setup": 0.88434,
+        "seed_setup_cpu": 0.961326
+      },
+      {
+        "elapsed": 0.864719,
+        "upload_cpu": 0.50847,
+        "download_cpu": 1.57119,
+        "seed_setup": 0.882251,
+        "seed_setup_cpu": 0.959007
+      },
+      {
+        "elapsed": 0.842662,
+        "upload_cpu": 0.490451,
+        "download_cpu": 1.53276,
+        "seed_setup": 0.866739,
+        "seed_setup_cpu": 0.940803
+      },
+      {
+        "elapsed": 0.837118,
+        "upload_cpu": 0.477452,
+        "download_cpu": 1.52405,
+        "seed_setup": 0.901615,
+        "seed_setup_cpu": 0.979549
+      },
+      {
+        "elapsed": 0.821903,
+        "upload_cpu": 0.45806,
+        "download_cpu": 1.48957,
+        "seed_setup": 0.900466,
+        "seed_setup_cpu": 0.978719
+      },
+      {
+        "elapsed": 0.827013,
+        "upload_cpu": 0.465445,
+        "download_cpu": 1.50089,
+        "seed_setup": 0.892798,
+        "seed_setup_cpu": 0.970398
+      }
+    ],
+    "before": [
+      {
+        "elapsed": 0.6749987920047715,
+        "upload_cpu": 0.43337000000000003,
+        "download_cpu": 1.871418,
+        "seed_setup": 0.9316874169744551,
+        "seed_setup_cpu": 0.931076
+      },
+      {
+        "elapsed": 0.5724783340119757,
+        "upload_cpu": 0.43398799999999993,
+        "download_cpu": 1.8881759999999999,
+        "seed_setup": 0.9052902919938788,
+        "seed_setup_cpu": 0.904967
+      },
+      {
+        "elapsed": 0.5709356250008568,
+        "upload_cpu": 0.42777199999999993,
+        "download_cpu": 1.855574,
+        "seed_setup": 0.8940255829948001,
+        "seed_setup_cpu": 0.893788
+      },
+      {
+        "elapsed": 0.5592136249761097,
+        "upload_cpu": 0.4239979999999999,
+        "download_cpu": 1.867866,
+        "seed_setup": 0.9327060409705155,
+        "seed_setup_cpu": 0.931924
+      },
+      {
+        "elapsed": 0.6029241670039482,
+        "upload_cpu": 0.41214400000000007,
+        "download_cpu": 1.839237,
+        "seed_setup": 0.897577415977139,
+        "seed_setup_cpu": 0.8974219999999999
+      },
+      {
+        "elapsed": 0.6833784999907948,
+        "upload_cpu": 0.42346799999999996,
+        "download_cpu": 1.811084,
+        "seed_setup": 0.9315404170192778,
+        "seed_setup_cpu": 0.9293980000000001
+      }
+    ]
+  }
+}

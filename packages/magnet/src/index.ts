@@ -110,9 +110,9 @@ function encode(obj: MagnetURIEncodeInput): string {
   let xts = new Set<string>()
   if (obj.xt && typeof obj.xt === 'string') xts.add(obj.xt)
   if (obj.xt && Array.isArray(obj.xt)) xts = new Set(obj.xt)
-  if (obj.infoHashBuffer) xts.add(`urn:btih:${arr2hex(obj.infoHashBuffer)}`)
+  if (obj.infoHashBuffer?.length) xts.add(`urn:btih:${arr2hex(obj.infoHashBuffer)}`)
   if (obj.infoHash) xts.add(`urn:btih:${obj.infoHash}`)
-  if (obj.infoHashV2Buffer) {
+  if (obj.infoHashV2Buffer?.length) {
     const xt = `urn:btmh:1220${arr2hex(obj.infoHashV2Buffer)}`
     xts.add(xt)
     ;(obj as Record<string, unknown>).xt = xt

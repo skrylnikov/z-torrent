@@ -1,0 +1,23 @@
+{
+  "bytes": 67108881,
+  "piece": 32768,
+  "samples": {
+    "node->webtorrent": [
+      {
+        "elapsed": 0.237630291,
+        "upload_cpu": 0.2194,
+        "download_cpu": 0.35532
+      },
+      {
+        "elapsed": 0.247365667,
+        "upload_cpu": 0.23673,
+        "download_cpu": 0.373637
+      },
+      {
+        "elapsed": 0.283471792,
+        "upload_cpu": 0.277582,
+        "download_cpu": 0.376442
+      }
+    ]
+  }
+}

@@ -1,0 +1,307 @@
+# Rust torrent sessions
+
+Build with `make -C native rust` after installing the [native prerequisites](README.md#build). The same shared library exports both APIs in [ztorrent_rust.h](rust/ztorrent.h). No JS process is required by the application.
+
+The [native engine](rust/src/session/native) manages v1, v2 and hybrid torrents on disk. Z-Torrent owns the session, wire protocol, metadata exchange, piece selection, verification, storage, streaming, rate limits and restart logic. TCP, uTP, WebRTC and HTTP(S) Web Seeds share one scheduler and file store. The WebRTC transport uses libdatachannel for ICE, DTLS, SCTP and tracker sockets. The engine uses Tokio, RustCrypto and standalone crates from the [rqbit project](https://github.com/ikatson/rqbit) for DHT, trackers, magnet parsing, uTP, LAN discovery and UPnP. Keep the session open to seed.
+
+The [direct API](README.md#embedding-the-direct-api) also supports WebRTC and single-file v2 and hybrid verification. See the [performance comparison](bench/README.md#native-session-engine).
+
+## Choosing an engine
+
+New sessions default to `"engine":"native"`. Set the field explicitly to require it. `info` reports the active engine. The compatibility engine `"engine":"rqbit"` uses [librqbit 9.1.0](https://docs.rs/librqbit/9.1.0/librqbit/). Existing state directories containing its `session.json` continue using that engine by default. Keep each engine's state in a separate directory. To switch, export the metainfo, close the old session, then add the metainfo in a new session using the same download directory with `overwrite:true` to recheck the files.
+
+Run `make -C native rust-native` to build `dist/libztorrent_rust_native.dylib` (or `.so`) without the legacy session implementation. This uses Cargo's `--no-default-features` and keeps the standalone protocol dependencies. Set `ZT_RUST_NATIVE_ONLY=1` for the Python example to load this library. Run `make -C native test-native` for the corresponding integration tests.
+
+## Transfer behavior
+
+- Wire peers start with a target of 64 pending 16 KiB block requests. The [scheduler](rust/src/session/native/scheduler.rs) samples active transfers over intervals of at least 200 ms and adjusts each target toward half a second of replies, bounded to 4–128 requests. A disconnect, malformed block or failed hash releases that peer's reservations. A choke also releases them when the peers have not negotiated Fast Extension.
+- Use `strategy="sequential"` (default) or `strategy="rarest"` on native `add`. Rarest-first counts connected wire peers reporting each piece through bitfields and HAVE messages. Mirrors can fill gaps with zero advertised copies. The strategy is saved on restart and returned in torrent summaries.
+- Pending ABI and HTTP range reads take priority over background reservations. Their priority ends on completion, cancellation or timeout. Already issued requests may finish first.
+- When every wanted piece is reserved, or when a read is waiting on a reserved piece, another source can request a second copy after 750 ms without reported progress. This operates on whole pieces. A torrent permits up to eight such races concurrently. The first valid copy wins. Wire peers receive CANCEL for outstanding blocks when another source completes the piece.
+- `upload_slots` limits the number of interested wire peers served per torrent (default 4). Free slots are reassigned immediately. During contention the scheduler reevaluates slots every 10 seconds. It favors peers providing the most bytes during downloads and peers receiving the most bytes while seeding. One slot rotates among the remaining peers.
+- [Rate limits](rust/src/session/native/limit.rs) apply to payload bytes across all torrents and peers, separately for uploads and downloads. The first block can pass immediately. Each direction keeps a shared schedule with up to 8 ms of catch-up after a stall. Short waits are grouped into intervals of at least 4 ms, so instantaneous rates can fluctuate. Changing a rate wakes waiting peers and replaces that direction's schedule. Reapplying the same rate preserves its budget.
+- The receiver verifies each piece before writing it. A v1 piece can cross file boundaries. The sender batches consecutive requests and reads from open files. Neither side allocates a payload-sized buffer.
+- For payloads of at least 8 MiB with 64 KiB to 2 MiB pieces, the receiver groups complete pieces into background jobs. Each connection allows up to four jobs of at most 1 MiB each, or one job for a larger piece. A partial batch has a 1 ms collection target. The receiver submits it when no more replies are pending or before it waits for download budget. This lets verification run during the wait.
+- Range readers can wake as soon as the relevant bytes are verified and written. Whole-download waiters wake on completion, selection changes, removal or errors. A verification batch can publish pieces individually.
+- A native checkpoint stores the original metainfo and a `.ztstate` file with peer hints, selection, relative folder and pause state. By default the client scans existing data before announcing availability. Allow time for this scan when opening a session or adding existing files. Use hashes to match torrents across restarts since numeric IDs can change.
+
+## Piece selection and read-ahead
+
+Native piece indices start at zero and both endpoints are inclusive. Check `status.piece_count` and `status.piece_length` for the layout. File selection provides the baseline. To start with nothing selected, pass `only_files=[]` on add.
+
+```python
+job = client.call("add", raw_metainfo, only_files=[])
+tid = job["id"]
+client.call("select_pieces", id=tid, start=0, end=19, priority=2)
+client.call("deselect_pieces", id=tid, start=5, end=9)
+client.call("critical", id=tid, start=15, end=16)
+```
+
+- `select_pieces` enables the given range. Priority is a nonnegative integer, default zero. Larger values run first. A new range replaces only the intersection with existing ranges. Equal adjacent priorities merge. `deselect_pieces` excludes pieces even from selected files. Already requested pieces may still finish.
+- `status.piece_ranges` reports overrides, including gaps with null priority. Each torrent accepts up to 1024 normalized overrides. These persist with disk session state. The file-level `select` command replaces the baseline and clears overrides and critical hints.
+- `critical` temporarily prioritizes wanted pieces, including stalled block recovery. Set `enabled=false` to clear a range. Critical hints are session-local. A pending ABI or HTTP read takes precedence, followed by critical pieces, read-ahead, positive priorities, then the ordinary sequential or rarest picker.
+- `read_ahead_bytes` bounds speculative scheduling after a read. Default 2 MiB, zero disables it. Consecutive reads grow the window by doubling it. A seek starts a fresh window. It expires after two seconds, stops at the file end and spans at most 64 subsequent pieces. The latest read determines this hint. Each pending reader retains its independent immediate priority. `status.read_ahead` reports the inclusive candidate interval or null. The picker skips excluded pieces and requests whole pieces, so a byte threshold can round up to a piece boundary.
+- HTTP requests covering excluded pieces return 404. Request an available subrange with the Range header.
+
+## Piece stores
+
+Disk is the default storage for native sessions. Use one backend per session. `info.storage.kind` is `disk`, `ram` or `custom`. Each uses the same verifier, upload path, ABI reads and HTTP playback. A root directory is still required for layout metadata. Non-file stores do not create payload files. File-path `seed`, `state_dir` and fast resume require disk.
+
+- Set `ram_bytes` to a positive byte budget to hold verified pieces in memory across torrents. `info.storage.used` and `limit` report payload bytes. This budget is separate from in-flight buffer limits. The read cache defaults off for RAM. Exceeding capacity reports a storage error. Removing a torrent releases its data once its outstanding users exit.
+- For a host-managed backend use `zt_session_open_with_store` and the [C callback table](rust/ztorrent.h). Rust copies the table. The application owns the context and must keep it and both functions valid until close returns. Calls are synchronous, may run concurrently on worker threads and must never reenter the session or unwind through the ABI. Buffer pointers are valid only during the call. Keep callbacks short.
+- Key pieces by the 20-byte primary swarm ID and zero-based piece index. Writes receive one complete verified piece, including short file tails and excluding v2 alignment gaps. Reads must fill exactly the requested subrange. Return zero on success, one for missing data on read, or a negative code on failure. The host owns retention and deletion. Use `add` with metainfo and `overwrite=true` to verify an existing store and seed its valid data. With overwrite disabled the session starts with no verified pieces.
+- In the [Python binding](examples/session.py), pass `store=object` with methods `read(swarm, index, offset, length)` returning bytes or None and `write(swarm, index, data)` raising on failure. Use a context manager so the callback objects stay alive until close. See the [integration tests](test/streaming.py) for a complete example.
+
+## Fast resume and memory
+
+Set `fast_resume=true` with a private `state_dir` for the native engine to reuse verification results after a clean close. Keep the download files under the session's exclusive control. A snapshot assumes reliable filesystem timestamps and trusted local state. Leave this option off to rehash everything on each open.
+
+On close, the engine waits for writes and atomically replaces a checksummed `.ztresume` file containing the verified piece map and file identities. On restart it compares device, inode, length, modification time and change time. If any file differs it checks all pieces touching that file, including shared pieces. The snapshot is consumed on open. A missing, incomplete or incompatible snapshot triggers a full scan. An interrupted session can still recover through the ordinary scan. Inspect `status.stats.resumed_pieces` and `checked_pieces` for reused verified pieces and attempted checks at initialization.
+
+- `buffer_bytes` defaults to 64 MiB. All torrents, including Web Seeds, share this budget for piece assembly and verification jobs. It must fit the largest piece to download, with a minimum of 16 KiB. Waiting peers wake when buffers return. The pool reuses up to 128 idle allocations totaling at most 8 MiB within this budget.
+- `cache_bytes` defaults to 8 MiB. Set zero to disable caching or use at least 64 KiB. Uploads, HTTP playback and ABI reads share verified pages up to 64 KiB each. FIFO eviction limits the cache to the configured bytes and 8192 pages. Removing a torrent clears its pages.
+- `info.memory` reports `buffer_limit`, `active_bytes`, `peak_active_bytes`, `idle_bytes`, `waits`, `cache_limit`, `cache_bytes`, `hits`, `misses` and `evictions`. Process memory also includes transport queues, open reads, in-flight cache misses, metadata, initialization scans, runtime and allocator overhead.
+
+For example, to limit the download pool to 16 MiB and the read cache to 2 MiB, use these session options.
+
+```json
+{
+  "root": "/data/files",
+  "state_dir": "/data/state",
+  "fast_resume": true,
+  "buffer_bytes": 16777216,
+  "cache_bytes": 2097152
+}
+```
+
+## Wire extensions and TCP encryption
+
+The native session negotiates [Fast Extension (BEP 6)](https://www.bittorrent.org/beps/bep_0006.html) per connection. It supports HAVE ALL, HAVE NONE, SUGGEST PIECE, ALLOWED FAST and REJECT REQUEST. A choke keeps outstanding Fast requests alive until a piece or a rejection arrives. A rejection releases the piece for reassignment. IPv4 peers receive up to ten allowed pieces derived from their address and swarm ID. These pieces may be served outside the ordinary upload slots. The session upload budget still applies.
+
+[Peer exchange (BEP 11)](https://www.bittorrent.org/beps/bep_0011.html) is enabled by default on incoming and outgoing IP connections to public torrents. Set `ut_pex=false` to disable it. The client exchanges IPv4 and IPv6 additions and removals, using advertised listening ports for incoming peers. It sends at most one update per minute per peer. Private torrents, WebRTC endpoints and HTTP mirrors are excluded. Withdrawals only remove the referring peer's hints. A peer can introduce new addresses even when DHT and trackers are off.
+
+Set `tcp_encryption` on session open. It affects both magnet metadata and TCP payload connections.
+
+| Mode            | Outgoing TCP                                               | Incoming TCP   |
+| --------------- | ---------------------------------------------------------- | -------------- |
+| `off` (default) | Plaintext                                                  | Plaintext      |
+| `preferred`     | Try MSE/PE and reconnect in plaintext if negotiation fails | Accept both    |
+| `required`      | Require MSE/PE                                             | Require MSE/PE |
+
+MSE/PE uses the legacy BitTorrent DH and RC4 wire format through AWS-LC for interoperability. Treat this as obfuscation. It provides no peer authentication. The option only covers TCP. uTP, WebRTC, Web Seeds and discovery retain their own transport settings. To restrict payload exchange to MSE, leave `utp`, `webrtc` and `web_seeds` disabled.
+
+## NAT-PMP
+
+Set `nat_pmp=true` to request IPv4 port forwarding via [NAT-PMP](https://www.rfc-editor.org/rfc/rfc6886.html). It defaults off. The native engine uses the default IPv4 gateway on port 5351, or an explicit `nat_pmp_gateway` such as `192.168.1.1:5351`. Use a reachable IPv4 bind address or a wildcard. Choose either NAT-PMP or UPnP.
+
+The session requests TCP for TCP peers and UDP for uTP. The HTTP server and DHT socket are excluded. Session open waits for the initial mapping and fails if the gateway cannot grant a common external port or the specified `announce_port`. Otherwise the granted port becomes `info.announce_port`. The client renews at half the shortest lease time. Check `info.nat_pmp.active` for renewal failures. On close the client sends best-effort deletion requests. A gateway response alone does not establish public reachability.
+
+## BitTorrent v2 and hybrid
+
+Use `version="v2"` or `version="hybrid"` in the native `seed` command for a single file or directory. The default remains `"v1"`. The [BEP 52 implementation](rust/src/session/native/v2.rs) builds SHA-256 Merkle trees from 16 KiB blocks and stores a piece layer for each file larger than a piece. For example, with an existing directory named `bundle` under the session root, use the following calls.
+
+```python
+job = client.call("seed", path="bundle", version="hybrid", piece_length=262144)
+print(job["magnet"])
+metadata = client.call("metainfo", id=job["id"])
+```
+
+- `inspect`, `add`, `list`, `status` and `seed` report `version`. The 40-character `hash` identifies the primary swarm. For v1 and hybrid this is SHA-1. For pure v2 it is the first 20 bytes of the SHA-256 info hash. Both v2 and hybrid include the full 64-character `hash_v2` and support `btmh:1220…` magnets. Hybrid announces under both swarm IDs. For magnets with both hashes, the client tries v2 first and falls back to v1 on each IP endpoint. This avoids simultaneous handshakes with the same peer ID.
+- The session verifies the original info bytes against every identifier in the magnet. It retrieves missing piece layers over the hash exchange protocol, checks them against the file roots, then verifies each downloaded piece. A hybrid piece must pass both SHA-1 and SHA-256 checks. Resolving a multi-piece v2 or hybrid magnet requires a peer that serves the relevant hash layers. A complete torrent file also works with legacy v1 peers in a hybrid swarm.
+- File indices refer to real files, including zero-length files. Offsets are piece-aligned for v2 and hybrid. Generated padding takes no disk space and is excluded from file lists and progress totals. For hybrid, use the indices returned by `status` when selecting files since other APIs may include padding entries.
+- Native limits include 64 MiB of metainfo, 8 MiB for peer-supplied info dictionaries, 65,536 files and 2,097,152 pieces for v2 and hybrid. Empty torrents and symlinks are unsupported. The legacy rqbit engine accepts only v1 creation requests.
+
+## Web Seeds and HTTP playback
+
+The native session has two independent options. Both default to off.
+
+- Set `web_seeds=true` to download from HTTP(S) mirrors in BEP 19 `url-list` (string or list), magnet `ws` or `as` parameters, or the `url_list` array on `add`. Enable this only for trusted inputs. Mirror URLs and redirects can reach local services. URLs can be included in exported metainfo, magnets and checkpoints.
+- Set `http_listen="127.0.0.1:0"` to serve selected files on a local port. Read `info.http_base` for the assigned endpoint and `status.files[i].stream_url` for the full URL. Paths follow the JS client's `/z-torrent/<hash>/<encoded file path>` convention. Keep the session open during playback.
+
+For example, using the [Python binding](examples/session.py) with a trusted torrent and only Web Seeds enabled:
+
+```python
+from pathlib import Path
+from session import Session
+
+with Session("downloads", engine="native", tcp=False, web_seeds=True,
+             http_listen="127.0.0.1:0", dht=False, trackers=False) as client:
+    job = client.call("add", Path("demo.torrent").read_bytes())
+    status = client.call("status", id=job["id"])
+    print(status["files"][0]["stream_url"])
+    input("Press Enter to close the session.")
+```
+
+Mirrors supply payloads. Magnet resolution still requires a metadata peer. For a single file, pass the exact file URL or a base ending in `/`. For a directory, the client appends the torrent name and file path to the base. Use up to 16 distinct HTTP(S) URLs without embedded credentials. `seed` can publish mirrors even when mirror downloads are disabled. Supplying `url_list` preserves the info hash.
+
+Each mirror requests one piece at a time, splitting ranges at file boundaries. Up to two mirrors per torrent and eight per session can fetch concurrently, subject to the peer limit. Downloads share piece reservations, verification and the download budget with wire peers. A failed transfer releases the piece and retries with backoff.
+
+The loopback server supports GET, HEAD, OPTIONS and one byte range per request. A seek prioritizes missing pieces. GET waits up to 60 seconds per chunk and serves only verified bytes. An unavailable first chunk returns 503, and a later failure interrupts the stream. HEAD returns headers immediately. Invalid ranges return 416. Removed torrents and unselected files return 404. Local playback reads bypass the peer upload limit.
+
+For browser playback, allow one exact origin with `http_origin="https://player.example"` (no trailing slash). The server checks Host and Origin. The browser may also require permission to reach loopback addresses. The Chromium integration test uses a page served on 127.0.0.1 at a different port. Local clients without an Origin header can read selected files if they know the URL. There is no authentication.
+
+## Browser peers
+
+Enable `webrtc` on the native engine and include a common WebTorrent tracker in the torrent or magnet. For example, with a WebSocket tracker on the local machine and a file named `demo.bin` under the session root, this Python code creates a v1 magnet for the browser client.
+
+```python
+from pathlib import Path
+from session import Session
+
+with Session(Path.home() / "zt-files", engine="native", webrtc=True, dht=False) as client:
+    job = client.call("seed", path="demo.bin", trackers=["ws://127.0.0.1:8000"])
+    print(job["magnet"])
+    input("Press Enter to stop seeding")
+```
+
+For downloads, pass the browser's magnet to `add`. Both `resolve` and `add` can retrieve BEP 9 metadata over WebRTC. A lookup uses a temporary peer ID and disconnects after verifying the info hash. The download then announces under the session peer ID. `peers` reports `conn_kind: "webrtc"` and keys of the form `webrtc:<hex peer ID>`. The host never has to forward SDP or ICE messages.
+
+- The session tries up to four distinct WS/WSS URLs per swarm from the first 64 tracker entries. It refreshes announces at the tracker's interval (5–1800 seconds), handles offers, answers and additional remote ICE candidates, and reconnects with delays of 1–60 seconds. Established peer channels survive a tracker disconnect. Pausing or removing a torrent stops its signaling tasks.
+- ICE uses local candidates by default. To add discovery and relaying, pass e.g. `ice_servers=["stun:stun.example.org:3478", "turn:user:password@turn.example.org:3478?transport=udp"]`. Use URL-encoded credentials. Keep these values private. The bundled libjuice backend picks one STUN server and accepts up to two UDP TURN servers. The session rejects TURN over TCP or TLS. It allows up to 16 server entries and 64 active or negotiating WebRTC channels in total.
+- For WebRTC only, set `tcp=false`, `utp=false` and `webrtc=true`. This disables IP peer listeners, DHT, LAN discovery, UPnP and HTTP(S)/UDP tracker announces. ICE opens its own sockets and can advertise local addresses even with a loopback `listen` setting. The `ipv4_only` option does not constrain ICE. Use a WSS tracker with a trusted certificate for secure browser origins.
+
+## Example
+
+Run Python with `native/examples` on the module search path. The [ctypes binding](examples/session.py) mirrors the C calls. This example contacts the public DHT and any trackers in the magnet. Use a public torrent you have permission to share.
+
+```python
+from pathlib import Path
+from session import Session
+
+def download(magnet):
+    base = Path.home() / "zt-example"
+    with Session(base / "files", state_dir=str(base / "state")) as client:
+        torrent = client.call("add", magnet=magnet, timeout_ms=90000)
+        tid = torrent["id"]
+        details = client.call("status", id=tid)
+        print(details["files"])
+        first = client.call("read", id=tid, file=0, offset=0, length=65536)
+        print("Read", len(first), "bytes")
+        return client.call("wait", id=tid, timeout_ms=3600000)
+```
+
+For metainfo on disk use `client.call("add", Path("test.torrent").read_bytes())`. To inspect a magnet before choosing files, call `resolve`, pass the resulting bytes to `inspect`, then use those same bytes for `add` with `only_files=[0]`. Supply known peers again if automatic discovery is disabled.
+
+## Events and live statistics
+
+Set `include_stats: true` on `events` to receive a `torrents` array of `{id, stats}` for all current torrents, even on an empty page. Stats are sampled after reading the journal and can reflect newer changes. Advance the cursor only from the event page.
+
+Use the native `events` command to read a session history on a worker thread. Each subscriber owns its cursor. For example, after opening a session, this Python function returns the cursor to pass to the next call.
+
+```python
+def read_events(client, cursor=0):
+    page = client.call("events", after=cursor, limit=64, wait=True, timeout_ms=30000)
+    if page["lost"]:
+        print("Refresh current state", client.call("list"))
+    for event in page["events"]:
+        print(event["seq"], event["id"], event["type"])
+    return page["cursor"]
+```
+
+The session retains the last 512 events. The default `after=0` reads from the beginning. A page contains up to `limit` events (1–512, default 64), the last returned sequence number in `cursor` and the number of skipped records in `lost`. Start over at zero on session restart. A future cursor is invalid. With `wait=false` (default), an empty page returns immediately. With `wait=true`, the call sleeps until an event arrives, the ABI deadline expires (code -5) or the session is cancelled (-6). A timeout leaves the caller's cursor unchanged.
+
+- `added` reports `hash`, `paused` and `finished` after metadata resolution and initialization, including restored torrents. Already complete seeds report `finished=true` here.
+- `progress` reports verified `progress_bytes` and selected `remaining_bytes` at most once per 250 ms per torrent. `done` reports a transition to complete for the current selection. Changing the selection can start a new download.
+- `paused`, `resumed`, `selection_changed`, `removed` and storage `error` describe torrent changes. `error` includes a message. Ordinary command errors still return through the calling thread.
+- `peer_added` and `peer_removed` acknowledge address changes. `peer_connected` and `peer_disconnected` report wire connections with `addr` and `transport`. A disconnect can arrive after a pause or removal.
+
+The per-torrent `stats` in `list` and `status` include the following fields. Transfer counters start at zero on each session open. Verified file progress can survive a restart.
+
+| Field                              | Meaning                                                                                                                                                                                            |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `download_bps`, `upload_bps`       | Approximate payload bytes per second over the last second, using 250 ms buckets. The same names in `info.limits` refer to configured limits.                                                       |
+| `received_bytes`, `uploaded_bytes` | Payload traffic across connections, including Web Seed downloads. Received bytes can include retries.                                                                                              |
+| `remaining_bytes`, `eta_seconds`   | Bytes in missing pieces required by the selection, including shared boundary pieces. ETA rounds up to seconds. It is zero on completion and null when paused, in error or without a download rate. |
+| `ratio`                            | Uploaded bytes divided by received bytes, falling back to the full torrent size when nothing has been received, as in the JS client.                                                               |
+| `num_peers`                        | Current entries in the active `peers` map, including active Web Seeds.                                                                                                                             |
+
+## Managing IP peers
+
+Use `client.call("add_peer", id=tid, addr="127.0.0.1:6881")` or `client.call("remove_peer", id=tid, addr="127.0.0.1:6881")` on a native torrent. Use bracketed IPv6 addresses. The result includes `changed`, which is false for duplicate requests. Check `peers` for `manual` addresses, `suppressed` addresses and live connections.
+
+Manual addresses persist with `state_dir`. The client attempts connections while the torrent needs data and a slot is available. Adding an address does not guarantee a connection. Removing an exact socket address drops its manual hint and requests cancellation of its connection. Rediscovery of that address is suppressed for this torrent until added again or the session ends. Wait for a disconnect event or check the live map before reconnecting. An incoming peer can reconnect from another source port. WebRTC IDs and Web Seed URLs are outside these IP commands.
+
+## Lifetime and ownership
+
+- Call `zt_session_open` with a UTF-8 JSON object and a writable handle slot. On success it returns an empty buffer and a session handle. On failure the handle is null.
+- Call `zt_session_call` on a host worker thread with a UTF-8 JSON command, optional binary input and a positive millisecond timeout. Use explicit byte lengths without trailing NULs. JSON input is limited to 1 MiB, binary input to 64 MiB. Keep all inputs immutable for the duration of the call. Use NULL with zero length for absent binary input.
+- Supply a separate writable `zt_buffer` for each call. Success returns 0 and either JSON or the raw bytes described below. An error returns a negative code and UTF-8 diagnostics. Free every output with `zt_buffer_free(&out)` after consuming it, including errors. Avoid logging diagnostics or tracker URLs with credentials.
+- Calls block while the runtime continues transferring. Concurrent reads and status queries are supported. Serialize mutations to each torrent in the host. A timeout ends the wait. An already started change or download can continue. Check `list` or `status` before retrying.
+- To interrupt pending calls use `zt_session_cancel` from another thread. Cancellation is permanent. Join all callers before `zt_session_close`. Close exactly once per handle and allow time for disk and network shutdown. Pass handles only to their originating library.
+
+| Code | Meaning                                                            |
+| ---- | ------------------------------------------------------------------ |
+| -1   | Invalid JSON, missing argument or invalid buffer length or timeout |
+| -2   | Configuration, command, metadata, storage or network error         |
+| -5   | Deadline expired                                                   |
+| -6   | Session cancelled                                                  |
+
+## Open options
+
+Only `root` is required. Use a dedicated writable directory without symlinks. Keep seed files stable during use. Run untrusted workloads under a restricted OS account. The library can initiate connections to addresses supplied by torrents and peers.
+
+| JSON fields                                  | Meaning and defaults                                                                                                                                                                                                  |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `root`                                       | Absolute download directory. Created if needed.                                                                                                                                                                       |
+| `ram_bytes`                                  | Optional [RAM store](#piece-stores) payload limit.                                                                                                                                                                    |
+| `read_ahead_bytes`                           | Native [streaming hint](#piece-selection-and-read-ahead) size, default 2 MiB.                                                                                                                                         |
+| `state_dir`                                  | Optional absolute directory separate from the download tree. Enables session storage, resume and DHT state. Reuse the same pair of directories across restarts. Keep state private and exclusive to one session.      |
+| `fast_resume`, `buffer_bytes`, `cache_bytes` | Native [fast resume and memory](#fast-resume-and-memory) settings. Defaults are off, 64 MiB and 8 MiB.                                                                                                                |
+| `listen`, `ipv4_only`                        | Peer socket address, default `[::]:0`. Set `ipv4_only` to true for IPv4. Use `info` to obtain the assigned port.                                                                                                      |
+| `tcp`, `utp`                                 | TCP defaults on, uTP off. Enable at least one of TCP, uTP, WebRTC or Web Seeds.                                                                                                                                       |
+| `tcp_encryption`, `ut_pex`                   | Native TCP encryption mode (default `off`) and peer exchange (default on). See [wire extensions](#wire-extensions-and-tcp-encryption).                                                                                |
+| `nat_pmp`, `nat_pmp_gateway`                 | Native [NAT-PMP](#nat-pmp) mapping (default off) and optional IPv4 gateway socket address.                                                                                                                            |
+| `webrtc`, `ice_servers`                      | Native engine only. WebRTC defaults off and requires trackers. Optional array of STUN and UDP TURN URLs, empty by default. See [Browser peers](#browser-peers).                                                       |
+| `web_seeds`                                  | Native HTTP(S) mirror downloads, default off.                                                                                                                                                                         |
+| `http_listen`, `http_origin`                 | Optional native loopback listener and allowed browser origin. See [HTTP playback](#web-seeds-and-http-playback).                                                                                                      |
+| `announce_port`, `upnp`                      | Override the advertised peer port, e.g. for port forwarding or loopback tests. UPnP port forwarding defaults off.                                                                                                     |
+| `dht`, `dht_port`, `bootstrap`               | DHT defaults on with public bootstrap nodes. Optional separate UDP port and array of bootstrap addresses such as `["127.0.0.1:6881"]`. DHT has its own wildcard socket. The TCP listen address does not restrict DHT. |
+| `trackers`, `local_discovery`                | HTTP(S) and UDP trackers default on. LAN discovery defaults off. See [peer exchange](#wire-extensions-and-tcp-encryption) for independent PEX settings.                                                               |
+| `workers`, `peer_limit`                      | 1–32 runtime worker threads, default 2. Native peer limit defaults to 48 per torrent, capped at 512.                                                                                                                  |
+| `upload_slots`                               | Native upload slots per torrent, 1–512, default 4.                                                                                                                                                                    |
+| `download_bps`, `upload_bps`                 | Bytes per second across the session. Use null for unlimited or an integer from 16384 through 4294967295.                                                                                                              |
+
+For a local test with trusted explicit peers use `{"root":"/tmp/zt-files","listen":"127.0.0.1:0","ipv4_only":true,"dht":false,"trackers":false}`. Peer exchange can introduce further addresses. Use OS network isolation when necessary. Magnet lookup starts before the private flag is known. For private torrents use the original metainfo and disable DHT and LAN discovery. For private torrents prefer an explicit list of trusted trackers.
+
+## Commands
+
+Send a JSON object such as `{"op":"status","id":0}`. Torrent IDs come from `add`, `seed` or `list`. File indices are zero-based. Commands return JSON unless marked binary.
+
+| Operation                                      | Fields and result                                                                                                                                                                                                                                                                                                                     |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `events`                                       | Optional `after`, `limit` and `wait` for the native [session history](#events-and-live-statistics).                                                                                                                                                                                                                                   |
+| `add_peer`, `remove_peer`                      | Native [IP peer controls](#managing-ip-peers) with `id` and `addr`.                                                                                                                                                                                                                                                                   |
+| `info`                                         | Engine, peer listener, advertised port, rate limits, DHT address and stats if enabled. Native sessions also report `webrtc`, `web_seeds`, `http_base`, `upload_slots`, `tcp_encryption`, `ut_pex` and `nat_pmp`.                                                                                                                      |
+| `discover`                                     | `hash` is a 40-digit hexadecimal swarm ID. Returns up to 64 unique DHT peer addresses collected for 250 ms after the first result. A peer may have only part of the torrent.                                                                                                                                                          |
+| `resolve`                                      | `magnet` with `btih`, `btmh:1220…` or both and optional `peers` array of socket addresses. Returns binary torrent metadata without registering a download. This can feed the direct API, as in [example.c](example.c).                                                                                                                |
+| `inspect`                                      | Pass raw torrent bytes as binary input. Returns hash, name, private flag, target folder and file list without registering a download.                                                                                                                                                                                                 |
+| `add`                                          | Supply either raw torrent bytes as binary input or `magnet`. Optional `peers`, `only_files`, `paused`, `overwrite` and native `url_list` and `strategy`. Existing files require explicit `overwrite:true` for verification and reuse. Returns the torrent summary after metadata resolution. Initialization can still be in progress. |
+| `seed`                                         | `path` to a file or directory under the root. Optional `trackers` and native `url_list` URL arrays and `piece_length` power of two from 16 KiB through 16 MiB. Optional `version` is `v1` (default), `v2` or `hybrid`. Returns a summary with a magnet.                                                                               |
+| `list`                                         | Array of summaries including `id`, `hash`, `name` and `stats`. Use `stats.state`, `stats.error`, `stats.progress_bytes` and `stats.finished` to monitor progress.                                                                                                                                                                     |
+| `status`                                       | `id`. Adds `folder`, `only_files` and `files` with relative paths, lengths, torrent offsets and `stream_url` when HTTP is enabled.                                                                                                                                                                                                    |
+| `peers`                                        | `id`. Active peer addresses, transports and per-peer counters for a live torrent. `fast` and `mse` show negotiated modes. `request_window` reports the current target in blocks (0 for mirrors). Active mirrors use `webseed:<index>` and `conn_kind="webseed"`.                                                                      |
+| `metainfo`                                     | `id`. Returns binary torrent bytes.                                                                                                                                                                                                                                                                                                   |
+| `read`                                         | `id`, `file`, byte `offset` within the file and `length` up to 8 MiB. Waits for the requested range and returns binary data clipped at EOF. Use successive calls for larger streams.                                                                                                                                                  |
+| `select_pieces`, `deselect_pieces`, `critical` | Native [inclusive piece ranges](#piece-selection-and-read-ahead) with `id`, `start`, `end`.                                                                                                                                                                                                                                           |
+| `select`                                       | `id` and `files` index array replace the selection after initialization. Pieces shared with adjacent files may include bytes outside the selection.                                                                                                                                                                                   |
+| `wait`                                         | `id`. Waits for completion of the selected files and returns a summary.                                                                                                                                                                                                                                                               |
+| `pause`, `resume`, `remove`                    | `id`. Removal unregisters the torrent and keeps payload files.                                                                                                                                                                                                                                                                        |
+| `limits`                                       | Replaces both session rates. Omitted rates become unlimited. Returns the new limits.                                                                                                                                                                                                                                                  |
+
+## Coverage
+
+After building the [workspace clients](README.md#test-and-measure), run `make -C native test-session`. The [test](test/session.mjs) uses local JS DHT nodes, a JS tracker and a Node seed. Python drives the Rust ABI, including concurrent sources, IPv4 PEX hints, corrupt and interrupted peers, out-of-order replies, forced uTP, partial restart, cancellation and range reads. `make -C native test` also exercises the existing direct API against Node and Chromium.
+
+Run `make -C native test-wire` for [Fast Extension, PEX, simulated NAT-PMP and MSE tests](test/wire.py) plus [encrypted TCP transfers with Node](test/mse.mjs) using v1, v2 and hybrid magnets generated by the JS client. Both session builds include these tests.
+
+The [scheduler tests](test/scheduler.py) use local TCP peers with controlled availability and delayed replies. Both `test-native` and `test-session` run them. To run them separately after `make -C native rust-native`, use `ZT_RUST_NATIVE_ONLY=1 python3 native/test/scheduler.py` from the repository root.
+
+Run `make -C native test-http` for [HTTP range, selection, mixed TCP and mirror downloads, and retry tests](test/http_session.py). The [JS tests](test/http-session.mjs) pass data from a Node server through Rust to Node and Chromium Web Seed clients for v1, v2 and hybrid torrents.
+
+Run `make -C native test-webrtc-session` to exercise the [managed API](test/webrtc.py) against a local tracker, Chromium and Node. This is included in `test-native`. The test requires at least 32 KiB each from TCP and WebRTC on one torrent, compares the full file, exchanges magnets in both directions and forces a tracker reconnect and reannounce. To exercise a local UDP TURN server, set `ZT_TEST_TURN_PORT` to its port on 127.0.0.1 with test credentials `test` / `local`. This forces Chromium to use relay candidates and checks that Rust advertises a relay candidate.
+
+For a WSS test, set `ZT_TEST_WSS_CERT` and `ZT_TEST_WSS_KEY` to PEM files for 127.0.0.1 and set `SSL_CERT_FILE` for the test process to the issuing CA bundle. The Rust session connects over WSS while Chromium uses the same tracker over local WS.
+
+Run `make -C native test-v2` for the [multi-file tests](test/v2.mjs). These compare JS and Rust metadata, fetch magnets spanning multiple hash requests, reject mismatched hashes, check partial selection and repair data after a restart. The browser suite tests v2 and hybrid magnets in both directions. With the optional libtorrent Python bindings in `node_modules/.interop-venv` or a Python executable specified by `INTEROP_PYTHON`, run `make -C native test-v2-rasterbar` for bidirectional multi-file transfers with encryption disabled and required.
+
+Local tests do not establish public DHT reachability, HTTPS tracker behavior, LAN discovery, UPnP, actual NAT-PMP gateway behavior or NAT traversal.

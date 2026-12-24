@@ -9,6 +9,20 @@ function makeChunk(value: string, length?: number): Uint8Array {
   return buf
 }
 
+test('single blocks keep the original view and larger responses still split at block boundaries', () => {
+  const size = Piece.BLOCK_LENGTH
+  const piece = new Piece(size * 2 + 17)
+  const first = makeChunk('a').subarray(0, size)
+  const rest = makeChunk('b', size + 17)
+  expect(piece.set(0, first, null)).toBe(false)
+  expect(piece.get(0)).toBe(first)
+  expect(piece.set(1, rest, null)).toBe(true)
+  expect(piece.get(1)).toHaveLength(size)
+  expect(piece.get(2)).toHaveLength(17)
+  expect(piece.missing).toBe(0)
+  expect(Buffer.from(piece.flush()!)).toEqual(Buffer.concat([first, rest]))
+})
+
 test('initial state', () => {
   const length = Piece.BLOCK_LENGTH * 4
   const piece = new Piece(length)

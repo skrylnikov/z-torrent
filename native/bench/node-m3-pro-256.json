@@ -1,0 +1,114 @@
+{
+  "bytes": 268435473,
+  "piece": 32768,
+  "samples": {
+    "node-seed": [
+      {
+        "elapsed": 1.1702972500000002,
+        "upload_cpu": 1.170496,
+        "download_cpu": 1.686837
+      },
+      {
+        "elapsed": 1.057716583,
+        "upload_cpu": 1.032919,
+        "download_cpu": 1.513626
+      },
+      {
+        "elapsed": 1.256029,
+        "upload_cpu": 1.098495,
+        "download_cpu": 1.711142
+      },
+      {
+        "elapsed": 1.125605583,
+        "upload_cpu": 1.104239,
+        "download_cpu": 1.619149
+      },
+      {
+        "elapsed": 1.267546167,
+        "upload_cpu": 1.116884,
+        "download_cpu": 1.632724
+      }
+    ],
+    "node": [
+      {
+        "elapsed": 0.405280166,
+        "upload_cpu": 0.741039,
+        "download_cpu": 0.814112
+      },
+      {
+        "elapsed": 0.631237792,
+        "upload_cpu": 0.913771,
+        "download_cpu": 1.077312
+      },
+      {
+        "elapsed": 1.005737583,
+        "upload_cpu": 0.989596,
+        "download_cpu": 1.214051
+      },
+      {
+        "elapsed": 0.5300654169999999,
+        "upload_cpu": 0.852848,
+        "download_cpu": 0.91091
+      },
+      {
+        "elapsed": 0.478428958,
+        "upload_cpu": 0.8335,
+        "download_cpu": 0.93429
+      }
+    ],
+    "webtorrent": [
+      {
+        "elapsed": 2.016963667,
+        "upload_cpu": 0.846737,
+        "download_cpu": 2.474583
+      },
+      {
+        "elapsed": 2.26387075,
+        "upload_cpu": 1.156186,
+        "download_cpu": 2.431017
+      },
+      {
+        "elapsed": 2.2319337920000004,
+        "upload_cpu": 0.982655,
+        "download_cpu": 2.683015
+      },
+      {
+        "elapsed": 2.076508209,
+        "upload_cpu": 0.962198,
+        "download_cpu": 2.537772
+      },
+      {
+        "elapsed": 2.209816875,
+        "upload_cpu": 0.928799,
+        "download_cpu": 2.663435
+      }
+    ],
+    "node-before": [
+      {
+        "elapsed": 1.047264459,
+        "upload_cpu": 1.213242,
+        "download_cpu": 1.549704
+      },
+      {
+        "elapsed": 1.025218417,
+        "upload_cpu": 1.183177,
+        "download_cpu": 1.528648
+      },
+      {
+        "elapsed": 1.116764542,
+        "upload_cpu": 1.242814,
+        "download_cpu": 1.65273
+      },
+      {
+        "elapsed": 1.152968,
+        "upload_cpu": 1.23984,
+        "download_cpu": 1.673796
+      },
+      {
+        "elapsed": 1.630166167,
+        "upload_cpu": 1.52687,
+        "download_cpu": 2.001205
+      }
+    ]
+  }
+}

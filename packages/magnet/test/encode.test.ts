@@ -1,6 +1,17 @@
 import { expect, test } from 'vitest'
 import { magnet } from '../src/index.js'
 
+test('encode: omit empty hash buffers from single-version magnets', () => {
+  const infoHash = 'ab'.repeat(20)
+  const infoHashV2 = 'cd'.repeat(32)
+  expect(magnet.encode({ infoHash, infoHashV2Buffer: new Uint8Array(0) })).toBe(
+    `magnet:?xt=urn:btih:${infoHash}`
+  )
+  expect(magnet.encode({ infoHashV2, infoHashBuffer: new Uint8Array(0) })).toBe(
+    `magnet:?xt=urn:btmh:1220${infoHashV2}`
+  )
+})
+
 test('encode: complicated magnet uri (multiple xt params, and as, xs)', () => {
   const uri = magnet.encode({
     xt: [

@@ -1,0 +1,46 @@
+namespace ztorrent
+
+// BEP 10 identifiers are directional. We advertise 1 and send with the peer's ID.
+fn extension_id(src: [u8]) -> u8 {
+    let mapping = field(src, b"m")
+    if mapping >= src.len { return 0 }
+    let dict = src[mapping..]
+    let pos = field(dict, b"ut_metadata")
+    let id = integer(dict, mut pos)
+    if id > 255 { return 0 }
+    id.to_u8()
+}
+
+fn extension_handshake(h: u64, size: u64) -> i32 needs { Transport } {
+    let msg = std.bytes.Bytes.zeroed(4)
+    msg.push_byte(20)
+    msg.push_byte(0)
+    msg.push_bytes(b"d1:md11:ut_metadatai1ee13:metadata_sizei")
+    msg.push_u64(size)
+    msg.push_bytes(b"ee")
+    let len = msg.len() - 4
+    msg.put_u32_be(0, len.to_u32())
+    Transport.send(h, msg)
+}
+
+fn send_metadata(h: u64, info: [u8], request: [u8], id: u8) -> i32 needs { Transport } {
+    let kind = field(request, b"msg_type")
+    let pos = field(request, b"piece")
+    let piece = integer(request, mut pos)
+    if id == 0 || integer(request, mut kind) != 0 || piece > (info.len - 1) / BLOCK {
+        return PROTOCOL_ERROR
+    }
+    let start = piece * BLOCK
+    let msg = std.bytes.Bytes.zeroed(4)
+    msg.push_byte(20)
+    msg.push_byte(id)
+    msg.push_bytes(b"d8:msg_typei1e5:piecei")
+    msg.push_u64(piece)
+    msg.push_bytes(b"e10:total_sizei")
+    msg.push_u64(info.len)
+    msg.push_bytes(b"ee")
+    msg.push_bytes(info[start..std.num.min<u64>(start + BLOCK, info.len)])
+    let len = msg.len() - 4
+    msg.put_u32_be(0, len.to_u32())
+    Transport.send(h, msg)
+}

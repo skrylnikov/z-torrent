@@ -85,7 +85,7 @@ export class Piece {
     for (let j = 0; j < blocks; j++) {
       if (!this._buffer![i + j]) {
         const offset = j * BLOCK_LENGTH
-        const splitData = data.subarray(offset, offset + BLOCK_LENGTH)
+        const splitData = blocks === 1 ? data : data.subarray(offset, offset + BLOCK_LENGTH)
         this._buffered++
         this._buffer![i + j] = splitData
         this.missing -= splitData.length

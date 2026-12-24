@@ -1,0 +1,259 @@
+namespace ztorrent
+
+const BLOCK: u64 = 16384
+const WINDOW: u64 = 64
+const EOF: i32 = -5
+const IO_ERROR: i32 = -2
+const PROTOCOL_ERROR: i32 = -3
+const HASH_ERROR: i32 = -4
+
+fn word(bytes: [u8], at: u64) -> u64 {
+    std.bytes.load_u32_be(bytes, at).to_u64()
+}
+
+fn put(mut bytes: [u8], at: u64, value: u64) {
+    std.bytes.store_u32_be_slice(mut bytes, at, value.to_u32())
+}
+
+fn copy(mut dst: [u8], at: u64, src: [u8]) {
+    if at > dst.len || src.len > dst.len - at { return }
+    for i in 0..src.len { dst[at + i] = src[i] }
+}
+
+fn piece_size(m: Meta, i: u64) -> u64 {
+    std.num.min<u64>(m.piece, m.size - i * m.piece)
+}
+
+fn verify(m: Meta, src: [u8], data: [u8], i: u64) -> bool {
+    let start = i * m.piece
+    let piece = data[start..start + piece_size(m, i)]
+    if m.v2 {
+        let leaves = if m.count == 1 { width((piece.len - 1) / BLOCK + 1) } else { m.piece / BLOCK }
+        let expected = m.layer + i * 32
+        let actual = root(piece, BLOCK, leaves, [0u8; 32])
+        if !std.bytes.eq(actual, src[expected..expected + 32]) { return false }
+        if m.hashes == 0 { return true }
+    }
+    let hash = std.crypto.sha1(piece)
+    let at = m.hashes + i * 20
+    std.bytes.eq(hash, src[at..at + 20])
+}
+
+fn handshake(h: u64, m: Meta, src: [u8], id: [u8], seed: bool) -> i32 needs { Transport } {
+    let msg = [0u8; 68]
+    msg[0] = 19
+    if seed && !m.v2 { msg[25] = 16 }
+    copy(mut msg, 1, b"BitTorrent protocol")
+    let hash = swarm_hash(m, src)
+    copy(mut msg, 28, hash)
+    copy(mut msg, 48, id)
+    if Transport.send(h, msg) != 0 || Transport.read(h, mut msg) != 1 { return IO_ERROR }
+    if msg[0] != 19 || !std.bytes.eq(msg[1..20], b"BitTorrent protocol")
+        || !std.bytes.eq(msg[28..48], hash) || std.bytes.eq(msg[48..68], id) {
+        return PROTOCOL_ERROR
+    }
+    let n = (m.count + 7) / 8
+    let bits = std.bytes.Bytes.zeroed(n + 5)
+    bits.put_u32_be(0, (n + 1).to_u32())
+    let view = bits.slice_mut(0, n + 5)
+    view[4] = 5
+    if seed {
+        for i in 5..n + 5 { view[i] = 255 }
+        view[n + 4] = 255u8 << ((8 - m.count % 8) % 8).to_u8()
+    }
+    if Transport.send(h, bits) != 0 { return IO_ERROR }
+    if seed && !m.v2 && (msg[25] & 16u8) != 0 { return extension_handshake(h, m.end - m.start) }
+    0
+}
+
+fn read_message(h: u64, mut buf: [u8]) -> i32 needs { Transport } {
+    let prefix = [0u8; 4]
+    let status = Transport.read(h, mut prefix)
+    if status != 1 { return if status == 0 { EOF } else { IO_ERROR } }
+    let n = word(prefix, 0)
+    if n > buf.len { return PROTOCOL_ERROR }
+    if n == 0 { return 0 }
+    if Transport.read(h, mut buf[..n]) != 1 { return IO_ERROR }
+    n.to_i32()
+}
+
+fn serve(h: u64, m: Meta, info: [u8], data: [u8]) -> i32 needs { Transport } {
+    let capacity = std.num.max<u64>((m.count + 7) / 8 + 1, BLOCK + 9)
+    let input = std.bytes.Bytes.zeroed(capacity)
+    let response = std.bytes.Bytes.with_capacity(BLOCK + 13)
+    let interested = false
+    let remote_id: u8 = 0
+    while true {
+        let n = read_message(h, mut input.slice_mut(0, capacity))
+        if n == EOF { return 0 }
+        if n < 0 { return n }
+        if n == 0 { continue }
+        let msg = input.view_range(0, n.to_u64())
+        if msg[0] == 2 {
+            if n != 1 { return PROTOCOL_ERROR }
+            if !interested && Transport.send(h, [0u8, 0, 0, 1, 1]) != 0 { return IO_ERROR }
+            interested = true
+        } else if msg[0] == 3 {
+            interested = false
+        } else if msg[0] == 20 && n >= 2 {
+            if msg[1] == 0 {
+                remote_id = extension_id(msg[2..])
+            } else if msg[1] == 1 {
+                let status = send_metadata(h, info, msg[2..], remote_id)
+                if status != 0 { return status }
+            }
+        } else if msg[0] == 6 {
+            if n != 13 || !interested { return PROTOCOL_ERROR }
+            let index = word(msg, 1)
+            let offset = word(msg, 5)
+            let len = word(msg, 9)
+            if index >= m.count || len == 0 || len > BLOCK || offset + len > piece_size(m, index) {
+                return PROTOCOL_ERROR
+            }
+            let start = index * m.piece + offset
+            response.clear()
+            response.push_u32_be((len + 9).to_u32())
+            response.push_byte(7)
+            response.push_bytes(msg[1..9])
+            response.push_bytes(data[start..start + len])
+            if Transport.send(h, response) != 0 { return IO_ERROR }
+        }
+    }
+    0
+}
+
+// A bounded sliding window permits out-of-order replies without a per-block allocation.
+struct Window {
+    first: u64 = 0
+    next: u64 = 0
+    received: [bool; 64] = [false; 64]
+}
+
+fn request(h: u64, m: Meta, peer: [u8], mut w: Window, resend: bool) -> i32 needs { Transport } {
+    let requests = [0u8; 1088]
+    let n: u64 = 0
+    let per = (m.piece + BLOCK - 1) / BLOCK
+    let cursor = if resend { w.first } else { w.next }
+    while cursor < w.first + WINDOW {
+        let index = cursor / per
+        if index >= m.count || (peer[index / 8] & (128u8 >> (index % 8).to_u8())) == 0 { break }
+        let offset = cursor % per * BLOCK
+        let size = piece_size(m, index)
+        if offset >= size { break }
+        if !w.received[cursor % WINDOW] {
+            put(mut requests, n, 13)
+            requests[n + 4] = 6
+            put(mut requests, n + 5, index)
+            put(mut requests, n + 9, offset)
+            put(mut requests, n + 13, std.num.min<u64>(size - offset, BLOCK))
+            n += 17
+        }
+        cursor += 1
+    }
+    w.next = cursor
+    if n != 0 && Transport.send(h, requests[..n]) != 0 { return IO_ERROR }
+    0
+}
+
+fn receive_block(h: u64, m: Meta, src: [u8], mut data: [u8], msg: [u8], mut w: Window) -> i32
+    needs { Transport }
+{
+    if msg.len <= 9 { return PROTOCOL_ERROR }
+    let index = word(msg, 1)
+    let offset = word(msg, 5)
+    if index >= m.count || offset >= piece_size(m, index) || offset % BLOCK != 0 {
+        return PROTOCOL_ERROR
+    }
+    let per = (m.piece + BLOCK - 1) / BLOCK
+    let block = index * per + offset / BLOCK
+    if block < w.first || block >= w.next || w.received[block % WINDOW] { return PROTOCOL_ERROR }
+    if msg.len - 9 != std.num.min<u64>(BLOCK, piece_size(m, index) - offset) { return PROTOCOL_ERROR }
+    copy(mut data, index * m.piece + offset, msg[9..])
+    w.received[block % WINDOW] = true
+    while w.first < w.next && w.received[w.first % WINDOW] {
+        let i = w.first / per
+        let end = (w.first % per + 1) * BLOCK >= piece_size(m, i)
+        w.received[w.first % WINDOW] = false
+        w.first += 1
+        if end {
+            if !verify(m, src, data, i) { return HASH_ERROR }
+            if i + 1 == m.count { return 1 }
+            let have = [0u8, 0, 0, 5, 4, 0, 0, 0, 0]
+            put(mut have, 5, i)
+            if Transport.send(h, have) != 0 { return IO_ERROR }
+        }
+    }
+    0
+}
+
+fn fetch(h: u64, m: Meta, src: [u8], mut data: [u8]) -> i32 needs { Transport } {
+    let bytes = (m.count + 7) / 8
+    let peer = std.bytes.Bytes.zeroed(bytes)
+    let capacity = std.num.max<u64>(bytes + 1, BLOCK + 9)
+    let input = std.bytes.Bytes.zeroed(capacity)
+    let w = Window {}
+    let choked = true
+    if Transport.send(h, [0u8, 0, 0, 1, 2]) != 0 { return IO_ERROR }
+    while true {
+        let n = read_message(h, mut input.slice_mut(0, capacity))
+        if n == EOF { return IO_ERROR }
+        if n < 0 { return n }
+        if n == 0 { continue }
+        let msg = input.view_range(0, n.to_u64())
+        if msg[0] <= 3 && msg.len != 1 { return PROTOCOL_ERROR }
+        let resend = false
+        match msg[0] {
+            0 => { choked = true }
+            1 => {
+                resend = choked
+                choked = false
+            }
+            4 => {
+                if msg.len != 5 { return PROTOCOL_ERROR }
+                let index = word(msg, 1)
+                if index >= m.count { return PROTOCOL_ERROR }
+                let bits = peer.slice_mut(0, bytes)
+                bits[index / 8] |= 128u8 >> (index % 8).to_u8()
+            }
+            5 => {
+                if msg.len != bytes + 1 { return PROTOCOL_ERROR }
+                peer.copy_from_slice(0, msg, 1, bytes)
+            }
+            7 => {
+                let result = receive_block(h, m, src, mut data, msg, mut w)
+                if result == 1 { return 0 }
+                if result < 0 { return result }
+            }
+            _ => {}
+        }
+        if !choked && request(h, m, peer, mut w, resend) != 0 { return IO_ERROR }
+    }
+    IO_ERROR
+}
+
+/// Download a complete torrent into caller-owned storage. Only success commits the data.
+@export("zt_download")
+pub fn download(h: u64, src: [u8], id: [u8], mut data: [u8]) -> i32 {
+    let m = Meta {}
+    if h == 0 || id.len != 20 || !parse(src, mut m) || m.size != data.len { return -1 }
+    provide { Transport } {
+        let status = handshake(h, m, src, id, false)
+        if status != 0 { return status }
+        fetch(h, m, src, mut data)
+    }
+}
+
+/// Verify all pieces before advertising availability. Serve until peer disconnect.
+@export("zt_seed")
+pub fn seed(h: u64, src: [u8], id: [u8], data: [u8]) -> i32 {
+    let m = Meta {}
+    if h == 0 || id.len != 20 || !parse(src, mut m) || m.size != data.len { return -1 }
+    for i in 0..m.count {
+        if !verify(m, src, data, i) { return HASH_ERROR }
+    }
+    provide { Transport } {
+        let status = handshake(h, m, src, id, true)
+        if status != 0 { return status }
+        serve(h, m, src[m.start..m.end], data)
+    }
+}

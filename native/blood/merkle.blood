@@ -1,0 +1,84 @@
+namespace ztorrent
+
+fn parent_hash(a: [u8], b: [u8]) -> [u8; 32] {
+    let pair = [0u8; 64]
+    copy(mut pair, 0, a)
+    copy(mut pair, 32, b)
+    std.crypto.sha256(pair)
+}
+
+fn width(count: u64) -> u64 {
+    let n: u64 = 1
+    while n < count { n *= 2 }
+    n
+}
+
+// Fold either a piece's 16 KiB leaves or the already hashed 32-byte piece layer.
+fn root(bytes: [u8], stride: u64, leaves: u64, padding: [u8; 32]) -> [u8; 32] {
+    if leaves == 1 {
+        if bytes.len == 0 { return padding }
+        if stride == BLOCK { return std.crypto.sha256(bytes) }
+        let hash = [0u8; 32]
+        copy(mut hash, 0, bytes)
+        return hash
+    }
+    let split = std.num.min<u64>(bytes.len, leaves / 2 * stride)
+    let left = root(bytes[..split], stride, leaves / 2, padding)
+    let right = root(bytes[split..], stride, leaves / 2, padding)
+    parent_hash(left, right)
+}
+
+fn single_file(src: [u8], mut meta: Meta) -> bool {
+    if meta.piece < BLOCK || (meta.piece & (meta.piece - 1)) != 0 { return false }
+    let at = meta.tree
+    if at >= src.len || src[at] != 'd' { return false }
+    at += 1
+    let name = string_start(src, mut at)
+    if name >= at || at >= src.len || src[at] != 'd' { return false }
+    at += 1
+    let key = string_start(src, mut at)
+    if key != at || at >= src.len { return false }
+    let start = at
+    if !skip_value(src, mut at, 0) || at + 2 > src.len || src[at] != 'e' || src[at + 1] != 'e' {
+        return false
+    }
+    let props = src[start..at]
+    let length = field(props, b"length")
+    let size = integer(props, mut length)
+    if size == 0 || size > LIMIT || (meta.size != 0 && meta.size != size) { return false }
+    meta.size = size
+    let pos = field(props, b"pieces root")
+    if pos >= props.len { return false }
+    let digest = string_start(props, mut pos)
+    if digest == INVALID || pos - digest != 32 { return false }
+    meta.layer = start + digest
+    let count = (size - 1) / meta.piece + 1
+    if meta.hashes != 0 && meta.count != count { return false }
+    meta.count = count
+    if count == 1 { return true }
+
+    // Only trust piece hashes after checking the layer against the root inside info.
+    let layers = field(src, b"piece layers")
+    if layers >= src.len { return false }
+    let expected = props[digest..pos]
+    let offset = field(src[layers..], expected)
+    if offset >= src.len - layers { return false }
+    let end = layers + offset
+    meta.layer = string_start(src, mut end)
+    if meta.layer == INVALID || end - meta.layer != count * 32 { return false }
+    let padding = [0u8; 32]
+    let size_at_level = BLOCK
+    while size_at_level < meta.piece {
+        padding = parent_hash(padding, padding)
+        size_at_level *= 2
+    }
+    std.bytes.eq(root(src[meta.layer..end], 32, width(count), padding), expected)
+}
+
+fn swarm_hash(m: Meta, src: [u8]) -> [u8; 20] {
+    if m.hashes != 0 { return std.crypto.sha1(src[m.start..m.end]) }
+    let full = std.crypto.sha256(src[m.start..m.end])
+    let short = [0u8; 20]
+    copy(mut short, 0, full[..20])
+    short
+}

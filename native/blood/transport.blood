@@ -1,0 +1,64 @@
+namespace ztorrent
+
+extern service Transport {
+    fn ws(url: [u8]) -> u64 = "zt_io_ws"
+    fn ws_send(h: u64, text: [u8]) -> i32 = "zt_io_ws_send"
+    fn ws_read(h: u64, mut text: [u8]) -> i32 = "zt_io_ws_read"
+    fn tcp(address: [u8], port: u16, listen: i32) -> u64 = "zt_io_tcp"
+    fn port(listener: u64) -> u16 = "zt_io_port"
+    fn accept(listener: u64) -> u64 = "zt_io_accept"
+    fn rtc(initiator: i32) -> u64 = "zt_io_rtc"
+    fn remote(handle: u64, sdp: [u8], offer: i32) -> i32 = "zt_io_remote"
+    fn local(handle: u64, mut sdp: [u8]) -> i32 = "zt_io_local"
+    fn send(handle: u64, data: [u8]) -> i32 = "zt_io_send"
+    fn read(handle: u64, mut data: [u8]) -> i32 = "zt_io_read"
+    fn close(handle: u64) = "zt_io_close"
+}
+
+/// Connect to a literal IPv4 address. Returns zero on failure.
+@export("zt_tcp_connect")
+pub fn tcp_connect(ip: [u8], port: u16) -> u64 {
+    provide { Transport } { Transport.tcp(ip, port, 0) }
+}
+
+/// Bind a TCP listener. Accept connections with zt_tcp_accept.
+@export("zt_tcp_listen")
+pub fn tcp_listen(ip: [u8], port: u16) -> u64 {
+    provide { Transport } { Transport.tcp(ip, port, 1) }
+}
+
+/// Return the assigned port after binding to port zero.
+@export("zt_tcp_port")
+pub fn tcp_port(listener: u64) -> u16 {
+    provide { Transport } { Transport.port(listener) }
+}
+
+/// Accept one connection on a TCP listener.
+@export("zt_tcp_accept")
+pub fn tcp_accept(listener: u64) -> u64 {
+    provide { Transport } { Transport.accept(listener) }
+}
+
+/// Initiator creates the ordered data channel. Responder waits for the offer.
+@export("zt_rtc_create")
+pub fn rtc_create(initiator: i32) -> u64 {
+    provide { Transport } { Transport.rtc(initiator) }
+}
+
+/// Accept an SDP offer (1) or answer (0), including ICE candidates.
+@export("zt_rtc_remote")
+pub fn rtc_remote(handle: u64, sdp: [u8], offer: i32) -> i32 {
+    provide { Transport } { Transport.remote(handle, sdp, offer) }
+}
+
+/// Wait for local ICE candidates. Returns SDP byte count or a negative error.
+@export("zt_rtc_local")
+pub fn rtc_local(handle: u64, mut sdp: [u8]) -> i32 {
+    provide { Transport } { Transport.local(handle, mut sdp) }
+}
+
+/// Call once for each listener or connection, after all calls have returned.
+@export("zt_close")
+pub fn close(handle: u64) {
+    provide { Transport } { Transport.close(handle) }
+}

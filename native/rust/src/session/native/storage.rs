@@ -1,0 +1,595 @@
+use super::*;
+use crate::{
+    Meta,
+    meta::{blob, field, int, item, string},
+};
+#[cfg(feature = "bench")]
+use std::io::{self, IoSlice};
+use std::{
+    fs::{File, OpenOptions},
+    io::Read,
+    os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt},
+};
+use walkdir::WalkDir;
+
+#[cfg(feature = "bench")]
+pub(super) enum BenchWriter {
+    Ordinary,
+    Prehash,
+    Adaptive(Mutex<prehash::Selector>),
+    Locked(Mutex<()>),
+    Threaded(writer::Queue),
+    Grouped,
+    Vectored,
+    Mapped(Mutex<mapped::Writer>),
+}
+
+#[cfg(feature = "bench")]
+impl BenchWriter {
+    fn configured(layout: &Layout, overwrite: bool) -> Result<Self> {
+        if layout.v2.is_some() {
+            return Ok(Self::Ordinary);
+        }
+        Ok(match std::env::var("ZT_BENCH_STORAGE").as_deref() {
+            Err(std::env::VarError::NotPresent) | Ok("pwrite") => Self::Ordinary,
+            Ok("prehash") => Self::Prehash,
+            Ok("adaptive") => Self::Adaptive(Mutex::default()),
+            Ok("locked") => Self::Locked(Mutex::new(())),
+            Ok("writer") => Self::Threaded(writer::Queue::new()?),
+            Ok("grouped") => Self::Grouped,
+            Ok("pwritev") => Self::Vectored,
+            Ok(mode @ ("reserved" | "mapped" | "window")) => {
+                if overwrite || layout.files.len() != 1 {
+                    return Ok(Self::Ordinary);
+                }
+                let window = match mode {
+                    "reserved" => 0,
+                    "mapped" => layout.size,
+                    _ => 32 << 20,
+                };
+                Self::Mapped(Mutex::new(mapped::Writer::new(layout.size, window)))
+            }
+            _ => bail!("unknown benchmark storage"),
+        })
+    }
+}
+
+#[derive(serde::Serialize, PartialEq, Eq)]
+pub(super) struct Entry {
+    pub path: PathBuf,
+    pub length: usize,
+    pub offset: usize,
+}
+
+pub(super) struct Layout {
+    pub hash: Id20,
+    pub name: String,
+    pub private: bool,
+    pub trackers: Vec<String>,
+    pub web_seeds: Vec<url::Url>,
+    pub files: Vec<Entry>,
+    pub base: PathBuf,
+    pub folder: PathBuf,
+    pub piece: usize,
+    pub size: usize,
+    pub hashes: Vec<[u8; 20]>,
+    pub v2: Option<v2::Index>,
+    pub info: Vec<u8>,
+}
+
+pub(super) fn component(raw: &[u8]) -> Result<&str> {
+    let name = std::str::from_utf8(raw)?;
+    ensure!(
+        !matches!(name, "" | "." | "..") && !name.contains(['/', '\\', '\0']),
+        "invalid path component"
+    );
+    Ok(name)
+}
+
+pub(super) fn list(mut raw: &[u8], mut visit: impl FnMut(&[u8]) -> Result<()>) -> Result<()> {
+    raw = raw.strip_prefix(b"l").context("expected list")?;
+    while raw != b"e" {
+        visit(item(&mut raw, 1).context("invalid list item")?)?;
+    }
+    Ok(())
+}
+
+impl Layout {
+    pub fn parse(raw: &[u8], root: &Path) -> Result<Self> {
+        ensure!(raw.len() <= 64 << 20, "metainfo too large");
+        let info = field(raw, b"info").context("invalid torrent")?;
+        let name = component(blob(info, b"name").context("missing name")?)?.to_owned();
+        let mut folder = root.to_owned();
+        let (files, piece, size, hash, hashes, v2) =
+            if field(info, b"meta version").is_some() || field(info, b"file tree").is_some() {
+                let tree = v2::Tree::parse(info)?;
+                let (index, hashes, single) = tree.validate(info, raw, &name)?;
+                if !single {
+                    folder.push(&name);
+                }
+                let hash = if hashes.is_empty() {
+                    index.swarm()
+                } else {
+                    Id20::new(Sha1::digest(info).into())
+                };
+                (tree.files, tree.piece, tree.size, hash, hashes, Some(index))
+            } else {
+                let m = Meta::parse(raw).context("invalid torrent")?;
+                ensure!(m.layer.is_none(), "invalid v1 torrent");
+
+                let mut files = Vec::new();
+
+                if let Some(raw) = field(m.info, b"files") {
+                    folder.push(&name);
+                    let mut offset = 0;
+                    let mut seen = HashSet::new();
+                    list(raw, |f| {
+                        let mut path = PathBuf::new();
+                        list(field(f, b"path").context("missing path")?, |mut part| {
+                            path.push(component(string(&mut part).context("invalid path")?)?);
+                            Ok(())
+                        })?;
+                        ensure!(
+                            !path.as_os_str().is_empty() && seen.insert(path.clone()),
+                            "invalid or duplicate path"
+                        );
+                        let length = int(f, b"length").context("missing length")?;
+                        files.push(Entry {
+                            path,
+                            length,
+                            offset,
+                        });
+                        offset += length;
+                        Ok(())
+                    })?;
+                } else {
+                    files.push(Entry {
+                        path: name.clone().into(),
+                        length: m.size,
+                        offset: 0,
+                    });
+                }
+                let hashes = m
+                    .hashes
+                    .context("expected v1 hashes")?
+                    .chunks_exact(20)
+                    .map(|h| h.try_into().unwrap())
+                    .collect();
+                (files, m.piece, m.size, Id20::new(m.swarm), hashes, None)
+            };
+        let mut trackers = Vec::new();
+        let mut push = |b: &[u8]| {
+            if let Ok(url) = std::str::from_utf8(b)
+                && trackers.len() < 64
+                && !trackers.iter().any(|u| u == url)
+            {
+                trackers.push(url.to_owned());
+            }
+        };
+        if let Some(url) = blob(raw, b"announce") {
+            push(url);
+        }
+        if let Some(tiers) = field(raw, b"announce-list") {
+            list(tiers, |tier| {
+                list(tier, |mut value| {
+                    if let Some(url) = string(&mut value) {
+                        push(url);
+                    }
+                    Ok(())
+                })
+            })?;
+        }
+        Ok(Self {
+            hash,
+            name,
+            files,
+            base: root.to_owned(),
+            folder,
+            private: int(info, b"private") == Some(1),
+            trackers,
+            web_seeds: webseed::parse(raw)?,
+            piece,
+            size,
+            hashes,
+            v2,
+            info: info.to_vec(),
+        })
+    }
+
+    pub fn count(&self) -> usize {
+        self.v2
+            .as_ref()
+            .map_or(self.hashes.len(), |v| v.pieces.len())
+    }
+    pub fn other_swarm(&self) -> Option<Id20> {
+        self.v2
+            .as_ref()
+            .map(v2::Index::swarm)
+            .filter(|h| *h != self.hash)
+    }
+    pub fn magnet(&self) -> Result<String> {
+        let mut magnet = Magnet::new(
+            (!self.hashes.is_empty()).then_some(self.hash),
+            self.v2.as_ref().map(|v| v.id),
+            Vec::new(),
+            None,
+        )?
+        .to_string();
+        let mut params = url::form_urlencoded::Serializer::new(String::new());
+        for url in &self.trackers {
+            params.append_pair("tr", url);
+        }
+        for url in &self.web_seeds {
+            params.append_pair("ws", url.as_str());
+        }
+        let params = params.finish();
+        if !params.is_empty() {
+            magnet.push('&');
+            magnet.push_str(&params);
+        }
+        Ok(magnet)
+    }
+    pub fn public_path(&self, index: usize) -> PathBuf {
+        self.folder
+            .strip_prefix(&self.base)
+            .expect("layout under base")
+            .join(&self.files[index].path)
+    }
+    pub fn describe(&self, value: &mut Value) {
+        value["web_seed_count"] = json!(self.web_seeds.len());
+        value["version"] = json!(match (&self.v2, self.hashes.is_empty()) {
+            (None, _) => "v1",
+            (Some(_), true) => "v2",
+            _ => "hybrid",
+        });
+        if let Some(v) = &self.v2 {
+            value["hash_v2"] = json!(v.id.as_string());
+        }
+    }
+    pub fn len(&self, i: usize) -> usize {
+        let start = i * self.piece;
+        let end = if self.v2.is_some() {
+            let f = &self.files[self.files.partition_point(|f| f.offset + f.length <= start)];
+            f.offset + f.length
+        } else {
+            self.size
+        };
+        self.piece.min(end - start)
+    }
+    // JS peers can request the alignment gap as part of the preceding piece.
+    pub fn wire_len(&self, i: usize) -> usize {
+        self.v2
+            .as_ref()
+            .map_or_else(|| self.len(i), |v| self.piece.min(v.end - i * self.piece))
+    }
+    pub fn valid(&self, i: usize, data: &[u8]) -> bool {
+        if data.len() != self.len(i) {
+            return false;
+        }
+        if let Some(v) = &self.v2 {
+            let leaves = if v.short.contains(&i) {
+                data.len().div_ceil(BLOCK).next_power_of_two()
+            } else {
+                self.piece / BLOCK
+            };
+            if crate::meta::root(data, BLOCK, leaves, [0; 32]) != v.pieces[i] {
+                return false;
+            }
+            if self.hashes.is_empty() {
+                return true;
+            }
+            return v2::padded_sha1(data, self.wire_len(i)) == self.hashes[i];
+        }
+        Sha1::digest(data)[..] == self.hashes[i]
+    }
+    pub fn inspect(&self) -> Value {
+        let mut value = json!({"hash":self.hash.as_string(),"name":self.name,"private":self.private,"files":self.files,"folder":self.folder});
+        self.describe(&mut value);
+        value
+    }
+    pub fn ranges(
+        &self,
+        offset: usize,
+        len: usize,
+        mut visit: impl FnMut(usize, u64, std::ops::Range<usize>) -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
+        let mut i = self
+            .files
+            .partition_point(|f| f.offset + f.length <= offset);
+        let mut done = 0;
+        while done < len {
+            let f = &self.files[i];
+            let local = offset + done - f.offset;
+            let end = len.min(done + f.length - local);
+            if end > done {
+                visit(i, local as u64, done..end)?;
+            }
+            done = end;
+            i += 1;
+        }
+        Ok(())
+    }
+}
+
+pub(super) struct Store {
+    chunks: Option<chunks::Chunks>,
+    pub layout: Layout,
+    pub files: Vec<File>,
+    #[cfg(feature = "bench")]
+    pub writer: BenchWriter,
+}
+
+impl Store {
+    pub fn custom(layout: Layout, chunks: chunks::Chunks) -> Self {
+        Self {
+            layout,
+            chunks: Some(chunks),
+            files: Vec::new(),
+            #[cfg(feature = "bench")]
+            writer: BenchWriter::Ordinary,
+        }
+    }
+    pub fn open(root: &Path, layout: Layout, overwrite: bool) -> Result<Self> {
+        let mut files = Vec::new();
+        let mut unique = HashSet::new();
+        for entry in &layout.files {
+            let path = layout.folder.join(&entry.path);
+            let mut parent = root.to_owned();
+            for component in path.parent().unwrap().strip_prefix(root)?.components() {
+                parent.push(component);
+                if !parent.try_exists()? {
+                    std::fs::create_dir(&parent)?;
+                }
+                ensure!(
+                    parent.symlink_metadata()?.is_dir(),
+                    "unsafe parent directory"
+                );
+            }
+            let file = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .create_new(!overwrite)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                .open(&path)
+                .with_context(|| format!("opening {}", path.display()))?;
+            let stat = file.metadata()?;
+            ensure!(
+                stat.is_file() && stat.nlink() == 1 && unique.insert((stat.dev(), stat.ino())),
+                "invalid or shared file"
+            );
+            ensure!(
+                stat.len() <= entry.length as u64,
+                "existing file exceeds declared length"
+            );
+            files.push(file);
+        }
+        Ok(Self {
+            #[cfg(feature = "bench")]
+            writer: BenchWriter::configured(&layout, overwrite)?,
+            chunks: None,
+            layout,
+            files,
+        })
+    }
+    pub fn read(&self, offset: usize, buf: &mut [u8]) -> std::io::Result<()> {
+        if let Some(chunks) = &self.chunks {
+            return chunks.read(&self.layout, offset, buf);
+        }
+        self.layout.ranges(offset, buf.len(), |i, pos, range| {
+            self.files[i].read_exact_at(&mut buf[range], pos)
+        })
+    }
+    pub fn write(&self, offset: usize, buf: &[u8]) -> std::io::Result<()> {
+        if let Some(chunks) = &self.chunks {
+            return chunks.write(&self.layout, offset, buf);
+        }
+        #[cfg(feature = "bench")]
+        if let BenchWriter::Mapped(writer) = &self.writer {
+            return writer.lock().write(&self.files[0], offset, buf);
+        }
+        self.layout.ranges(offset, buf.len(), |i, pos, range| {
+            #[cfg(feature = "bench")]
+            WRITES.fetch_add(1, Ordering::Relaxed);
+            self.files[i].write_all_at(&buf[range], pos)
+        })
+    }
+
+    #[cfg(feature = "bench")]
+    pub fn write_run(&self, mut offset: usize, bufs: &mut [IoSlice<'_>]) -> io::Result<()> {
+        if matches!(self.writer, BenchWriter::Vectored) && bufs.len() > 1 {
+            let i = self
+                .layout
+                .files
+                .partition_point(|f| f.offset + f.length <= offset);
+            let entry = &self.layout.files[i];
+            let local = offset - entry.offset;
+            if bufs.iter().map(|b| b.len()).sum::<usize>() <= entry.length - local {
+                return write_all_vectored_at(bufs, local as i64, |parts, at| {
+                    WRITES.fetch_add(1, Ordering::Relaxed);
+                    nix::sys::uio::pwritev(&self.files[i], parts, at).map_err(Into::into)
+                });
+            }
+        }
+        // Pieces crossing file boundaries retain the ordinary range splitting.
+        for buf in bufs {
+            self.write(offset, buf)?;
+            offset += buf.len();
+        }
+        Ok(())
+    }
+}
+
+#[cfg(feature = "bench")]
+fn write_all_vectored_at(
+    mut bufs: &mut [IoSlice<'_>],
+    mut offset: i64,
+    mut write: impl FnMut(&[IoSlice<'_>], i64) -> io::Result<usize>,
+) -> io::Result<()> {
+    while !bufs.is_empty() {
+        match write(bufs, offset) {
+            Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+            Ok(n) => {
+                IoSlice::advance_slices(&mut bufs, n);
+                offset += n as i64;
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+#[cfg(feature = "bench")]
+static WRITES: AtomicUsize = AtomicUsize::new(0);
+
+#[cfg(feature = "bench")]
+#[unsafe(no_mangle)]
+extern "C" fn zt_bench_writes() -> usize {
+    WRITES.load(Ordering::Relaxed)
+}
+
+pub(super) fn encode(out: &mut Vec<u8>, b: &[u8]) {
+    out.extend_from_slice(format!("{}:", b.len()).as_bytes());
+    out.extend_from_slice(b);
+}
+
+pub(super) fn envelope(info: &[u8], trackers: &[String]) -> Vec<u8> {
+    let mut out = vec![b'd'];
+    if let Some(first) = trackers.first() {
+        out.extend_from_slice(b"8:announce");
+        encode(&mut out, first.as_bytes());
+        out.extend_from_slice(b"13:announce-listl");
+        for url in trackers {
+            out.push(b'l');
+            encode(&mut out, url.as_bytes());
+            out.push(b'e');
+        }
+        out.push(b'e');
+    }
+    out.extend_from_slice(b"4:info");
+    out.extend_from_slice(info);
+    out.push(b'e');
+    out
+}
+
+pub(super) fn create(
+    path: &Path,
+    piece: usize,
+    trackers: &[String],
+    cancel: &CancellationToken,
+) -> Result<Vec<u8>> {
+    ensure!(
+        (BLOCK..=16 << 20).contains(&piece) && piece.is_power_of_two(),
+        "invalid piece length"
+    );
+    let mut info = vec![b'd'];
+    let folder = path.is_dir();
+    if folder {
+        info.extend_from_slice(b"5:filesl");
+    }
+    let mut hashes = Vec::new();
+    let mut buffer = vec![0; piece];
+    let mut used = 0;
+    for entry in WalkDir::new(path).sort_by_file_name() {
+        let entry = entry?;
+        if entry.file_type().is_dir() {
+            continue;
+        }
+        ensure!(entry.file_type().is_file(), "expected regular seed file");
+        let mut f = File::open(entry.path())?;
+        let mut left = f.metadata()?.len();
+        if folder {
+            info.push(b'd');
+        }
+        info.extend_from_slice(format!("6:lengthi{left}e").as_bytes());
+        if folder {
+            info.extend_from_slice(b"4:pathl");
+            for part in entry.path().strip_prefix(path)?.iter() {
+                encode(
+                    &mut info,
+                    part.to_str().context("invalid filename")?.as_bytes(),
+                );
+            }
+            info.extend_from_slice(b"ee");
+        }
+        while left > 0 {
+            ensure!(!cancel.is_cancelled(), "session cancelled");
+            let n = (piece - used).min(left as usize);
+            f.read_exact(&mut buffer[used..used + n])?;
+            used += n;
+            left -= n as u64;
+            if used == piece {
+                hashes.extend_from_slice(&Sha1::digest(&buffer));
+                used = 0;
+            }
+            ensure!(info.len() + hashes.len() <= 64 << 20, "metainfo too large");
+        }
+    }
+    if used > 0 {
+        hashes.extend_from_slice(&Sha1::digest(&buffer[..used]));
+    }
+    if folder {
+        info.push(b'e');
+    }
+    info.extend_from_slice(b"4:name");
+    encode(
+        &mut info,
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .context("invalid name")?
+            .as_bytes(),
+    );
+    info.extend_from_slice(format!("12:piece lengthi{piece}e6:pieces").as_bytes());
+    encode(&mut info, &hashes);
+    info.push(b'e');
+    Ok(envelope(&info, trackers))
+}
+
+#[cfg(all(test, feature = "bench"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vectored_write_retries_interrupts_and_short_writes() {
+        let mut buffers = [
+            IoSlice::new(b"abc"),
+            IoSlice::new(b"defg"),
+            IoSlice::new(b"h"),
+        ];
+        let mut steps = [
+            Err(io::Error::from(io::ErrorKind::Interrupted)),
+            Ok(2),
+            Ok(5),
+            Ok(1),
+        ]
+        .into_iter();
+        let mut written = Vec::new();
+        write_all_vectored_at(&mut buffers, 100, |pending, at| {
+            assert_eq!(at, 100 + written.len() as i64);
+            let remaining: Vec<u8> = pending.iter().flat_map(|b| b.iter().copied()).collect();
+            assert_eq!(remaining, b"abcdefgh"[written.len()..]);
+            let n = steps.next().unwrap()?;
+            written.extend_from_slice(&remaining[..n]);
+            Ok(n)
+        })
+        .unwrap();
+        assert_eq!(written, b"abcdefgh");
+    }
+
+    #[test]
+    fn vectored_write_propagates_stalls_and_disk_errors() {
+        let mut buffers = [IoSlice::new(b"ab"), IoSlice::new(b"cd")];
+        let stalled = write_all_vectored_at(&mut buffers, 0, |_, _| Ok(0)).unwrap_err();
+        assert_eq!(stalled.kind(), io::ErrorKind::WriteZero);
+        let full = write_all_vectored_at(&mut buffers, 0, |_, at| {
+            if at == 0 {
+                Ok(3)
+            } else {
+                Err(io::Error::from_raw_os_error(libc::ENOSPC))
+            }
+        })
+        .unwrap_err();
+        assert_eq!(full.raw_os_error(), Some(libc::ENOSPC));
+    }
+}

@@ -1,4 +1,6 @@
+/* global FileList */
 import path from 'path'
+
 import {
   createTorrent,
   parseInput,
@@ -13,14 +15,11 @@ import {
   ZTorrentCore,
   VERSION_STR,
   Torrent,
-  FileIterator,
-  Peer,
-  RarityMap,
-  WebConn,
-  ServerBase,
   type ZTorrentCoreOpts,
   type TorrentOpts,
 } from '@z-torrent/core'
+import type { TorrentClient } from './shared-client.js'
+import { NativeClient, type NativeOptions } from './native-client.js'
 import { createNodePlatformAdapter } from './platform.js'
 import { ConnPool } from './lib/conn-pool.js'
 
@@ -39,6 +38,7 @@ export type SeedOpts = TorrentOpts &
 type ParseInputInput = Parameters<typeof parseInput>[0]
 
 export class ZTorrent extends ZTorrentCore {
+  readonly engine = 'js' as const
   static readonly WEBRTC_SUPPORT: boolean = SimplePeerLite.WEBRTC_SUPPORT
   static readonly UTP_SUPPORT: boolean = ConnPool.UTP_SUPPORT
   static readonly VERSION: string = VERSION
@@ -182,4 +182,26 @@ function isReadable(obj: unknown): boolean {
 
 function isFileList(obj: unknown): boolean {
   return typeof FileList !== 'undefined' && obj instanceof FileList
+}
+
+export type { TorrentClient, ClientFile, ClientTorrent } from './shared-client.js'
+export { NativeClient, type NativeOptions }
+export { NativeSession } from './native-session.js'
+export { NativeTorrent } from './native-torrent.js'
+export { NativeFile } from './native-file.js'
+
+export type ClientOptions = ZTorrentNodeOpts & {
+  engine?: 'js' | 'rust'
+  native?: NativeOptions
+}
+
+/** Create a Node client with the JS engine by default or the native Rust engine. */
+export function createClient(options: ClientOptions & { engine: 'rust' }): NativeClient
+export function createClient(options?: ClientOptions & { engine?: 'js' }): ZTorrent
+export function createClient(options: ClientOptions): TorrentClient
+export function createClient(options: ClientOptions = {}): TorrentClient {
+  const { engine = 'js', native, ...opts } = options
+  if (engine === 'rust') return new NativeClient({ ...opts, native })
+  if (engine !== 'js') throw new Error('Unknown torrent engine')
+  return new ZTorrent(opts)
 }

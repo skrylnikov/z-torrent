@@ -1,0 +1,39 @@
+{
+  "bytes": 33554449,
+  "piece": 262144,
+  "samples": {
+    "rakshasa": [
+      {
+        "elapsed": 3.91349,
+        "upload_cpu": 0.035594,
+        "download_cpu": 0.061585,
+        "seed_setup": 0.0156953,
+        "seed_setup_cpu": 0.01576
+      },
+      {
+        "elapsed": 4.25228,
+        "upload_cpu": 0.036215,
+        "download_cpu": 0.065367,
+        "seed_setup": 0.0166846,
+        "seed_setup_cpu": 0.017892
+      }
+    ],
+    "rust-native": [
+      {
+        "elapsed": 2.6917757079936564,
+        "upload_cpu": 0.052518999999999996,
+        "download_cpu": 0.169682,
+        "seed_setup": 0.01670862501487136,
+        "seed_setup_cpu": 0.016759999999999997
+      },
+      {
+        "elapsed": 2.6905272920266725,
+        "upload_cpu": 0.047003,
+        "download_cpu": 0.178285,
+        "seed_setup": 0.01918029203079641,
+        "seed_setup_cpu": 0.017016000000000003
+      }
+    ]
+  },
+  "download_mbps": 100
+}

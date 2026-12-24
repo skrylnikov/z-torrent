@@ -1,0 +1,144 @@
+{
+  "bytes": 2147483665,
+  "piece": 262144,
+  "samples": {
+    "rust-session": [
+      {
+        "elapsed": 3.5058611670392565,
+        "upload_cpu": 2.8920019999999997,
+        "download_cpu": 4.616708999999999,
+        "seed_setup": 0.8510362079832703,
+        "seed_setup_cpu": 0.850872
+      },
+      {
+        "elapsed": 3.518353124964051,
+        "upload_cpu": 2.7739219999999998,
+        "download_cpu": 4.618676,
+        "seed_setup": 0.8421812500455417,
+        "seed_setup_cpu": 0.842126
+      },
+      {
+        "elapsed": 3.601178125012666,
+        "upload_cpu": 2.81651,
+        "download_cpu": 4.694257,
+        "seed_setup": 0.8592266659834422,
+        "seed_setup_cpu": 0.858986
+      },
+      {
+        "elapsed": 3.5215918329777196,
+        "upload_cpu": 2.736592,
+        "download_cpu": 4.59355,
+        "seed_setup": 0.8698632500017993,
+        "seed_setup_cpu": 0.869666
+      },
+      {
+        "elapsed": 3.55716233298881,
+        "upload_cpu": 2.820744,
+        "download_cpu": 4.655778,
+        "seed_setup": 0.859530666959472,
+        "seed_setup_cpu": 0.8592230000000001
+      }
+    ],
+    "rust-prepared": [
+      {
+        "elapsed": 0.45004120899830014,
+        "upload_cpu": 0.28862699999999997,
+        "download_cpu": 1.358135,
+        "seed_setup": 0.4003750419942662,
+        "seed_setup_cpu": 1.0297239999999999
+      },
+      {
+        "elapsed": 0.4495506670209579,
+        "upload_cpu": 0.28037200000000007,
+        "download_cpu": 1.3492300000000002,
+        "seed_setup": 0.4045290839858353,
+        "seed_setup_cpu": 1.033389
+      },
+      {
+        "elapsed": 0.5416418749955483,
+        "upload_cpu": 0.2849600000000001,
+        "download_cpu": 1.411092,
+        "seed_setup": 0.4212780420202762,
+        "seed_setup_cpu": 1.0651920000000001
+      },
+      {
+        "elapsed": 0.44757720798952505,
+        "upload_cpu": 0.2688490000000001,
+        "download_cpu": 1.343035,
+        "seed_setup": 0.40987233398482203,
+        "seed_setup_cpu": 1.041581
+      },
+      {
+        "elapsed": 0.4969582080375403,
+        "upload_cpu": 0.289509,
+        "download_cpu": 1.3841480000000002,
+        "seed_setup": 0.4009669999941252,
+        "seed_setup_cpu": 1.0331359999999998
+      }
+    ],
+    "rust": [
+      {
+        "elapsed": 0.7129884160240181,
+        "upload_cpu": 1.166839,
+        "download_cpu": 1.382466
+      },
+      {
+        "elapsed": 0.7722013749880716,
+        "upload_cpu": 1.267755,
+        "download_cpu": 1.385578
+      },
+      {
+        "elapsed": 0.6832642499939539,
+        "upload_cpu": 1.152723,
+        "download_cpu": 1.357872
+      },
+      {
+        "elapsed": 0.7124772910028696,
+        "upload_cpu": 1.174071,
+        "download_cpu": 1.393811
+      },
+      {
+        "elapsed": 0.7024660839815624,
+        "upload_cpu": 1.16202,
+        "download_cpu": 1.377356
+      }
+    ],
+    "rust-native": [
+      {
+        "elapsed": 0.6063253750326112,
+        "upload_cpu": 0.41221299999999994,
+        "download_cpu": 1.8941450000000002,
+        "seed_setup": 0.8969643749878742,
+        "seed_setup_cpu": 0.896733
+      },
+      {
+        "elapsed": 0.6486728749587201,
+        "upload_cpu": 0.417427,
+        "download_cpu": 1.873772,
+        "seed_setup": 0.8934823750169016,
+        "seed_setup_cpu": 0.893285
+      },
+      {
+        "elapsed": 0.6589240000466816,
+        "upload_cpu": 0.409814,
+        "download_cpu": 1.9441430000000002,
+        "seed_setup": 0.90212054195581,
+        "seed_setup_cpu": 0.9019079999999999
+      },
+      {
+        "elapsed": 0.6908553329994902,
+        "upload_cpu": 0.4612780000000001,
+        "download_cpu": 1.953767,
+        "seed_setup": 0.9315602909773588,
+        "seed_setup_cpu": 0.928784
+      },
+      {
+        "elapsed": 0.6623158330330625,
+        "upload_cpu": 0.40754200000000007,
+        "download_cpu": 1.9003910000000002,
+        "seed_setup": 0.9017045000218786,
+        "seed_setup_cpu": 0.9015660000000001
+      }
+    ]
+  }
+}

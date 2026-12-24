@@ -237,6 +237,9 @@ export class Peer extends EventEmitter {
 
   setThrottlePipes(): void {
     const self = this
+    const socket =
+      this.type === TYPE_TCP_INCOMING || this.type === TYPE_TCP_OUTGOING ? this.conn : null
+    const flush = (): void => socket.uncork()
     pipeline(
       this.conn,
       this.throttleGroups!.down.throttle(),
@@ -259,7 +262,15 @@ export class Peer extends EventEmitter {
         ): void {
           self.emit('upload', chunk.length)
           if (self.destroyed) return
-          callback(null, chunk)
+          if (socket?.writableCorked !== 0) return callback(null, chunk)
+
+          // Let streamx forward the header and payload before flushing the TCP write.
+          socket.cork()
+          try {
+            callback(null, chunk)
+          } finally {
+            queueMicrotask(flush)
+          }
         },
       }),
       this.conn
