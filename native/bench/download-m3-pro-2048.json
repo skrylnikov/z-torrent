@@ -1,0 +1,87 @@
+{
+  "bytes": 2147483665,
+  "piece": 262144,
+  "samples": {
+    "base->queue": [
+      {
+        "elapsed": 2.5314165829999995,
+        "upload_cpu": 3.361973,
+        "download_cpu": 4.270944
+      },
+      {
+        "elapsed": 2.290752958,
+        "upload_cpu": 3.28461,
+        "download_cpu": 4.504985
+      },
+      {
+        "elapsed": 2.761068667,
+        "upload_cpu": 3.465351,
+        "download_cpu": 4.590971
+      },
+      {
+        "elapsed": 2.878341791,
+        "upload_cpu": 3.420664,
+        "download_cpu": 4.373464
+      },
+      {
+        "elapsed": 2.782399834,
+        "upload_cpu": 3.420179,
+        "download_cpu": 4.756444
+      }
+    ],
+    "base->node": [
+      {
+        "elapsed": 2.185669417,
+        "upload_cpu": 3.131614,
+        "download_cpu": 4.467318
+      },
+      {
+        "elapsed": 2.6231269160000004,
+        "upload_cpu": 3.433125,
+        "download_cpu": 5.155032
+      },
+      {
+        "elapsed": 4.194958165999999,
+        "upload_cpu": 3.454402,
+        "download_cpu": 5.108278
+      },
+      {
+        "elapsed": 2.884176209,
+        "upload_cpu": 3.176858,
+        "download_cpu": 4.437916
+      },
+      {
+        "elapsed": 3.6538904160000003,
+        "upload_cpu": 3.405596,
+        "download_cpu": 4.786492
+      }
+    ],
+    "base": [
+      {
+        "elapsed": 2.1092016250000003,
+        "upload_cpu": 2.962772,
+        "download_cpu": 3.843056
+      },
+      {
+        "elapsed": 2.90103375,
+        "upload_cpu": 3.909519,
+        "download_cpu": 5.203258
+      },
+      {
+        "elapsed": 3.295159833,
+        "upload_cpu": 4.027969,
+        "download_cpu": 5.510563
+      },
+      {
+        "elapsed": 2.716525709,
+        "upload_cpu": 3.566264,
+        "download_cpu": 4.237024
+      },
+      {
+        "elapsed": 2.421761041,
+        "upload_cpu": 3.482408,
+        "download_cpu": 4.410036
+      }
+    ]
+  }
+}

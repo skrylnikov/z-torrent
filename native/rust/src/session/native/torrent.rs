@@ -1,0 +1,679 @@
+use super::*;
+use librqbit_tracker_comms::{TorrentStatsProvider, TrackerCommsStats, TrackerCommsStatsState};
+use network::Endpoint;
+use scheduler::{Picker, Uploads};
+use std::ops::Range;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use tokio::sync::Notify;
+
+#[derive(Default)]
+pub(super) struct Traffic {
+    pub transport: &'static str,
+    pub down: AtomicU64,
+    pub up: AtomicU64,
+    pub window: AtomicUsize,
+    pub fast: bool,
+    pub mse: bool,
+}
+
+pub(super) struct Progress {
+    pub selected: Option<HashSet<usize>>,
+    pub verified: Vec<bool>,
+    pub bits: Vec<u8>,
+    wanted: Vec<bool>,
+    pub picker: Picker,
+    pub spans: Vec<selection::Span>,
+    pub uploads: Uploads,
+    left: usize,
+    last_event: Option<Instant>,
+    pub bytes: usize,
+    file_progress: Vec<usize>,
+    pub active: Option<CancellationToken>,
+    pub error: Option<String>,
+    pub peers: HashMap<network::Endpoint, Arc<Traffic>>,
+}
+
+pub(super) struct Torrent {
+    pub id: usize,
+    pub raw: Vec<u8>,
+    pub stamps: Option<Mutex<Vec<resume::Stamp>>>,
+    pub resume_bits: Option<Vec<Option<bool>>>,
+    resumed: usize,
+    checked: usize,
+    pub memory: Arc<memory::Memory>,
+    pub store: Store,
+    pub events: Arc<events::Events>,
+    pub meter: events::Meter,
+    pub received: AtomicU64,
+    pub addresses: tokio::sync::watch::Sender<network::Addresses>,
+    pub progress: Mutex<Progress>,
+    pub changed: Notify,
+    pub piece_ready: Notify,
+    pub work: Notify,
+    pub pex: pex::Swarm,
+    pub contested: Notify,
+    pub uploaded: AtomicU64,
+    pub removed: CancellationToken,
+    pub writes: parking_lot::RwLock<()>,
+    pub have: tokio::sync::broadcast::Sender<usize>,
+}
+
+impl Progress {
+    pub fn suggest(&mut self, i: usize) {
+        self.picker.suggest(i);
+    }
+    pub fn strategy(&self) -> Strategy {
+        self.picker.strategy()
+    }
+
+    pub fn availability(&mut self, i: usize, added: bool) {
+        self.picker
+            .availability(i, added, self.wanted[i] && !self.verified[i]);
+    }
+
+    pub fn finished(&self) -> bool {
+        self.left == 0
+    }
+    pub fn select(&mut self, layout: &Layout, selected: Option<HashSet<usize>>) -> Result<()> {
+        self.wanted.fill(selected.is_none());
+        if let Some(files) = &selected {
+            for &i in files {
+                let f = layout.files.get(i).context("invalid file index")?;
+                if f.length > 0 {
+                    self.wanted
+                        [f.offset / layout.piece..(f.offset + f.length).div_ceil(layout.piece)]
+                        .fill(true);
+                }
+            }
+        }
+        self.selected = selected;
+        for span in &self.spans {
+            self.wanted[span.range()].fill(span.priority.is_some());
+        }
+        self.picker.priority = self
+            .spans
+            .iter()
+            .copied()
+            .filter(|s| s.priority.unwrap_or(0) > 0)
+            .collect();
+        self.picker
+            .priority
+            .sort_by_key(|s| std::cmp::Reverse(s.priority));
+        self.picker.reset(&self.wanted, &self.verified);
+        self.left = self
+            .wanted
+            .iter()
+            .zip(&self.verified)
+            .enumerate()
+            .filter(|(_, (w, h))| **w && !**h)
+            .map(|(i, _)| layout.len(i))
+            .sum();
+        Ok(())
+    }
+
+    fn mark(&mut self, layout: &Layout, i: usize) {
+        self.verified[i] = true;
+        self.bits[i / 8] |= 128 >> (i % 8);
+        self.bytes += layout.len(i);
+        if self.wanted[i] {
+            self.left -= layout.len(i);
+        }
+        layout
+            .ranges(i * layout.piece, layout.len(i), |file, _, range| {
+                self.file_progress[file] += range.len();
+                Ok(())
+            })
+            .expect("valid file ranges");
+    }
+}
+
+impl Torrent {
+    pub fn new(
+        id: usize,
+        raw: Vec<u8>,
+        store: Store,
+        peers: Vec<SocketAddr>,
+        selected: Option<HashSet<usize>>,
+        strategy: Strategy,
+        removed: CancellationToken,
+    ) -> Result<Self> {
+        let l = &store.layout;
+        let n = l.count();
+        let mut p = Progress {
+            selected: None,
+            verified: vec![false; n],
+            bits: vec![0; n.div_ceil(8)],
+            wanted: vec![false; n],
+            picker: Picker::new(n, strategy),
+            spans: Vec::new(),
+            uploads: Uploads::default(),
+            left: 0,
+            last_event: None,
+            bytes: 0,
+            file_progress: vec![0; l.files.len()],
+            active: None,
+            error: None,
+            peers: HashMap::new(),
+        };
+        p.select(l, selected)?;
+        Ok(Self {
+            id,
+            raw,
+            stamps: None,
+            resume_bits: None,
+            resumed: 0,
+            checked: 0,
+            memory: memory::Memory::new(64 << 20, 0),
+            store,
+            events: Arc::default(),
+            meter: events::Meter::default(),
+            received: AtomicU64::new(0),
+            addresses: tokio::sync::watch::channel(network::Addresses {
+                manual: peers,
+                ..Default::default()
+            })
+            .0,
+            progress: Mutex::new(p),
+            changed: Notify::new(),
+            piece_ready: Notify::new(),
+            work: Notify::new(),
+            pex: pex::Swarm::default(),
+            contested: Notify::new(),
+            uploaded: AtomicU64::new(0),
+            removed,
+            writes: parking_lot::RwLock::new(()),
+            have: tokio::sync::broadcast::channel(1024).0,
+        })
+    }
+
+    pub fn scan(&mut self, created: bool) -> Result<()> {
+        let l = &self.store.layout;
+        let mut buf = Vec::new();
+        let resume = self.resume_bits.take();
+        let p = self.progress.get_mut();
+        for i in 0..l.count() {
+            ensure!(!self.removed.is_cancelled(), "session closed");
+            if let Some(verified) = resume.as_ref().and_then(|r| r[i]) {
+                if !verified {
+                    continue;
+                }
+                self.resumed += 1;
+            } else if !created {
+                self.checked += 1;
+                buf.resize(l.len(i), 0);
+                let data = buf.as_mut_slice();
+                match self.store.read(i * l.piece, data) {
+                    Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => continue,
+                    Err(e) => return Err(e.into()),
+                    Ok(()) if !l.valid(i, data) => continue,
+                    Ok(()) => (),
+                }
+            }
+            if p.wanted[i] {
+                p.picker.take(i);
+            }
+            p.mark(l, i);
+        }
+        Ok(())
+    }
+
+    pub fn stats(&self) -> Value {
+        let mut value = json!({"id": self.id});
+        value["stats"] = self.counters(&self.progress.lock());
+        value
+    }
+
+    fn counters(&self, p: &Progress) -> Value {
+        let l = &self.store.layout;
+        let state = if p.error.is_some() {
+            "error"
+        } else if p.active.is_none() {
+            "paused"
+        } else {
+            "live"
+        };
+        let (down, up) = self.meter.rates();
+        let received = self.received.load(Relaxed);
+        let uploaded = self.uploaded.load(Relaxed);
+        let ratio = uploaded as f64
+            / if received == 0 {
+                l.size as f64
+            } else {
+                received as f64
+            };
+        let eta = if p.finished() {
+            Some(0)
+        } else if down == 0 || p.active.is_none() || p.error.is_some() {
+            None
+        } else {
+            Some((p.left as u64).div_ceil(down))
+        };
+        json!({"resumed_pieces":self.resumed,"checked_pieces":self.checked,"state":state,"finished":p.finished(),"error":p.error,"file_progress":p.file_progress,
+            "progress_bytes":p.bytes,"total_bytes":l.size,"uploaded_bytes":uploaded,"received_bytes":received,"download_bps":down,"upload_bps":up,
+            "ratio":ratio,"eta_seconds":eta,"remaining_bytes":p.left,"num_peers":p.peers.len()})
+    }
+
+    pub fn summary(&self, details: bool) -> Value {
+        let l = &self.store.layout;
+        let p = self.progress.lock();
+        let mut value = json!({"id":self.id,"hash":l.hash.as_string(),"name":l.name,
+            "strategy":p.strategy()});
+        value["stats"] = self.counters(&p);
+        l.describe(&mut value);
+        if details {
+            value["files"] = json!(l.files);
+            value["folder"] = json!(l.folder);
+            value["only_files"] = json!(p.selected);
+            value["piece_length"] = json!(l.piece);
+            value["piece_count"] = json!(l.count());
+            value["piece_ranges"] = json!(p.spans);
+            value["critical"] = json!(p.picker.critical);
+            value["read_ahead"] = json!(p.picker.ahead.range().map(|r| [r.start, r.end - 1]));
+        }
+        value
+    }
+
+    pub fn peer_stats(&self) -> Value {
+        let p = self.progress.lock();
+        let mut peers = serde_json::Map::new();
+        for (addr, stats) in &p.peers {
+            peers.insert(
+                addr.to_string(),
+                json!({
+                    "state": "live",
+                    "conn_kind": stats.transport,
+                    "fast": stats.fast,
+                    "mse": stats.mse,
+                    "request_window": stats.window.load(Relaxed),
+                    "counters": {
+                        "fetched_bytes": stats.down.load(Relaxed),
+                        "uploaded_bytes": stats.up.load(Relaxed)
+                    }
+                }),
+            );
+        }
+        let addresses = self.addresses.borrow();
+        json!({"peers":peers,"manual":addresses.manual,"suppressed":addresses.blocked})
+    }
+
+    pub fn notify_state_change(&self) {
+        self.changed.notify_waiters();
+        self.piece_ready.notify_waiters();
+    }
+
+    pub async fn wait(&self, signal: &Notify, ready: impl Fn(&Progress) -> bool) -> Result<()> {
+        loop {
+            let changed = signal.notified();
+            {
+                let p = self.progress.lock();
+                ensure!(!self.removed.is_cancelled(), "torrent removed");
+                if let Some(e) = &p.error {
+                    bail!("{e}");
+                }
+                if ready(&p) {
+                    return Ok(());
+                }
+            }
+            changed.await;
+        }
+    }
+
+    pub async fn read(&self, file: usize, offset: u64, length: usize) -> Result<Vec<u8>> {
+        ensure!(length <= 8 << 20, "read exceeds 8 MiB");
+        let l = &self.store.layout;
+        let f = l.files.get(file).context("invalid file index")?;
+        let offset = usize::try_from(offset)?;
+        ensure!(offset <= f.length, "offset past end of file");
+        let len = length.min(f.length - offset);
+        if len == 0 {
+            return Ok(Vec::new());
+        }
+        let start = f.offset + offset;
+        self.await_range(file, start, len, false).await?;
+        let mut buf = vec![0; len];
+        self.memory.read(self, start, &mut buf)?;
+        Ok(buf)
+    }
+
+    pub fn selected(&self, file: usize, span: &Range<usize>) -> bool {
+        let p = self.progress.lock();
+        let base = p.selected.as_ref().is_none_or(|s| s.contains(&file));
+        if p.spans.is_empty() || span.is_empty() {
+            return base;
+        }
+        let l = &self.store.layout;
+        let offset = l.files[file].offset;
+        let range = (offset + span.start) / l.piece..(offset + span.end).div_ceil(l.piece);
+        if base {
+            return p.wanted[range].iter().all(|w| *w);
+        }
+        let mut next = range.start;
+        for s in &p.spans {
+            if s.start > next {
+                break;
+            }
+            if s.end >= next && s.priority.is_some() {
+                next = s.end + 1;
+            }
+        }
+        next >= range.end
+    }
+
+    pub async fn await_range(
+        &self,
+        file: usize,
+        start: usize,
+        len: usize,
+        streaming: bool,
+    ) -> Result<()> {
+        let l = &self.store.layout;
+        let first = start / l.piece;
+        let last = (start + len).div_ceil(l.piece);
+        let mut priority: Option<ReadPriority<'_>> = None;
+        loop {
+            let ready = self.piece_ready.notified();
+            {
+                let mut p = self.progress.lock();
+                ensure!(!self.removed.is_cancelled(), "torrent removed");
+                ensure!(
+                    p.wanted[first..last].iter().all(|v| *v),
+                    "file is not selected"
+                );
+                if let Some(e) = &p.error {
+                    bail!("{e}");
+                }
+                if p.verified[first..last].iter().all(|v| *v) {
+                    if let Some(guard) = &mut priority {
+                        guard.cancel_ahead = None;
+                    } else {
+                        p.picker.ahead.observe(l, file, start, len);
+                    }
+                    return Ok(());
+                }
+                ensure!(!streaming || p.active.is_some(), "torrent paused");
+                if priority.is_none() {
+                    p.picker.reads.push(first..last);
+                    p.picker.ahead.observe(l, file, start, len);
+                    priority = Some(ReadPriority {
+                        torrent: self,
+                        range: first..last,
+                        cancel_ahead: Some(p.picker.ahead.generation),
+                    });
+                    self.work.notify_waiters();
+                }
+            }
+            ready.await;
+        }
+    }
+
+    pub fn reserve_from(
+        self: &Arc<Self>,
+        p: &mut Progress,
+        addr: Endpoint,
+        available: impl Fn(usize) -> bool,
+        retry: &mut Option<Retry>,
+    ) -> Option<Lease> {
+        if p.finished() || p.error.is_some() {
+            return None;
+        }
+        let last_free = p.picker.free == 1;
+        let mut deadline = None;
+        let picked = p
+            .picker
+            .pick(addr, &p.wanted, &p.verified, available, &mut deadline);
+        *retry = deadline.map(Retry::At);
+        let i = picked?;
+        let Some(buffer) = self.memory.acquire(self.store.layout.len(i)) else {
+            p.picker.finish(i, addr, true);
+            *retry = Some(Retry::Buffer(self.store.layout.len(i)));
+            return None;
+        };
+        if last_free && p.picker.free == 0 && p.peers.len() > 1 {
+            self.work.notify_waiters();
+        }
+        Some(Lease {
+            buffer: Some(buffer),
+            torrent: self.clone(),
+            i,
+            addr,
+            last_report: Instant::now(),
+        })
+    }
+
+    pub async fn rotate_uploads(&self, slots: usize) {
+        loop {
+            self.contested.notified().await;
+            while self.progress.lock().uploads.congested(slots) {
+                tokio::time::sleep(Duration::from_secs(10)).await;
+                let mut p = self.progress.lock();
+                if p.uploads.congested(slots) {
+                    let seed = p.finished();
+                    p.uploads.rotate(slots, seed);
+                }
+            }
+        }
+    }
+}
+
+// A timed out ABI call or disconnected HTTP reader also drops its priority.
+struct ReadPriority<'a> {
+    torrent: &'a Torrent,
+    range: Range<usize>,
+    cancel_ahead: Option<u64>,
+}
+impl Drop for ReadPriority<'_> {
+    fn drop(&mut self) {
+        let mut p = self.torrent.progress.lock();
+        if self.cancel_ahead == Some(p.picker.ahead.generation) {
+            p.picker.ahead.clear();
+        }
+        if let Some(i) = p.picker.reads.iter().position(|r| r == &self.range) {
+            p.picker.reads.remove(i);
+        }
+    }
+}
+
+// Reservations are owned by the connection or its verification job. Dropping
+// either returns unverified work on disconnect, timeout, choke or bad data.
+pub(super) enum Retry {
+    At(Instant),
+    Buffer(usize),
+}
+
+impl Retry {
+    pub async fn wait(&self, memory: &memory::Memory) {
+        match self {
+            Self::At(at) => tokio::time::sleep_until((*at).into()).await,
+            Self::Buffer(size) => memory.wait_for(*size).await,
+        }
+    }
+}
+
+pub(super) struct Lease {
+    pub buffer: Option<memory::PieceBuffer>,
+    torrent: Arc<Torrent>,
+    pub i: usize,
+    addr: Endpoint,
+    last_report: Instant,
+}
+
+impl Lease {
+    pub fn progressed(&mut self, now: Instant) {
+        if now.duration_since(self.last_report) >= Duration::from_millis(100) {
+            self.torrent.progress.lock().picker.progressed(self.i);
+            self.last_report = now;
+        }
+    }
+
+    #[cfg(feature = "bench")]
+    pub fn owner(&self) -> &Arc<Torrent> {
+        &self.torrent
+    }
+
+    pub fn valid(&self, data: &[u8]) -> bool {
+        self.torrent.store.layout.valid(self.i, data)
+    }
+
+    pub fn commit(self, data: &[u8]) -> Result<bool> {
+        ensure!(self.valid(data), "piece hash mismatch");
+        self.write_verified(data)
+    }
+
+    pub fn write_verified(&self, data: &[u8]) -> Result<bool> {
+        let range = self.i..self.i + 1;
+        if !self.torrent.progress.lock().picker.claim(range.clone()) {
+            return Ok(false);
+        }
+        self.torrent
+            .publish(range, |store, at| store.write(at, data))?;
+        Ok(true)
+    }
+
+    #[cfg(feature = "bench")]
+    pub fn commit_run(&self, data: &mut [std::io::IoSlice<'_>]) -> Result<()> {
+        let l = &self.torrent.store.layout;
+        let valid = data
+            .iter()
+            .enumerate()
+            .take_while(|(n, buf)| l.valid(self.i + n, buf))
+            .count();
+        ensure!(valid != 0, "piece hash mismatch");
+        let indices = self.i..self.i + valid;
+        if matches!(
+            self.torrent.store.writer,
+            storage::BenchWriter::Prehash | storage::BenchWriter::Adaptive(_)
+        ) {
+            if valid > 1 {
+                prehash::record(data[..valid].iter().map(|b| b.len()).sum());
+            }
+        } else if self.torrent.progress.lock().picker.claim(indices.clone()) {
+            self.torrent
+                .publish(indices, |store, at| store.write_run(at, &mut data[..valid]))?;
+            ensure!(valid == data.len(), "piece hash mismatch");
+            return Ok(());
+        }
+        for (i, buf) in indices.zip(data.iter()) {
+            if self.torrent.progress.lock().picker.claim(i..i + 1) {
+                self.torrent
+                    .publish(i..i + 1, |store, at| store.write(at, buf))?;
+            }
+        }
+        ensure!(valid == data.len(), "piece hash mismatch");
+        Ok(())
+    }
+}
+
+impl Torrent {
+    fn publish(
+        &self,
+        pieces: std::ops::Range<usize>,
+        write: impl FnOnce(&Store, usize) -> std::io::Result<()>,
+    ) -> Result<()> {
+        let l = &self.store.layout;
+        #[cfg(feature = "bench")]
+        let start = Instant::now();
+        let _writing = self.writes.read();
+        if self.removed.is_cancelled() {
+            bail!("torrent removed");
+        }
+        if let Err(e) = write(&self.store, pieces.start * l.piece) {
+            self.progress.lock().error = Some(e.to_string());
+            self.events
+                .push(self.id, "error", json!({"message":e.to_string()}));
+            self.notify_state_change();
+            return Err(e.into());
+        }
+        #[cfg(feature = "bench")]
+        let written = Instant::now();
+        self.record_write(pieces.clone());
+        let mut progress = self.progress.lock();
+        let was_finished = progress.finished();
+        for i in pieces {
+            progress.mark(l, i);
+            if progress.peers.len() > 1 {
+                let _ = self.have.send(i);
+            }
+        }
+        let finished = progress.finished();
+        if (finished && !was_finished)
+            || progress
+                .last_event
+                .is_none_or(|at| at.elapsed() >= Duration::from_millis(250))
+        {
+            progress.last_event = Some(Instant::now());
+            self.events.push(
+                self.id,
+                if finished && !was_finished {
+                    "done"
+                } else {
+                    "progress"
+                },
+                json!({"progress_bytes":progress.bytes,"remaining_bytes":progress.left}),
+            );
+        }
+        drop(progress);
+        // A whole-torrent waiter may be blocking on a different OS thread.
+        // Range readers still need to see every verified piece immediately.
+        self.piece_ready.notify_waiters();
+        if finished {
+            self.changed.notify_waiters();
+        }
+        #[cfg(feature = "bench")]
+        profile::record(start, written);
+        Ok(())
+    }
+}
+
+impl Drop for Lease {
+    fn drop(&mut self) {
+        let t = &self.torrent;
+        let mut p = t.progress.lock();
+        let missing = !p.verified[self.i] && p.wanted[self.i];
+        if p.picker.finish(self.i, self.addr, missing) {
+            t.work.notify_waiters();
+        }
+    }
+}
+
+pub(super) struct TrackerStats(pub Arc<Torrent>);
+impl TorrentStatsProvider for TrackerStats {
+    fn get(&self) -> TrackerCommsStats {
+        TrackerCommsStats {
+            uploaded_bytes: self.0.uploaded.load(Relaxed),
+            downloaded_bytes: self.0.progress.lock().bytes as u64,
+            total_bytes: self.0.store.layout.size as u64,
+            torrent_state: TrackerCommsStatsState::Live,
+        }
+    }
+}
+
+#[cfg(feature = "bench")]
+mod profile {
+    use super::*;
+
+    static PUBLISHES: AtomicU64 = AtomicU64::new(0);
+    static WRITE_NS: AtomicU64 = AtomicU64::new(0);
+    static NOTIFY_NS: AtomicU64 = AtomicU64::new(0);
+
+    pub(super) fn record(start: Instant, written: Instant) {
+        let notify = written.elapsed();
+        WRITE_NS.fetch_add((written - start).as_nanos() as u64, Relaxed);
+        NOTIFY_NS.fetch_add(notify.as_nanos() as u64, Relaxed);
+        PUBLISHES.fetch_add(1, Relaxed);
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn zt_bench_publishes() -> u64 {
+        PUBLISHES.load(Relaxed)
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn zt_bench_write_ns() -> u64 {
+        WRITE_NS.load(Relaxed)
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn zt_bench_notify_ns() -> u64 {
+        NOTIFY_NS.load(Relaxed)
+    }
+}

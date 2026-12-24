@@ -1,0 +1,141 @@
+{
+  "bytes": 67108881,
+  "piece": 32768,
+  "samples": {
+    "node": [
+      {
+        "elapsed": 0.16461616699999998,
+        "upload_cpu": 0.275915,
+        "download_cpu": 0.275046
+      },
+      {
+        "elapsed": 0.173008833,
+        "upload_cpu": 0.283529,
+        "download_cpu": 0.286437
+      },
+      {
+        "elapsed": 0.17465512500000002,
+        "upload_cpu": 0.27391,
+        "download_cpu": 0.284549
+      },
+      {
+        "elapsed": 0.1985985,
+        "upload_cpu": 0.259339,
+        "download_cpu": 0.28397
+      },
+      {
+        "elapsed": 0.162426667,
+        "upload_cpu": 0.253196,
+        "download_cpu": 0.272731
+      }
+    ],
+    "blood": [
+      {
+        "elapsed": 0.13279154198244214,
+        "upload_cpu": 0.06714600000000001,
+        "download_cpu": 0.082905
+      },
+      {
+        "elapsed": 0.0909382079844363,
+        "upload_cpu": 0.060332,
+        "download_cpu": 0.062454
+      },
+      {
+        "elapsed": 0.09440645901486278,
+        "upload_cpu": 0.06310299999999999,
+        "download_cpu": 0.064135
+      },
+      {
+        "elapsed": 0.0966437499737367,
+        "upload_cpu": 0.065232,
+        "download_cpu": 0.060561000000000004
+      },
+      {
+        "elapsed": 0.09534008300397545,
+        "upload_cpu": 0.065569,
+        "download_cpu": 0.06351499999999999
+      }
+    ],
+    "rust": [
+      {
+        "elapsed": 0.09299033402930945,
+        "upload_cpu": 0.062139,
+        "download_cpu": 0.06338200000000001
+      },
+      {
+        "elapsed": 0.099086083995644,
+        "upload_cpu": 0.066842,
+        "download_cpu": 0.066535
+      },
+      {
+        "elapsed": 0.0895681669935584,
+        "upload_cpu": 0.058846,
+        "download_cpu": 0.061797000000000005
+      },
+      {
+        "elapsed": 0.09406883298652247,
+        "upload_cpu": 0.063475,
+        "download_cpu": 0.063491
+      },
+      {
+        "elapsed": 0.09888216701801866,
+        "upload_cpu": 0.06734899999999999,
+        "download_cpu": 0.06697900000000001
+      }
+    ],
+    "rasterbar": [
+      {
+        "elapsed": 0.8997389579890296,
+        "upload_cpu": 0.206532,
+        "download_cpu": 0.285966
+      },
+      {
+        "elapsed": 0.8821121670189314,
+        "upload_cpu": 0.19113000000000002,
+        "download_cpu": 0.277492
+      },
+      {
+        "elapsed": 0.8278952499968,
+        "upload_cpu": 0.182389,
+        "download_cpu": 0.27623600000000004
+      },
+      {
+        "elapsed": 0.8631557920016348,
+        "upload_cpu": 0.17913400000000002,
+        "download_cpu": 0.278684
+      },
+      {
+        "elapsed": 0.8602110000210814,
+        "upload_cpu": 0.197492,
+        "download_cpu": 0.29829700000000003
+      }
+    ],
+    "rakshasa": [
+      {
+        "elapsed": 0.0380807,
+        "upload_cpu": 0.034894,
+        "download_cpu": 0.065518
+      },
+      {
+        "elapsed": 0.0421106,
+        "upload_cpu": 0.032329,
+        "download_cpu": 0.06812
+      },
+      {
+        "elapsed": 0.0646929,
+        "upload_cpu": 0.03693,
+        "download_cpu": 0.078876
+      },
+      {
+        "elapsed": 0.028595,
+        "upload_cpu": 0.028109,
+        "download_cpu": 0.054063
+      },
+      {
+        "elapsed": 0.0359929,
+        "upload_cpu": 0.033778,
+        "download_cpu": 0.06421
+      }
+    ]
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "bytes": 268435473,
+  "piece": 32768,
+  "samples": {
+    "rust->node": [
+      {
+        "elapsed": 1.245448292,
+        "upload_cpu": 0.19669599999999998,
+        "download_cpu": 1.67264
+      },
+      {
+        "elapsed": 1.94262675,
+        "upload_cpu": 0.21625499999999998,
+        "download_cpu": 2.228552
+      },
+      {
+        "elapsed": 1.3062459579999999,
+        "upload_cpu": 0.20734599999999997,
+        "download_cpu": 1.772127
+      }
+    ],
+    "rust->rasterbar": [
+      {
+        "elapsed": 0.8186677919584326,
+        "upload_cpu": 0.252336,
+        "download_cpu": 0.43055499999999997
+      },
+      {
+        "elapsed": 0.757308833010029,
+        "upload_cpu": 0.195296,
+        "download_cpu": 0.364055
+      },
+      {
+        "elapsed": 0.924184207979124,
+        "upload_cpu": 0.24133700000000002,
+        "download_cpu": 0.48037599999999997
+      }
+    ],
+    "rust->rakshasa": [
+      {
+        "elapsed": 0.267251,
+        "upload_cpu": 0.213332,
+        "download_cpu": 0.25036
+      },
+      {
+        "elapsed": 0.241832,
+        "upload_cpu": 0.215595,
+        "download_cpu": 0.232357
+      },
+      {
+        "elapsed": 0.359443,
+        "upload_cpu": 0.240469,
+        "download_cpu": 0.30932
+      }
+    ],
+    "rust->blood": [
+      {
+        "elapsed": 0.5223021249985322,
+        "upload_cpu": 0.274038,
+        "download_cpu": 0.279908
+      },
+      {
+        "elapsed": 0.4982623750111088,
+        "upload_cpu": 0.299306,
+        "download_cpu": 0.303025
+      },
+      {
+        "elapsed": 0.4487526250304654,
+        "upload_cpu": 0.253324,
+        "download_cpu": 0.294346
+      }
+    ]
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "bytes": 2147483665,
+  "piece": 262144,
+  "samples": {
+    "base->frame-stream": [
+      {
+        "elapsed": 2.248636917,
+        "upload_cpu": 3.094104,
+        "download_cpu": 4.266547
+      },
+      {
+        "elapsed": 2.2224777089999996,
+        "upload_cpu": 3.021781,
+        "download_cpu": 4.062828
+      },
+      {
+        "elapsed": 2.010253209,
+        "upload_cpu": 3.019442,
+        "download_cpu": 3.922931
+      }
+    ],
+    "base->base-stream": [
+      {
+        "elapsed": 2.15232325,
+        "upload_cpu": 3.129459,
+        "download_cpu": 4.283006
+      },
+      {
+        "elapsed": 2.222478792,
+        "upload_cpu": 3.278554,
+        "download_cpu": 4.311749
+      },
+      {
+        "elapsed": 2.235584125,
+        "upload_cpu": 3.274417,
+        "download_cpu": 4.347496
+      }
+    ]
+  }
+}

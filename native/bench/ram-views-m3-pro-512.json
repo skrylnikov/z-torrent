@@ -1,0 +1,60 @@
+{
+  "bytes": 536870929,
+  "piece": 262144,
+  "samples": {
+    "views-ram->node-ram": [
+      {
+        "elapsed": 0.518760834,
+        "upload_cpu": 0.332643,
+        "download_cpu": 0.791147
+      },
+      {
+        "elapsed": 0.552170125,
+        "upload_cpu": 0.342745,
+        "download_cpu": 0.839399
+      },
+      {
+        "elapsed": 0.543126084,
+        "upload_cpu": 0.353935,
+        "download_cpu": 0.812144
+      },
+      {
+        "elapsed": 0.503098917,
+        "upload_cpu": 0.314708,
+        "download_cpu": 0.775837
+      },
+      {
+        "elapsed": 0.560468417,
+        "upload_cpu": 0.343289,
+        "download_cpu": 0.817882
+      }
+    ],
+    "node-ram": [
+      {
+        "elapsed": 0.5617845830000001,
+        "upload_cpu": 0.597053,
+        "download_cpu": 0.821344
+      },
+      {
+        "elapsed": 0.5239811659999999,
+        "upload_cpu": 0.585201,
+        "download_cpu": 0.821012
+      },
+      {
+        "elapsed": 0.523318916,
+        "upload_cpu": 0.534831,
+        "download_cpu": 0.826297
+      },
+      {
+        "elapsed": 0.629655042,
+        "upload_cpu": 0.55262,
+        "download_cpu": 0.820484
+      },
+      {
+        "elapsed": 0.523286416,
+        "upload_cpu": 0.549225,
+        "download_cpu": 0.803442
+      }
+    ]
+  }
+}

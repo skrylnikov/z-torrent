@@ -1,0 +1,53 @@
+# Native distribution
+
+Verify registry ownership and versions before each release. The native matrix produces archives for separate publication.
+
+## Node.js
+
+The JS package declares `@z-torrent/native` as an optional peer. Applications using Rust install both packages. The [loader](npm/loader/package.json) resolves an exact-version platform package from its own [optional dependencies](https://docs.npmjs.com/cli/v11/configuring-npm/package-json/#optionaldependencies). Explicit paths take precedence. There is no postinstall download.
+
+```js
+import { createClient } from '@z-torrent/node/native'
+
+const client = createClient()
+```
+
+The main entry supports `createClient({ engine: 'rust' })`. The loader also exports `addonPath`. The [Node-API](https://nodejs.org/api/n-api.html#implications-of-abi-stability) v8 addon exports Z-Torrent ABI version 1. The TypeScript adapter accepts earlier unversioned builds with subscription support.
+
+### Build and test
+
+The [native workflow](../.github/workflows/native-packages.yml) builds from source for Darwin arm64 and x64, Linux glibc x64 and arm64 and Linux musl x64. Each job tests its own tarballs on Node 24 and 26 and uploads them with SHA-256 checksums. The workflow has read-only repository permissions. Native packages live outside the Changesets workspace. Keep platform and loader versions identical. Release only one copy of the loader after all platform archives have passed.
+
+For local builds, first build `@z-torrent/node`, then follow the [native prerequisites](README.md#build). The packer expects the libdatachannel license in `native/.deps/libdatachannel-LICENSE`. On macOS it uses Homebrew OpenSSL 3 and ad hoc signatures on staged copies. Linux requires OpenSSL 3, ldd and patchelf. From the repository root run
+
+```sh
+make -C native node
+node --test native/npm/platform.test.cjs
+python3 native/npm/pack.py
+python3 native/npm/smoke.py
+python3 native/npm/smoke.py --manager pnpm
+```
+
+The packer writes a loader and a single platform tarball to `native/dist/npm`. The test serves those archives through a temporary loopback registry and uses the built Node adapter with JS-only dependencies removed. It verifies platform installation, a byte-for-byte TCP transfer and the error when optional packages are omitted. Test the complete Node package against a staging registry before a public release.
+
+For distribution, pin toolchains and dependencies, inventory third-party licenses and notices, and review signing and redistribution requirements. Test the deployment floor of **all** bundled libraries, including OpenSSL. Run tests on a clean runner without build paths. For Linux, test glibc and musl separately, declare `libc`, check shared library versions and use origin-relative paths. Windows needs a socket port first.
+
+## Rust and C
+
+The [Rust crate](rust/README.md) ships the safe Tokio API and the managed C ABI in a single package. The default build produces an rlib and cdylib without libdatachannel. The optional `webrtc` feature compiles the bundled C++ adapter into Cargo's build directory and enables the direct C functions. The Makefile enables this feature for the full ABI. Legacy rqbit support is opt-in.
+
+Check the default package from the repository root with Python 3.11+ and Cargo. The script runs `cargo package`, copies the verified sources outside the checkout and executes the public API tests as a separate consumer. It reuses the Cargo build cache.
+
+```sh
+python3 native/test/rust-package.py
+```
+
+The manifest targets crates.io. Before publishing, run [cargo publish --dry-run](https://doc.rust-lang.org/cargo/reference/publishing.html) from a clean checkout. Test optional features on each supported platform with the appropriate native dependencies.
+
+For non-Rust hosts, attach platform archives with the matching C header, runtime libraries, notices and checksums to a GitHub Release. Run a C consumer outside the checkout for each archive.
+
+## Release order
+
+1. Track all required native sources in Git. Build artifacts from the same commit in a runner matrix without publishing credentials. Test the actual archives and retain their digests.
+2. Keep the current Changesets group for JS. Use a separate native version and workflow. Publish platform packages first, verify availability and publish the loader last. Retry partial releases only after checking the integrity of existing versions. Use [public scoped access](https://docs.npmjs.com/creating-and-publishing-scoped-public-packages/) and configure [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) for each package and exact workflow. Limit OIDC permissions to publishing jobs.
+3. For Rust, publish any sys dependency before its consumer. Bootstrap the initial crate with a scoped API token, then configure [crates.io trusted publishing](https://crates.io/docs/trusted-publishing) for subsequent releases. Keep the Cargo and npm credentials separate.

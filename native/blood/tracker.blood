@@ -1,0 +1,146 @@
+namespace ztorrent
+
+@derive(std.Json)
+struct Description {
+    @std.Json(rename: "type")
+    kind: str
+    sdp: str
+}
+
+@derive(std.Json)
+struct Offer {
+    offer: Description
+    offer_id: str
+}
+
+@derive(std.Json)
+struct Announce {
+    action: str = "announce"
+    event: str = "started"
+    info_hash: str
+    peer_id: str
+    left: u64
+    uploaded: u64 = 0
+    downloaded: u64 = 0
+    numwant: u64 = 1
+    offers: Vec<Offer>
+}
+
+@derive(std.Json)
+struct Reply {
+    info_hash: str
+    offer_id: str
+    answer: Description
+}
+
+// WebTorrent encodes every binary byte as the corresponding Latin-1 code point.
+fn binary_string(raw: [u8]) -> str {
+    let buf = std.bytes.Bytes.with_capacity(raw.len * 2)
+    for c in raw {
+        if c < 128 { buf.push_byte(c) }
+        else {
+            buf.push_byte(192u8 | (c >> 6u8))
+            buf.push_byte(128u8 | (c & 63u8))
+        }
+    }
+    buf.to_str() ?? ""
+}
+
+fn signal(ws: u64, pc: u64, hash: [u8], id: [u8], left: u64) -> bool needs { Transport } {
+    let buf = std.bytes.Bytes.zeroed(65536)
+    let n = Transport.local(pc, mut buf.slice_mut(0, 65536))
+    if n <= 0 { return false }
+    let sdp = buf.to_str_range(0, n.to_u64()) ?? ""
+    let offer_id = binary_string(std.crypto.sha1(sdp))
+    let offers: Vec<Offer> = []
+    offers.push(Offer { offer: Description { kind: "offer", sdp }, offer_id: offer_id.clone() })
+    let request = Announce { info_hash: binary_string(hash), peer_id: binary_string(id), left, offers }
+    if Transport.ws_send(ws, std.json.encode(request)) != 0 { return false }
+    for _ in 0..16 {
+        let size = Transport.ws_read(ws, mut buf.slice_mut(0, 65536))
+        if size <= 0 { return false }
+        let reply = try std.json.decode_bytes<Reply>(buf.view_range(0, size.to_u64()))
+        if reply is .Ok(answer) {
+            if answer.offer_id == offer_id && answer.info_hash == request.info_hash
+                && answer.answer.kind == "answer" {
+                return Transport.remote(pc, answer.answer.sdp, 0) == 0
+            }
+        }
+    }
+    false
+}
+
+@derive(std.Json)
+struct Incoming {
+    info_hash: str
+    peer_id: str
+    offer_id: str
+    offer: Description
+}
+
+@derive(std.Json)
+struct Answer {
+    action: str = "announce"
+    info_hash: str
+    peer_id: str
+    to_peer_id: str
+    offer_id: str
+    answer: Description
+}
+
+fn respond(ws: u64, pc: u64, hash: [u8], id: [u8], left: u64) -> bool needs { Transport } {
+    let buf = std.bytes.Bytes.zeroed(65536)
+    let request = Announce {
+        info_hash: binary_string(hash), peer_id: binary_string(id), left, numwant: 0, offers: []
+    }
+    if Transport.ws_send(ws, std.json.encode(request)) != 0 { return false }
+    for _ in 0..16 {
+        let size = Transport.ws_read(ws, mut buf.slice_mut(0, 65536))
+        if size <= 0 { return false }
+        let reply = try std.json.decode_bytes<Incoming>(buf.view_range(0, size.to_u64()))
+        if reply is .Ok(event) {
+            if event.info_hash != request.info_hash || event.offer.kind != "offer" { continue }
+            if Transport.remote(pc, event.offer.sdp, 1) != 0 { return false }
+            let n = Transport.local(pc, mut buf.slice_mut(0, 65536))
+            if n <= 0 { return false }
+            let sdp = buf.to_str_range(0, n.to_u64()) ?? ""
+            let answer = Answer {
+                info_hash: binary_string(hash), peer_id: binary_string(id),
+                offer_id: event.offer_id.clone(), to_peer_id: event.peer_id.clone(),
+                answer: Description { kind: "answer", sdp }
+            }
+            return Transport.ws_send(ws, std.json.encode(answer)) == 0
+        }
+    }
+    false
+}
+
+fn join_tracker(url: [u8], src: [u8], id: [u8], seed: i32, initiate: bool) -> u64 needs { Transport } {
+    let meta = Meta {}
+    if id.len != 20 || !parse(src, mut meta) { return 0 }
+    let hash = swarm_hash(meta, src)
+    let left = if seed == 0 { meta.size } else { 0 }
+    let ws = Transport.ws(url)
+    if ws == 0 { return 0 }
+    let pc = Transport.rtc(if initiate { 1 } else { 0 })
+    let ok = pc != 0 && (if initiate { signal(ws, pc, hash, id, left) }
+        else { respond(ws, pc, hash, id, left) })
+    Transport.close(ws)
+    if !ok {
+        Transport.close(pc)
+        return 0
+    }
+    pc
+}
+
+/// Offer one WebRTC connection via a WebTorrent tracker with an existing peer.
+@export("zt_tracker_connect")
+pub fn tracker_connect(url: [u8], src: [u8], id: [u8], seed: i32) -> u64 {
+    provide { Transport } { join_tracker(url, src, id, seed, true) }
+}
+
+/// Announce first, then answer a WebRTC offer from a newly joined peer.
+@export("zt_tracker_accept")
+pub fn tracker_accept(url: [u8], src: [u8], id: [u8], seed: i32) -> u64 {
+    provide { Transport } { join_tracker(url, src, id, seed, false) }
+}

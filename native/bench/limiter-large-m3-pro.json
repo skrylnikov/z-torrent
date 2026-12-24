@@ -1,0 +1,28 @@
+{
+  "bytes": 2147483665,
+  "piece": 262144,
+  "rate_mbps": 1000,
+  "samples": {
+    "unlimited": {
+      "elapsed": 0.8833551669958979,
+      "upload_cpu": 0.45420799999999995,
+      "download_cpu": 1.6788720000000001,
+      "seed_setup": 0.9271309580071829,
+      "seed_setup_cpu": 0.926686
+    },
+    "download": {
+      "elapsed": 17.230040291964542,
+      "upload_cpu": 2.451543,
+      "download_cpu": 6.143218,
+      "seed_setup": 0.9852478340035304,
+      "seed_setup_cpu": 0.96953
+    },
+    "upload": {
+      "elapsed": 17.224963665998075,
+      "upload_cpu": 2.514336,
+      "download_cpu": 5.311587,
+      "seed_setup": 0.9090116660227068,
+      "seed_setup_cpu": 0.908184
+    }
+  }
+}

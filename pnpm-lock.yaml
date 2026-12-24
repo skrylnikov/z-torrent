@@ -728,6 +728,9 @@ importers:
       '@z-torrent/fixtures':
         specifier: workspace:*
         version: link:../fixtures
+      '@z-torrent/native':
+        specifier: link:../../native/npm/loader
+        version: link:../../native/npm/loader
       '@z-torrent/protocol':
         specifier: workspace:*
         version: link:../protocol

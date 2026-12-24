@@ -1,0 +1,45 @@
+name: Publish native npm packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Successful native-packages.yml run on this main commit
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+
+concurrency: native-npm-publish
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          registry-url: https://registry.npmjs.org
+      - name: Fetch verified packages from the current revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.build }}
+        run: |
+          [[ "$RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" | jq -e --arg sha "$GITHUB_SHA" '
+            .head_sha == $sha and .head_branch == "main" and
+            .path == ".github/workflows/native-packages.yml" and
+            (.event == "push" or .event == "workflow_dispatch") and .conclusion == "success"'
+          gh run download "$RUN" --pattern 'npm-*' --dir artifacts
+          for dir in artifacts/npm-*; do (cd "$dir" && sha256sum -c SHA256SUMS); done
+      - name: Publish platform packages before the loader
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: node native/npm/publish.mjs artifacts

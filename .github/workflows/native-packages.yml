@@ -1,0 +1,109 @@
+name: Native npm packages
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'native/**'
+      - 'packages/node/**'
+      - '.github/workflows/native-packages.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'native/**'
+      - 'packages/node/**'
+      - '.github/workflows/native-packages.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  adapter:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec turbo build --filter=@z-torrent/node
+      - run: node --test native/npm/platform.test.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: node-adapter
+          path: packages/node/dist
+          if-no-files-found: error
+
+  build:
+    needs: adapter
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, target: darwin-arm64 }
+          - { os: macos-15-intel, target: darwin-x64 }
+          - { os: ubuntu-22.04, target: linux-x64-gnu }
+          - { os: ubuntu-22.04-arm, target: linux-arm64-gnu }
+          - { os: ubuntu-24.04, target: linux-x64-musl }
+    runs-on: ${{ matrix.os }}
+    env:
+      CARGO_BUILD_JOBS: 3
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: paullouisageneau/libdatachannel
+          ref: v0.24.2
+          path: native/.deps/rtc
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: node-adapter
+          path: packages/node/dist
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install Linux build tools
+        if: endsWith(matrix.target, '-gnu')
+        run: sudo apt-get update && sudo apt-get install -y patchelf libssl-dev
+      - name: Build and verify on Node 24
+        if: "!endsWith(matrix.target, '-musl')"
+        run: |
+          rustup default 1.95.0
+          bash native/npm/build.sh "$TARGET"
+          python3 native/npm/smoke.py
+      - name: Verify the same archive with Node 26 and pnpm
+        if: "!endsWith(matrix.target, '-musl')"
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - uses: pnpm/action-setup@v4
+        if: "!endsWith(matrix.target, '-musl')"
+      - if: "!endsWith(matrix.target, '-musl')"
+        run: python3 native/npm/smoke.py --manager pnpm
+      - name: Build on Alpine and test with Node 24 and 26
+        if: endsWith(matrix.target, '-musl')
+        run: |
+          mkdir -p native/dist/npm
+          docker build -f native/npm/alpine.Dockerfile -t zt-alpine native/npm
+          docker run --rm -v "$PWD:/work" -e CARGO_BUILD_JOBS zt-alpine bash native/npm/build.sh "$TARGET"
+          for version in 24 26; do
+            docker run --rm -v "$PWD:/work:ro" -w /work "node:$version-alpine3.23" \
+              sh -ec 'apk add --no-cache python3 && python3 native/npm/smoke.py'
+          done
+      - name: Checksum verified archives
+        run: cd native/dist/npm && shasum -a 256 *.tgz > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-${{ matrix.target }}
+          path: native/dist/npm/
+          if-no-files-found: error

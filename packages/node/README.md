@@ -44,6 +44,58 @@ Static fields on the class:
 - `ZTorrent.WEBRTC_SUPPORT` — whether WebRTC data channels are available
 - `ZTorrent.UTP_SUPPORT` — whether µTP listener support is available (native `utp-native`)
 
+## Choosing an engine
+
+Use `createClient` to choose between the JS and Rust engines. The default is JS. Existing `new ZTorrent(options)` calls continue using JS and do not load the native addon. The browser package stays on JS.
+
+```ts
+import { createClient } from '@z-torrent/node'
+
+const engine = process.env.ZTORRENT_ENGINE === 'rust' ? 'rust' : 'js'
+const path = '/absolute/path/to/downloads'
+const client = createClient({ engine, native: { root: path } })
+client.on('error', console.error)
+const torrent = client.add(process.argv[2], { path })
+torrent.once('ready', () => console.log(torrent.name, torrent.files.length))
+torrent.once('done', () => console.log('Seeding', torrent.magnetURI))
+// At application shutdown, call client.destroy(callback).
+```
+
+With a runtime engine value, TypeScript exposes the shared `TorrentClient`, `ClientTorrent` and `ClientFile` interfaces. A literal engine selects its concrete client type. Both clients support `add`, `seed`, `get`, `remove`, events, transfer statistics, IP peer changes, pause/resume, piece priorities, inclusive file ranges, async iteration and Web Streams.
+
+For Rust-only processes, import the native entry point to skip loading the JavaScript engine and its networking dependencies. It defaults to Rust and uses the same native classes as the main entry point.
+
+```ts
+import { createClient } from '@z-torrent/node/native'
+
+const client = createClient({ native: { root: '/absolute/path/to/downloads' } })
+```
+
+### Prebuilt Rust packages
+
+Install `@z-torrent/native` next to `@z-torrent/node` in the same application. Keep optional dependencies enabled so the package manager can select the platform binary. JS-only applications do not need the loader. See the [packaging tests and platform list](../../native/PUBLISHING.md).
+
+### Building Rust locally
+
+From the repository root, install the [native prerequisites](../../native/README.md#build) and build the workspace dependencies. The addon needs the Node C headers. Override `NODE_INCLUDE` if they are outside the Node installation prefix.
+
+```sh
+pnpm exec turbo build --filter=@z-torrent/node
+make -C native node
+make -C native test-node
+```
+
+Rust selection resolves `native.addonPath`, then `ZTORRENT_NODE_ADDON`, then a local workspace build when running from this repository, then `@z-torrent/native`. Use trusted absolute paths for manual overrides and distribute the matching shared libraries alongside the addon. A missing or incompatible binary raises an error when Rust is selected.
+
+### Native behavior
+
+- Use one `native.root` per download directory. An explicit `add` path must match it. Without a root, Rust uses a private temporary directory and deletes its contents on client shutdown. For persistence configure both `native.root` and a separate `native.state_dir`. Use `overwrite: true` on native add to verify and reuse existing files.
+- Native add accepts metainfo bytes, a torrent file path, a v1 hex ID or a magnet. For a magnet with discovery disabled, supply `peers` on native add or call `addPeer` in the `infoHash` listener. Once resolution starts, new addresses are applied after metadata arrives. Peer controls accept IP endpoints and localhost.
+- Native seed accepts a buffer, a file or a directory under the root. Buffers and external files are staged in a unique directory under the root. With an explicit root these copies remain there. Directories must already be under the root. File-path seeding requires disk storage. JS chunk store constructors and private torrent creation are unsupported by the native adapter.
+- Use `native.ram_bytes` for bounded in-memory downloads. To enable HTTP playback set `native.http_listen` to `127.0.0.1:0`. WebRTC is opt-in via `native.webrtc`. Native `secure: true` selects preferred TCP encryption with plaintext fallback. Use `native.tcp_encryption: 'required'` for mandatory TCP encryption.
+- Native control methods enqueue changes. Rust signals state changes through Node-API. Traffic updates are batched over 100 ms, with a final refresh when speed samples expire. Call `destroy()` to release the subscription and session. Subscribe to `nativeEvent` for the underlying session events. JS-specific wire objects, plugins and server construction remain on the JS engine.
+- For direct access, await the native client's `ready` event and use `client.session.call({ op: 'info' })`. For independent management use `await NativeSession.open({ root })`, `session.call(command, payload, timeoutMs)` and `await session.close()`. See the [session API](../../native/SESSION.md). Blocking ABI calls use the Node worker pool. Avoid filling it with concurrent long waits.
+
 ## Scripts (package development)
 
 ```bash

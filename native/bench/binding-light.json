@@ -1,0 +1,2904 @@
+{
+  "system": "macOS-27.3-arm64-arm-64bit-Mach-O",
+  "node": "v26.15.1",
+  "rows": [
+    {
+      "size": 8388625,
+      "round": 1,
+      "seed": "direct",
+      "receiver": "addon",
+      "up": {
+        "ms": 5.26,
+        "cpuMs": 2.871,
+        "rssMiB": 20.765625
+      },
+      "down": {
+        "ms": 4.359041000000001,
+        "cpuMs": 7.896,
+        "rssMiB": 50.6875
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 1,
+      "seed": "direct",
+      "receiver": "rust",
+      "up": {
+        "ms": 5.881,
+        "cpuMs": 2.78,
+        "rssMiB": 20.78125
+      },
+      "down": {
+        "ms": 4.997,
+        "cpuMs": 9.106,
+        "rssMiB": 50.890625
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 1,
+      "seed": "direct",
+      "receiver": "rust-full",
+      "up": {
+        "ms": 5.44,
+        "cpuMs": 2.841,
+        "rssMiB": 20.75
+      },
+      "down": {
+        "ms": 5.079624999999993,
+        "cpuMs": 8.577,
+        "rssMiB": 82.78125
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 1,
+      "seed": "direct",
+      "receiver": "js",
+      "up": {
+        "ms": 22.787,
+        "cpuMs": 4.785,
+        "rssMiB": 20.734375
+      },
+      "down": {
+        "ms": 22.25870900000001,
+        "cpuMs": 35.087,
+        "rssMiB": 96.359375
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 1,
+      "seed": "addon",
+      "receiver": "direct",
+      "up": {
+        "ms": 4.826332999999998,
+        "cpuMs": 3.916,
+        "rssMiB": 55.984375
+      },
+      "down": {
+        "ms": 4.04,
+        "cpuMs": 7.903,
+        "rssMiB": 15.578125
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 1,
+      "seed": "rust",
+      "receiver": "direct",
+      "up": {
+        "ms": 4.517459000000002,
+        "cpuMs": 3.916,
+        "rssMiB": 56.28125
+      },
+      "down": {
+        "ms": 3.981,
+        "cpuMs": 6.943,
+        "rssMiB": 15.28125
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 1,
+      "seed": "rust-full",
+      "receiver": "direct",
+      "up": {
+        "ms": 4.7824170000000095,
+        "cpuMs": 3.666,
+        "rssMiB": 88.453125
+      },
+      "down": {
+        "ms": 4.307,
+        "cpuMs": 7.149,
+        "rssMiB": 15.5
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 1,
+      "seed": "js",
+      "receiver": "direct",
+      "up": {
+        "ms": 13.532040999999992,
+        "cpuMs": 22.151,
+        "rssMiB": 110.125
+      },
+      "down": {
+        "ms": 12.383,
+        "cpuMs": 8.285,
+        "rssMiB": 14.484375
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 1,
+      "seed": "direct",
+      "receiver": "rust-probe",
+      "up": {
+        "ms": 5.682,
+        "cpuMs": 2.73,
+        "rssMiB": 20.75
+      },
+      "down": {
+        "ms": 4.7421250000000015,
+        "waitMs": 4.657208000000001,
+        "cpuMs": 9.306,
+        "rssMiB": 51.171875
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 1,
+      "seed": "direct",
+      "receiver": "direct",
+      "up": {
+        "ms": 3.889,
+        "cpuMs": 2.703,
+        "rssMiB": 20.71875
+      },
+      "down": {
+        "ms": 3.772,
+        "cpuMs": 6.771,
+        "rssMiB": 15.53125
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 2,
+      "seed": "direct",
+      "receiver": "rust",
+      "up": {
+        "ms": 5.833,
+        "cpuMs": 2.926,
+        "rssMiB": 20.78125
+      },
+      "down": {
+        "ms": 4.908041999999998,
+        "cpuMs": 8.965,
+        "rssMiB": 50.9375
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 2,
+      "seed": "direct",
+      "receiver": "rust-full",
+      "up": {
+        "ms": 5.706,
+        "cpuMs": 2.911,
+        "rssMiB": 20.75
+      },
+      "down": {
+        "ms": 5.349000000000004,
+        "cpuMs": 8.633,
+        "rssMiB": 82.828125
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 2,
+      "seed": "direct",
+      "receiver": "js",
+      "up": {
+        "ms": 22.857,
+        "cpuMs": 4.244,
+        "rssMiB": 20.703125
+      },
+      "down": {
+        "ms": 21.548125,
+        "cpuMs": 35.369,
+        "rssMiB": 96.4375
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 2,
+      "seed": "addon",
+      "receiver": "direct",
+      "up": {
+        "ms": 5.091166999999999,
+        "cpuMs": 4.017,
+        "rssMiB": 56.015625
+      },
+      "down": {
+        "ms": 4.526,
+        "cpuMs": 7.288,
+        "rssMiB": 15.25
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 2,
+      "seed": "rust",
+      "receiver": "direct",
+      "up": {
+        "ms": 5.095500000000001,
+        "cpuMs": 3.972,
+        "rssMiB": 56.3125
+      },
+      "down": {
+        "ms": 4.638,
+        "cpuMs": 7.078,
+        "rssMiB": 15.25
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 2,
+      "seed": "rust-full",
+      "receiver": "direct",
+      "up": {
+        "ms": 5.188707999999991,
+        "cpuMs": 3.572,
+        "rssMiB": 88.046875
+      },
+      "down": {
+        "ms": 4.744,
+        "cpuMs": 7.255,
+        "rssMiB": 15.5
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 2,
+      "seed": "js",
+      "receiver": "direct",
+      "up": {
+        "ms": 13.357957999999996,
+        "cpuMs": 21.244,
+        "rssMiB": 110.890625
+      },
+      "down": {
+        "ms": 12.963,
+        "cpuMs": 8.107,
+        "rssMiB": 14.734375
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 2,
+      "seed": "direct",
+      "receiver": "rust-probe",
+      "up": {
+        "ms": 6.6,
+        "cpuMs": 2.972,
+        "rssMiB": 20.703125
+      },
+      "down": {
+        "ms": 5.662416,
+        "waitMs": 5.559457999999999,
+        "cpuMs": 9.931,
+        "rssMiB": 51.25
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 2,
+      "seed": "direct",
+      "receiver": "direct",
+      "up": {
+        "ms": 6.772,
+        "cpuMs": 3.377,
+        "rssMiB": 20.734375
+      },
+      "down": {
+        "ms": 6.628,
+        "cpuMs": 8.168,
+        "rssMiB": 14.734375
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 2,
+      "seed": "direct",
+      "receiver": "addon",
+      "up": {
+        "ms": 6.895,
+        "cpuMs": 3.169,
+        "rssMiB": 20.765625
+      },
+      "down": {
+        "ms": 6.008999999999997,
+        "cpuMs": 8.382,
+        "rssMiB": 50.5625
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 3,
+      "seed": "direct",
+      "receiver": "rust-full",
+      "up": {
+        "ms": 5.935,
+        "cpuMs": 2.963,
+        "rssMiB": 20.765625
+      },
+      "down": {
+        "ms": 5.601833000000013,
+        "cpuMs": 8.908,
+        "rssMiB": 82.578125
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 3,
+      "seed": "direct",
+      "receiver": "js",
+      "up": {
+        "ms": 21.301,
+        "cpuMs": 3.681,
+        "rssMiB": 20.703125
+      },
+      "down": {
+        "ms": 19.995292000000006,
+        "cpuMs": 33.199,
+        "rssMiB": 96.65625
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 3,
+      "seed": "addon",
+      "receiver": "direct",
+      "up": {
+        "ms": 6.329917000000002,
+        "cpuMs": 4.073,
+        "rssMiB": 55.890625
+      },
+      "down": {
+        "ms": 5.798,
+        "cpuMs": 7.828,
+        "rssMiB": 15.0
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 3,
+      "seed": "rust",
+      "receiver": "direct",
+      "up": {
+        "ms": 5.055125000000004,
+        "cpuMs": 4.095,
+        "rssMiB": 56.296875
+      },
+      "down": {
+        "ms": 4.468,
+        "cpuMs": 7.292,
+        "rssMiB": 15.3125
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 3,
+      "seed": "rust-full",
+      "receiver": "direct",
+      "up": {
+        "ms": 5.210915999999997,
+        "cpuMs": 3.641,
+        "rssMiB": 88.4375
+      },
+      "down": {
+        "ms": 4.721,
+        "cpuMs": 7.252,
+        "rssMiB": 15.265625
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 3,
+      "seed": "js",
+      "receiver": "direct",
+      "up": {
+        "ms": 16.948624999999993,
+        "cpuMs": 26.748,
+        "rssMiB": 109.671875
+      },
+      "down": {
+        "ms": 15.775,
+        "cpuMs": 9.493,
+        "rssMiB": 14.484375
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 3,
+      "seed": "direct",
+      "receiver": "rust-probe",
+      "up": {
+        "ms": 7.673,
+        "cpuMs": 3.26,
+        "rssMiB": 20.796875
+      },
+      "down": {
+        "ms": 6.758042,
+        "waitMs": 6.6754999999999995,
+        "cpuMs": 10.202,
+        "rssMiB": 51
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 3,
+      "seed": "direct",
+      "receiver": "direct",
+      "up": {
+        "ms": 6.356,
+        "cpuMs": 4.195,
+        "rssMiB": 20.765625
+      },
+      "down": {
+        "ms": 6.251,
+        "cpuMs": 8.696,
+        "rssMiB": 15.3125
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 3,
+      "seed": "direct",
+      "receiver": "addon",
+      "up": {
+        "ms": 6.125,
+        "cpuMs": 3.097,
+        "rssMiB": 20.75
+      },
+      "down": {
+        "ms": 5.087541000000002,
+        "cpuMs": 8.678,
+        "rssMiB": 50.53125
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 3,
+      "seed": "direct",
+      "receiver": "rust",
+      "up": {
+        "ms": 7.098,
+        "cpuMs": 3.528,
+        "rssMiB": 20.78125
+      },
+      "down": {
+        "ms": 6.0312079999999995,
+        "cpuMs": 10.454,
+        "rssMiB": 51.171875
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 4,
+      "seed": "direct",
+      "receiver": "js",
+      "up": {
+        "ms": 23.949,
+        "cpuMs": 4.511,
+        "rssMiB": 20.734375
+      },
+      "down": {
+        "ms": 22.605541999999986,
+        "cpuMs": 37.197,
+        "rssMiB": 96.03125
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 4,
+      "seed": "addon",
+      "receiver": "direct",
+      "up": {
+        "ms": 6.564292000000002,
+        "cpuMs": 4.176,
+        "rssMiB": 55.96875
+      },
+      "down": {
+        "ms": 5.951,
+        "cpuMs": 7.595,
+        "rssMiB": 15.296875
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 4,
+      "seed": "rust",
+      "receiver": "direct",
+      "up": {
+        "ms": 4.203457999999998,
+        "cpuMs": 3.658,
+        "rssMiB": 56.34375
+      },
+      "down": {
+        "ms": 3.722,
+        "cpuMs": 6.876,
+        "rssMiB": 15.5
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 4,
+      "seed": "rust-full",
+      "receiver": "direct",
+      "up": {
+        "ms": 14.25524999999999,
+        "cpuMs": 5.568,
+        "rssMiB": 88.015625
+      },
+      "down": {
+        "ms": 13.602,
+        "cpuMs": 8.752,
+        "rssMiB": 15.03125
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 4,
+      "seed": "js",
+      "receiver": "direct",
+      "up": {
+        "ms": 15.108000000000004,
+        "cpuMs": 24.116,
+        "rssMiB": 110.5625
+      },
+      "down": {
+        "ms": 13.866,
+        "cpuMs": 8.577,
+        "rssMiB": 14.484375
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 4,
+      "seed": "direct",
+      "receiver": "rust-probe",
+      "up": {
+        "ms": 6.374,
+        "cpuMs": 2.963,
+        "rssMiB": 20.75
+      },
+      "down": {
+        "ms": 5.335667000000001,
+        "waitMs": 5.245459,
+        "cpuMs": 9.717,
+        "rssMiB": 51.03125
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 4,
+      "seed": "direct",
+      "receiver": "direct",
+      "up": {
+        "ms": 5.538,
+        "cpuMs": 3.192,
+        "rssMiB": 20.75
+      },
+      "down": {
+        "ms": 5.423,
+        "cpuMs": 7.884,
+        "rssMiB": 15.234375
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 4,
+      "seed": "direct",
+      "receiver": "addon",
+      "up": {
+        "ms": 5.831,
+        "cpuMs": 3.037,
+        "rssMiB": 20.765625
+      },
+      "down": {
+        "ms": 4.8522500000000015,
+        "cpuMs": 8.44,
+        "rssMiB": 50.75
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 4,
+      "seed": "direct",
+      "receiver": "rust",
+      "up": {
+        "ms": 6.434,
+        "cpuMs": 2.923,
+        "rssMiB": 20.78125
+      },
+      "down": {
+        "ms": 5.475958000000002,
+        "cpuMs": 9.197,
+        "rssMiB": 50.8125
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 4,
+      "seed": "direct",
+      "receiver": "rust-full",
+      "up": {
+        "ms": 11.861,
+        "cpuMs": 4.092,
+        "rssMiB": 20.75
+      },
+      "down": {
+        "ms": 11.522041999999999,
+        "cpuMs": 9.851,
+        "rssMiB": 82.5
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 5,
+      "seed": "addon",
+      "receiver": "direct",
+      "up": {
+        "ms": 4.3450830000000025,
+        "cpuMs": 3.602,
+        "rssMiB": 55.859375
+      },
+      "down": {
+        "ms": 3.771,
+        "cpuMs": 6.556,
+        "rssMiB": 15.546875
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 5,
+      "seed": "rust",
+      "receiver": "direct",
+      "up": {
+        "ms": 7.000084000000001,
+        "cpuMs": 4.413,
+        "rssMiB": 56.234375
+      },
+      "down": {
+        "ms": 6.375,
+        "cpuMs": 7.866,
+        "rssMiB": 15.515625
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 5,
+      "seed": "rust-full",
+      "receiver": "direct",
+      "up": {
+        "ms": 7.313791999999978,
+        "cpuMs": 5.087,
+        "rssMiB": 87.765625
+      },
+      "down": {
+        "ms": 6.718,
+        "cpuMs": 8.305,
+        "rssMiB": 15.0
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 5,
+      "seed": "js",
+      "receiver": "direct",
+      "up": {
+        "ms": 14.114000000000004,
+        "cpuMs": 23.251,
+        "rssMiB": 110.984375
+      },
+      "down": {
+        "ms": 12.906,
+        "cpuMs": 8.535,
+        "rssMiB": 14.46875
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 5,
+      "seed": "direct",
+      "receiver": "rust-probe",
+      "up": {
+        "ms": 6.006,
+        "cpuMs": 2.938,
+        "rssMiB": 20.703125
+      },
+      "down": {
+        "ms": 5.1363330000000005,
+        "waitMs": 5.049208,
+        "cpuMs": 9.477,
+        "rssMiB": 51.09375
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 5,
+      "seed": "direct",
+      "receiver": "direct",
+      "up": {
+        "ms": 4.594,
+        "cpuMs": 2.908,
+        "rssMiB": 20.71875
+      },
+      "down": {
+        "ms": 4.487,
+        "cpuMs": 6.84,
+        "rssMiB": 15.265625
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 5,
+      "seed": "direct",
+      "receiver": "addon",
+      "up": {
+        "ms": 5.795,
+        "cpuMs": 2.92,
+        "rssMiB": 20.765625
+      },
+      "down": {
+        "ms": 4.843875000000001,
+        "cpuMs": 8.136,
+        "rssMiB": 50.84375
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 5,
+      "seed": "direct",
+      "receiver": "rust",
+      "up": {
+        "ms": 5.665,
+        "cpuMs": 2.773,
+        "rssMiB": 20.75
+      },
+      "down": {
+        "ms": 4.7990829999999995,
+        "cpuMs": 8.863,
+        "rssMiB": 51.03125
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 5,
+      "seed": "direct",
+      "receiver": "rust-full",
+      "up": {
+        "ms": 7.753,
+        "cpuMs": 3.341,
+        "rssMiB": 20.75
+      },
+      "down": {
+        "ms": 7.415708999999993,
+        "cpuMs": 9.694,
+        "rssMiB": 82.078125
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 5,
+      "seed": "direct",
+      "receiver": "js",
+      "up": {
+        "ms": 20.722,
+        "cpuMs": 3.983,
+        "rssMiB": 20.71875
+      },
+      "down": {
+        "ms": 20.298417000000015,
+        "cpuMs": 32.173,
+        "rssMiB": 97.703125
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 6,
+      "seed": "rust",
+      "receiver": "direct",
+      "up": {
+        "ms": 6.024166000000001,
+        "cpuMs": 4.118,
+        "rssMiB": 56.234375
+      },
+      "down": {
+        "ms": 5.515,
+        "cpuMs": 7.549,
+        "rssMiB": 15.265625
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 6,
+      "seed": "rust-full",
+      "receiver": "direct",
+      "up": {
+        "ms": 4.313290999999992,
+        "cpuMs": 3.313,
+        "rssMiB": 87.703125
+      },
+      "down": {
+        "ms": 3.861,
+        "cpuMs": 6.732,
+        "rssMiB": 15.265625
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 6,
+      "seed": "js",
+      "receiver": "direct",
+      "up": {
+        "ms": 13.32020799999998,
+        "cpuMs": 22.524,
+        "rssMiB": 109.71875
+      },
+      "down": {
+        "ms": 12.165,
+        "cpuMs": 7.939,
+        "rssMiB": 14.484375
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 6,
+      "seed": "direct",
+      "receiver": "rust-probe",
+      "up": {
+        "ms": 6.764,
+        "cpuMs": 2.926,
+        "rssMiB": 20.71875
+      },
+      "down": {
+        "ms": 5.927416999999998,
+        "waitMs": 5.847999999999999,
+        "cpuMs": 9.287,
+        "rssMiB": 51.15625
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 6,
+      "seed": "direct",
+      "receiver": "direct",
+      "up": {
+        "ms": 5.723,
+        "cpuMs": 3.152,
+        "rssMiB": 20.71875
+      },
+      "down": {
+        "ms": 5.61,
+        "cpuMs": 7.633,
+        "rssMiB": 14.984375
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 6,
+      "seed": "direct",
+      "receiver": "addon",
+      "up": {
+        "ms": 4.801,
+        "cpuMs": 2.635,
+        "rssMiB": 20.78125
+      },
+      "down": {
+        "ms": 3.8905829999999995,
+        "cpuMs": 7.564,
+        "rssMiB": 50.75
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 6,
+      "seed": "direct",
+      "receiver": "rust",
+      "up": {
+        "ms": 5.19,
+        "cpuMs": 2.546,
+        "rssMiB": 20.734375
+      },
+      "down": {
+        "ms": 4.354790999999999,
+        "cpuMs": 8.691,
+        "rssMiB": 51.125
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 6,
+      "seed": "direct",
+      "receiver": "rust-full",
+      "up": {
+        "ms": 5.923,
+        "cpuMs": 3.235,
+        "rssMiB": 20.71875
+      },
+      "down": {
+        "ms": 5.569834,
+        "cpuMs": 9.75,
+        "rssMiB": 83.046875
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 6,
+      "seed": "direct",
+      "receiver": "js",
+      "up": {
+        "ms": 26.551,
+        "cpuMs": 5.421,
+        "rssMiB": 20.75
+      },
+      "down": {
+        "ms": 25.20829099999999,
+        "cpuMs": 42.426,
+        "rssMiB": 96.09375
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 6,
+      "seed": "addon",
+      "receiver": "direct",
+      "up": {
+        "ms": 5.256166999999998,
+        "cpuMs": 4.11,
+        "rssMiB": 55.984375
+      },
+      "down": {
+        "ms": 4.672,
+        "cpuMs": 7.573,
+        "rssMiB": 15.28125
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 7,
+      "seed": "rust-full",
+      "receiver": "direct",
+      "up": {
+        "ms": 8.30570800000001,
+        "cpuMs": 6.334,
+        "rssMiB": 88.453125
+      },
+      "down": {
+        "ms": 6.805,
+        "cpuMs": 9.382,
+        "rssMiB": 15.3125
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 7,
+      "seed": "js",
+      "receiver": "direct",
+      "up": {
+        "ms": 14.227666,
+        "cpuMs": 23.81,
+        "rssMiB": 110.875
+      },
+      "down": {
+        "ms": 12.986,
+        "cpuMs": 8.97,
+        "rssMiB": 15.0625
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 7,
+      "seed": "direct",
+      "receiver": "rust-probe",
+      "up": {
+        "ms": 7.324,
+        "cpuMs": 3.247,
+        "rssMiB": 20.765625
+      },
+      "down": {
+        "ms": 6.442042000000001,
+        "waitMs": 6.349292000000002,
+        "cpuMs": 9.931,
+        "rssMiB": 51
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 7,
+      "seed": "direct",
+      "receiver": "direct",
+      "up": {
+        "ms": 6.083,
+        "cpuMs": 3.265,
+        "rssMiB": 20.75
+      },
+      "down": {
+        "ms": 5.985,
+        "cpuMs": 7.787,
+        "rssMiB": 14.75
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 7,
+      "seed": "direct",
+      "receiver": "addon",
+      "up": {
+        "ms": 4.743,
+        "cpuMs": 2.598,
+        "rssMiB": 20.71875
+      },
+      "down": {
+        "ms": 3.843167000000001,
+        "cpuMs": 7.667,
+        "rssMiB": 50.796875
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 7,
+      "seed": "direct",
+      "receiver": "rust",
+      "up": {
+        "ms": 6.541,
+        "cpuMs": 3.192,
+        "rssMiB": 20.734375
+      },
+      "down": {
+        "ms": 5.584667,
+        "cpuMs": 9.851,
+        "rssMiB": 50.859375
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 7,
+      "seed": "direct",
+      "receiver": "rust-full",
+      "up": {
+        "ms": 5.299,
+        "cpuMs": 2.906,
+        "rssMiB": 20.765625
+      },
+      "down": {
+        "ms": 4.92949999999999,
+        "cpuMs": 9.234,
+        "rssMiB": 82.734375
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 7,
+      "seed": "direct",
+      "receiver": "js",
+      "up": {
+        "ms": 22.521,
+        "cpuMs": 4.176,
+        "rssMiB": 20.71875
+      },
+      "down": {
+        "ms": 21.967499999999987,
+        "cpuMs": 35.207,
+        "rssMiB": 96.875
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 7,
+      "seed": "addon",
+      "receiver": "direct",
+      "up": {
+        "ms": 5.501958000000002,
+        "cpuMs": 3.805,
+        "rssMiB": 55.96875
+      },
+      "down": {
+        "ms": 4.956,
+        "cpuMs": 6.98,
+        "rssMiB": 15.265625
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 7,
+      "seed": "rust",
+      "receiver": "direct",
+      "up": {
+        "ms": 7.383041999999996,
+        "cpuMs": 4.207,
+        "rssMiB": 56.203125
+      },
+      "down": {
+        "ms": 6.872,
+        "cpuMs": 8.159,
+        "rssMiB": 14.734375
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 8,
+      "seed": "js",
+      "receiver": "direct",
+      "up": {
+        "ms": 13.568375000000003,
+        "cpuMs": 22.503,
+        "rssMiB": 110.46875
+      },
+      "down": {
+        "ms": 12.3,
+        "cpuMs": 8.008,
+        "rssMiB": 14.484375
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 8,
+      "seed": "direct",
+      "receiver": "rust-probe",
+      "up": {
+        "ms": 6.821,
+        "cpuMs": 3.085,
+        "rssMiB": 20.75
+      },
+      "down": {
+        "ms": 5.950041999999996,
+        "waitMs": 5.870375000000003,
+        "cpuMs": 9.82,
+        "rssMiB": 50.9375
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 8,
+      "seed": "direct",
+      "receiver": "direct",
+      "up": {
+        "ms": 4.2,
+        "cpuMs": 2.942,
+        "rssMiB": 20.765625
+      },
+      "down": {
+        "ms": 4.079,
+        "cpuMs": 7.942,
+        "rssMiB": 15.515625
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 8,
+      "seed": "direct",
+      "receiver": "addon",
+      "up": {
+        "ms": 7.048,
+        "cpuMs": 3.267,
+        "rssMiB": 20.75
+      },
+      "down": {
+        "ms": 6.047499999999999,
+        "cpuMs": 9.069,
+        "rssMiB": 50.0625
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 8,
+      "seed": "direct",
+      "receiver": "rust",
+      "up": {
+        "ms": 5.925,
+        "cpuMs": 2.85,
+        "rssMiB": 20.78125
+      },
+      "down": {
+        "ms": 5.014875,
+        "cpuMs": 9.926,
+        "rssMiB": 50.8125
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 8,
+      "seed": "direct",
+      "receiver": "rust-full",
+      "up": {
+        "ms": 5.527,
+        "cpuMs": 2.93,
+        "rssMiB": 20.796875
+      },
+      "down": {
+        "ms": 5.145250000000004,
+        "cpuMs": 8.909,
+        "rssMiB": 83.40625
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 8,
+      "seed": "direct",
+      "receiver": "js",
+      "up": {
+        "ms": 26.766,
+        "cpuMs": 4.157,
+        "rssMiB": 20.734375
+      },
+      "down": {
+        "ms": 24.897666999999984,
+        "cpuMs": 37.254,
+        "rssMiB": 96
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 8,
+      "seed": "addon",
+      "receiver": "direct",
+      "up": {
+        "ms": 4.537707999999995,
+        "cpuMs": 3.862,
+        "rssMiB": 56.015625
+      },
+      "down": {
+        "ms": 4.011,
+        "cpuMs": 7.19,
+        "rssMiB": 15.5
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 8,
+      "seed": "rust",
+      "receiver": "direct",
+      "up": {
+        "ms": 4.937916999999999,
+        "cpuMs": 4.097,
+        "rssMiB": 56.21875
+      },
+      "down": {
+        "ms": 4.427,
+        "cpuMs": 7.186,
+        "rssMiB": 15.265625
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 8,
+      "seed": "rust-full",
+      "receiver": "direct",
+      "up": {
+        "ms": 7.512040999999982,
+        "cpuMs": 4.396,
+        "rssMiB": 88.25
+      },
+      "down": {
+        "ms": 6.903,
+        "cpuMs": 8.023,
+        "rssMiB": 15.234375
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 9,
+      "seed": "direct",
+      "receiver": "rust-probe",
+      "up": {
+        "ms": 7.36,
+        "cpuMs": 3.719,
+        "rssMiB": 20.765625
+      },
+      "down": {
+        "ms": 6.3991250000000015,
+        "waitMs": 6.305875,
+        "cpuMs": 10.864,
+        "rssMiB": 50.96875
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 9,
+      "seed": "direct",
+      "receiver": "direct",
+      "up": {
+        "ms": 4.786,
+        "cpuMs": 2.98,
+        "rssMiB": 20.78125
+      },
+      "down": {
+        "ms": 4.692,
+        "cpuMs": 7.09,
+        "rssMiB": 15.515625
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 9,
+      "seed": "direct",
+      "receiver": "addon",
+      "up": {
+        "ms": 7.619,
+        "cpuMs": 3.318,
+        "rssMiB": 20.75
+      },
+      "down": {
+        "ms": 6.685917,
+        "cpuMs": 8.841,
+        "rssMiB": 49.859375
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 9,
+      "seed": "direct",
+      "receiver": "rust",
+      "up": {
+        "ms": 7.43,
+        "cpuMs": 3.047,
+        "rssMiB": 20.765625
+      },
+      "down": {
+        "ms": 6.600166999999999,
+        "cpuMs": 9.492,
+        "rssMiB": 50.59375
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 9,
+      "seed": "direct",
+      "receiver": "rust-full",
+      "up": {
+        "ms": 7.519,
+        "cpuMs": 3.598,
+        "rssMiB": 20.78125
+      },
+      "down": {
+        "ms": 7.093333000000001,
+        "cpuMs": 9.398,
+        "rssMiB": 83.03125
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 9,
+      "seed": "direct",
+      "receiver": "js",
+      "up": {
+        "ms": 20.84,
+        "cpuMs": 3.754,
+        "rssMiB": 20.703125
+      },
+      "down": {
+        "ms": 19.464833,
+        "cpuMs": 32.476,
+        "rssMiB": 96.1875
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 9,
+      "seed": "addon",
+      "receiver": "direct",
+      "up": {
+        "ms": 4.288499999999999,
+        "cpuMs": 3.665,
+        "rssMiB": 55.921875
+      },
+      "down": {
+        "ms": 3.787,
+        "cpuMs": 6.615,
+        "rssMiB": 15.25
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 9,
+      "seed": "rust",
+      "receiver": "direct",
+      "up": {
+        "ms": 6.7030829999999995,
+        "cpuMs": 4.276,
+        "rssMiB": 56.421875
+      },
+      "down": {
+        "ms": 6.107,
+        "cpuMs": 8.245,
+        "rssMiB": 15.21875
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 9,
+      "seed": "rust-full",
+      "receiver": "direct",
+      "up": {
+        "ms": 5.6996249999999975,
+        "cpuMs": 3.907,
+        "rssMiB": 88.15625
+      },
+      "down": {
+        "ms": 5.15,
+        "cpuMs": 7.77,
+        "rssMiB": 15.0
+      }
+    },
+    {
+      "size": 8388625,
+      "round": 9,
+      "seed": "js",
+      "receiver": "direct",
+      "up": {
+        "ms": 14.700874999999996,
+        "cpuMs": 24.884,
+        "rssMiB": 111.265625
+      },
+      "down": {
+        "ms": 13.506,
+        "cpuMs": 8.386,
+        "rssMiB": 14.5
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 1,
+      "seed": "direct",
+      "receiver": "addon",
+      "up": {
+        "ms": 21.846,
+        "cpuMs": 18.869,
+        "rssMiB": 21.015625
+      },
+      "down": {
+        "ms": 20.797292,
+        "cpuMs": 50.538,
+        "rssMiB": 51.578125
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 1,
+      "seed": "direct",
+      "receiver": "rust",
+      "up": {
+        "ms": 25.617,
+        "cpuMs": 19.337,
+        "rssMiB": 21.109375
+      },
+      "down": {
+        "ms": 23.837957999999997,
+        "cpuMs": 52.99,
+        "rssMiB": 51.671875
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 1,
+      "seed": "direct",
+      "receiver": "rust-full",
+      "up": {
+        "ms": 20.949,
+        "cpuMs": 18.343,
+        "rssMiB": 21.03125
+      },
+      "down": {
+        "ms": 20.601416000000015,
+        "cpuMs": 52.203,
+        "rssMiB": 83.90625
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 1,
+      "seed": "direct",
+      "receiver": "js",
+      "up": {
+        "ms": 76.835,
+        "cpuMs": 19.351,
+        "rssMiB": 20.953125
+      },
+      "down": {
+        "ms": 75.193625,
+        "cpuMs": 111.48,
+        "rssMiB": 131.71875
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 1,
+      "seed": "addon",
+      "receiver": "direct",
+      "up": {
+        "ms": 23.60112500000001,
+        "cpuMs": 19.788,
+        "rssMiB": 56.171875
+      },
+      "down": {
+        "ms": 23.053,
+        "cpuMs": 50.068,
+        "rssMiB": 17.875
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 1,
+      "seed": "rust",
+      "receiver": "direct",
+      "up": {
+        "ms": 20.576875,
+        "cpuMs": 19.709,
+        "rssMiB": 56.8125
+      },
+      "down": {
+        "ms": 20.02,
+        "cpuMs": 50.967,
+        "rssMiB": 17.640625
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 1,
+      "seed": "rust-full",
+      "receiver": "direct",
+      "up": {
+        "ms": 20.297750000000008,
+        "cpuMs": 19.338,
+        "rssMiB": 88.09375
+      },
+      "down": {
+        "ms": 19.733,
+        "cpuMs": 49.249,
+        "rssMiB": 16.109375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 1,
+      "seed": "js",
+      "receiver": "direct",
+      "up": {
+        "ms": 51.71787499999999,
+        "cpuMs": 105.417,
+        "rssMiB": 158.3125
+      },
+      "down": {
+        "ms": 50.422,
+        "cpuMs": 63.722,
+        "rssMiB": 15.3125
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 1,
+      "seed": "direct",
+      "receiver": "rust-probe",
+      "up": {
+        "ms": 23.89,
+        "cpuMs": 18.695,
+        "rssMiB": 21.03125
+      },
+      "down": {
+        "ms": 22.985333,
+        "waitMs": 22.902083,
+        "cpuMs": 52.46,
+        "rssMiB": 53.28125
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 1,
+      "seed": "direct",
+      "receiver": "direct",
+      "up": {
+        "ms": 21.972,
+        "cpuMs": 19.164,
+        "rssMiB": 21.015625
+      },
+      "down": {
+        "ms": 21.861,
+        "cpuMs": 49.817,
+        "rssMiB": 16.078125
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 2,
+      "seed": "direct",
+      "receiver": "rust",
+      "up": {
+        "ms": 22.305,
+        "cpuMs": 18.654,
+        "rssMiB": 21.0
+      },
+      "down": {
+        "ms": 21.369958,
+        "cpuMs": 51.875,
+        "rssMiB": 52.0625
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 2,
+      "seed": "direct",
+      "receiver": "rust-full",
+      "up": {
+        "ms": 21.511,
+        "cpuMs": 18.491,
+        "rssMiB": 21.03125
+      },
+      "down": {
+        "ms": 21.145624999999995,
+        "cpuMs": 52.813,
+        "rssMiB": 83.875
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 2,
+      "seed": "direct",
+      "receiver": "js",
+      "up": {
+        "ms": 77.528,
+        "cpuMs": 20.597,
+        "rssMiB": 20.953125
+      },
+      "down": {
+        "ms": 76.06658300000001,
+        "cpuMs": 112.264,
+        "rssMiB": 134.109375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 2,
+      "seed": "addon",
+      "receiver": "direct",
+      "up": {
+        "ms": 22.103084000000003,
+        "cpuMs": 19.95,
+        "rssMiB": 56.34375
+      },
+      "down": {
+        "ms": 21.548,
+        "cpuMs": 51.41,
+        "rssMiB": 16.859375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 2,
+      "seed": "rust",
+      "receiver": "direct",
+      "up": {
+        "ms": 23.025708,
+        "cpuMs": 20.123,
+        "rssMiB": 56.3125
+      },
+      "down": {
+        "ms": 22.535,
+        "cpuMs": 50.777,
+        "rssMiB": 15.8125
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 2,
+      "seed": "rust-full",
+      "receiver": "direct",
+      "up": {
+        "ms": 50.78204200000002,
+        "cpuMs": 20.91,
+        "rssMiB": 88.515625
+      },
+      "down": {
+        "ms": 50.276,
+        "cpuMs": 55.369,
+        "rssMiB": 17.625
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 2,
+      "seed": "js",
+      "receiver": "direct",
+      "up": {
+        "ms": 77.56929200000002,
+        "cpuMs": 93.686,
+        "rssMiB": 159.03125
+      },
+      "down": {
+        "ms": 76.383,
+        "cpuMs": 61.325,
+        "rssMiB": 18.109375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 2,
+      "seed": "direct",
+      "receiver": "rust-probe",
+      "up": {
+        "ms": 26.755,
+        "cpuMs": 20.258,
+        "rssMiB": 21.015625
+      },
+      "down": {
+        "ms": 25.806916,
+        "waitMs": 25.704791,
+        "cpuMs": 53.325,
+        "rssMiB": 52.078125
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 2,
+      "seed": "direct",
+      "receiver": "direct",
+      "up": {
+        "ms": 22.155,
+        "cpuMs": 19.953,
+        "rssMiB": 22.140625
+      },
+      "down": {
+        "ms": 22.011,
+        "cpuMs": 52.168,
+        "rssMiB": 16.125
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 2,
+      "seed": "direct",
+      "receiver": "addon",
+      "up": {
+        "ms": 25.87,
+        "cpuMs": 20.679,
+        "rssMiB": 20.96875
+      },
+      "down": {
+        "ms": 24.929583,
+        "cpuMs": 51.834,
+        "rssMiB": 51.5625
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 3,
+      "seed": "direct",
+      "receiver": "rust-full",
+      "up": {
+        "ms": 36.132,
+        "cpuMs": 25.556,
+        "rssMiB": 20.96875
+      },
+      "down": {
+        "ms": 35.729084,
+        "cpuMs": 53.753,
+        "rssMiB": 83.359375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 3,
+      "seed": "direct",
+      "receiver": "js",
+      "up": {
+        "ms": 91.431,
+        "cpuMs": 29.382,
+        "rssMiB": 21.328125
+      },
+      "down": {
+        "ms": 89.67595800000001,
+        "cpuMs": 139.009,
+        "rssMiB": 147.046875
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 3,
+      "seed": "addon",
+      "receiver": "direct",
+      "up": {
+        "ms": 22.510125000000002,
+        "cpuMs": 20.167,
+        "rssMiB": 56.25
+      },
+      "down": {
+        "ms": 21.928,
+        "cpuMs": 50.298,
+        "rssMiB": 16.390625
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 3,
+      "seed": "rust",
+      "receiver": "direct",
+      "up": {
+        "ms": 21.405124999999998,
+        "cpuMs": 19.811,
+        "rssMiB": 56.40625
+      },
+      "down": {
+        "ms": 20.861,
+        "cpuMs": 49.053,
+        "rssMiB": 16.421875
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 3,
+      "seed": "rust-full",
+      "receiver": "direct",
+      "up": {
+        "ms": 20.159582999999998,
+        "cpuMs": 18.867,
+        "rssMiB": 87.9375
+      },
+      "down": {
+        "ms": 19.658,
+        "cpuMs": 48.607,
+        "rssMiB": 15.828125
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 3,
+      "seed": "js",
+      "receiver": "direct",
+      "up": {
+        "ms": 46.015375000000006,
+        "cpuMs": 96.717,
+        "rssMiB": 164.859375
+      },
+      "down": {
+        "ms": 44.698,
+        "cpuMs": 59.636,
+        "rssMiB": 17.375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 3,
+      "seed": "direct",
+      "receiver": "rust-probe",
+      "up": {
+        "ms": 21.06,
+        "cpuMs": 18.181,
+        "rssMiB": 21.140625
+      },
+      "down": {
+        "ms": 20.194583,
+        "waitMs": 20.09075,
+        "cpuMs": 52.494,
+        "rssMiB": 51.734375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 3,
+      "seed": "direct",
+      "receiver": "direct",
+      "up": {
+        "ms": 20.151,
+        "cpuMs": 18.437,
+        "rssMiB": 21.078125
+      },
+      "down": {
+        "ms": 20.044,
+        "cpuMs": 48.928,
+        "rssMiB": 16.375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 3,
+      "seed": "direct",
+      "receiver": "addon",
+      "up": {
+        "ms": 22.134,
+        "cpuMs": 18.869,
+        "rssMiB": 20.9375
+      },
+      "down": {
+        "ms": 20.967124999999996,
+        "cpuMs": 50.948,
+        "rssMiB": 51.15625
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 3,
+      "seed": "direct",
+      "receiver": "rust",
+      "up": {
+        "ms": 22.588,
+        "cpuMs": 18.675,
+        "rssMiB": 21.234375
+      },
+      "down": {
+        "ms": 21.603416000000003,
+        "cpuMs": 52.487,
+        "rssMiB": 51.609375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 4,
+      "seed": "direct",
+      "receiver": "js",
+      "up": {
+        "ms": 79.171,
+        "cpuMs": 20.752,
+        "rssMiB": 22.109375
+      },
+      "down": {
+        "ms": 77.83437500000001,
+        "cpuMs": 122.588,
+        "rssMiB": 146.75
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 4,
+      "seed": "addon",
+      "receiver": "direct",
+      "up": {
+        "ms": 22.854583000000005,
+        "cpuMs": 20.497,
+        "rssMiB": 56.15625
+      },
+      "down": {
+        "ms": 22.245,
+        "cpuMs": 50.709,
+        "rssMiB": 16.359375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 4,
+      "seed": "rust",
+      "receiver": "direct",
+      "up": {
+        "ms": 20.808499999999995,
+        "cpuMs": 19.731,
+        "rssMiB": 56.390625
+      },
+      "down": {
+        "ms": 20.261,
+        "cpuMs": 48.887,
+        "rssMiB": 16.109375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 4,
+      "seed": "rust-full",
+      "receiver": "direct",
+      "up": {
+        "ms": 24.282625000000024,
+        "cpuMs": 22.288,
+        "rssMiB": 90.296875
+      },
+      "down": {
+        "ms": 23.68,
+        "cpuMs": 56.02,
+        "rssMiB": 16.375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 4,
+      "seed": "js",
+      "receiver": "direct",
+      "up": {
+        "ms": 46.26399999999998,
+        "cpuMs": 107.349,
+        "rssMiB": 157.53125
+      },
+      "down": {
+        "ms": 45.098,
+        "cpuMs": 60.969,
+        "rssMiB": 15.609375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 4,
+      "seed": "direct",
+      "receiver": "rust-probe",
+      "up": {
+        "ms": 23.634,
+        "cpuMs": 18.894,
+        "rssMiB": 21.15625
+      },
+      "down": {
+        "ms": 22.746665999999998,
+        "waitMs": 22.658583,
+        "cpuMs": 52.436,
+        "rssMiB": 51.921875
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 4,
+      "seed": "direct",
+      "receiver": "direct",
+      "up": {
+        "ms": 24.601,
+        "cpuMs": 20.574,
+        "rssMiB": 21.859375
+      },
+      "down": {
+        "ms": 24.463,
+        "cpuMs": 52.489,
+        "rssMiB": 15.828125
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 4,
+      "seed": "direct",
+      "receiver": "addon",
+      "up": {
+        "ms": 22.124,
+        "cpuMs": 18.645,
+        "rssMiB": 20.96875
+      },
+      "down": {
+        "ms": 21.09175,
+        "cpuMs": 51.931,
+        "rssMiB": 51.59375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 4,
+      "seed": "direct",
+      "receiver": "rust",
+      "up": {
+        "ms": 23.017,
+        "cpuMs": 18.719,
+        "rssMiB": 20.921875
+      },
+      "down": {
+        "ms": 22.135374999999996,
+        "cpuMs": 52.139,
+        "rssMiB": 51.75
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 4,
+      "seed": "direct",
+      "receiver": "rust-full",
+      "up": {
+        "ms": 23.715,
+        "cpuMs": 19.03,
+        "rssMiB": 21.3125
+      },
+      "down": {
+        "ms": 23.34391699999999,
+        "cpuMs": 53.977,
+        "rssMiB": 85.4375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 5,
+      "seed": "addon",
+      "receiver": "direct",
+      "up": {
+        "ms": 23.012875000000008,
+        "cpuMs": 21.638,
+        "rssMiB": 57.296875
+      },
+      "down": {
+        "ms": 22.021,
+        "cpuMs": 52.12,
+        "rssMiB": 16.359375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 5,
+      "seed": "rust",
+      "receiver": "direct",
+      "up": {
+        "ms": 23.29804200000001,
+        "cpuMs": 20.158,
+        "rssMiB": 56.6875
+      },
+      "down": {
+        "ms": 22.711,
+        "cpuMs": 51.193,
+        "rssMiB": 16.078125
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 5,
+      "seed": "rust-full",
+      "receiver": "direct",
+      "up": {
+        "ms": 22.069333,
+        "cpuMs": 20.493,
+        "rssMiB": 89.53125
+      },
+      "down": {
+        "ms": 21.333,
+        "cpuMs": 53.993,
+        "rssMiB": 16.921875
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 5,
+      "seed": "js",
+      "receiver": "direct",
+      "up": {
+        "ms": 76.86458300000001,
+        "cpuMs": 126.491,
+        "rssMiB": 162.71875
+      },
+      "down": {
+        "ms": 74.572,
+        "cpuMs": 72.484,
+        "rssMiB": 16.375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 5,
+      "seed": "direct",
+      "receiver": "rust-probe",
+      "up": {
+        "ms": 23.301,
+        "cpuMs": 19.516,
+        "rssMiB": 21.390625
+      },
+      "down": {
+        "ms": 21.964417,
+        "waitMs": 21.864833,
+        "cpuMs": 56.051,
+        "rssMiB": 51.46875
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 5,
+      "seed": "direct",
+      "receiver": "direct",
+      "up": {
+        "ms": 21.096,
+        "cpuMs": 19.351,
+        "rssMiB": 21.3125
+      },
+      "down": {
+        "ms": 20.951,
+        "cpuMs": 52.977,
+        "rssMiB": 16.171875
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 5,
+      "seed": "direct",
+      "receiver": "addon",
+      "up": {
+        "ms": 24.817,
+        "cpuMs": 19.696,
+        "rssMiB": 21.59375
+      },
+      "down": {
+        "ms": 23.784333,
+        "cpuMs": 52.817,
+        "rssMiB": 51.375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 5,
+      "seed": "direct",
+      "receiver": "rust",
+      "up": {
+        "ms": 25.004,
+        "cpuMs": 19.153,
+        "rssMiB": 21.03125
+      },
+      "down": {
+        "ms": 24.110625000000002,
+        "cpuMs": 52.445,
+        "rssMiB": 52.078125
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 5,
+      "seed": "direct",
+      "receiver": "rust-full",
+      "up": {
+        "ms": 51.08,
+        "cpuMs": 25.564,
+        "rssMiB": 21.625
+      },
+      "down": {
+        "ms": 50.66870800000001,
+        "cpuMs": 58.159,
+        "rssMiB": 85.140625
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 5,
+      "seed": "direct",
+      "receiver": "js",
+      "up": {
+        "ms": 94.077,
+        "cpuMs": 30.374,
+        "rssMiB": 22.578125
+      },
+      "down": {
+        "ms": 92.62662500000002,
+        "cpuMs": 145.93,
+        "rssMiB": 143.65625
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 6,
+      "seed": "rust",
+      "receiver": "direct",
+      "up": {
+        "ms": 22.66675,
+        "cpuMs": 19.888,
+        "rssMiB": 56.46875
+      },
+      "down": {
+        "ms": 22.058,
+        "cpuMs": 51.472,
+        "rssMiB": 16.390625
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 6,
+      "seed": "rust-full",
+      "receiver": "direct",
+      "up": {
+        "ms": 24.213333000000006,
+        "cpuMs": 19.785,
+        "rssMiB": 88.03125
+      },
+      "down": {
+        "ms": 23.719,
+        "cpuMs": 52.171,
+        "rssMiB": 17.625
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 6,
+      "seed": "js",
+      "receiver": "direct",
+      "up": {
+        "ms": 43.355042,
+        "cpuMs": 88.811,
+        "rssMiB": 169.296875
+      },
+      "down": {
+        "ms": 42.253,
+        "cpuMs": 56.15,
+        "rssMiB": 17.875
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 6,
+      "seed": "direct",
+      "receiver": "rust-probe",
+      "up": {
+        "ms": 26.87,
+        "cpuMs": 18.731,
+        "rssMiB": 20.921875
+      },
+      "down": {
+        "ms": 25.943958000000002,
+        "waitMs": 25.857625,
+        "cpuMs": 56.248,
+        "rssMiB": 52.21875
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 6,
+      "seed": "direct",
+      "receiver": "direct",
+      "up": {
+        "ms": 23.613,
+        "cpuMs": 17.956,
+        "rssMiB": 20.9375
+      },
+      "down": {
+        "ms": 23.517,
+        "cpuMs": 50.75,
+        "rssMiB": 16.359375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 6,
+      "seed": "direct",
+      "receiver": "addon",
+      "up": {
+        "ms": 25.438,
+        "cpuMs": 18.806,
+        "rssMiB": 21.0
+      },
+      "down": {
+        "ms": 24.465208000000004,
+        "cpuMs": 51.752,
+        "rssMiB": 52.71875
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 6,
+      "seed": "direct",
+      "receiver": "rust",
+      "up": {
+        "ms": 25.443,
+        "cpuMs": 18.249,
+        "rssMiB": 20.96875
+      },
+      "down": {
+        "ms": 24.606666999999998,
+        "cpuMs": 52.479,
+        "rssMiB": 53.34375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 6,
+      "seed": "direct",
+      "receiver": "rust-full",
+      "up": {
+        "ms": 22.393,
+        "cpuMs": 17.73,
+        "rssMiB": 20.9375
+      },
+      "down": {
+        "ms": 22.062375000000003,
+        "cpuMs": 50.976,
+        "rssMiB": 83.671875
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 6,
+      "seed": "direct",
+      "receiver": "js",
+      "up": {
+        "ms": 75.697,
+        "cpuMs": 19.491,
+        "rssMiB": 20.9375
+      },
+      "down": {
+        "ms": 74.353583,
+        "cpuMs": 113.392,
+        "rssMiB": 145.953125
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 6,
+      "seed": "addon",
+      "receiver": "direct",
+      "up": {
+        "ms": 22.836332999999996,
+        "cpuMs": 19.052,
+        "rssMiB": 55.90625
+      },
+      "down": {
+        "ms": 22.274,
+        "cpuMs": 49.665,
+        "rssMiB": 15.859375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 7,
+      "seed": "rust-full",
+      "receiver": "direct",
+      "up": {
+        "ms": 26.773291,
+        "cpuMs": 19.003,
+        "rssMiB": 88.265625
+      },
+      "down": {
+        "ms": 26.295,
+        "cpuMs": 52.699,
+        "rssMiB": 17.859375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 7,
+      "seed": "js",
+      "receiver": "direct",
+      "up": {
+        "ms": 44.10179100000002,
+        "cpuMs": 100.801,
+        "rssMiB": 159.46875
+      },
+      "down": {
+        "ms": 42.628,
+        "cpuMs": 58.868,
+        "rssMiB": 15.34375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 7,
+      "seed": "direct",
+      "receiver": "rust-probe",
+      "up": {
+        "ms": 23.925,
+        "cpuMs": 18.219,
+        "rssMiB": 20.921875
+      },
+      "down": {
+        "ms": 23.08675,
+        "waitMs": 22.998250000000002,
+        "cpuMs": 51.709,
+        "rssMiB": 51.984375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 7,
+      "seed": "direct",
+      "receiver": "direct",
+      "up": {
+        "ms": 23.101,
+        "cpuMs": 18.117,
+        "rssMiB": 20.921875
+      },
+      "down": {
+        "ms": 22.955,
+        "cpuMs": 50.357,
+        "rssMiB": 16.609375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 7,
+      "seed": "direct",
+      "receiver": "addon",
+      "up": {
+        "ms": 23.316,
+        "cpuMs": 18.119,
+        "rssMiB": 21.1875
+      },
+      "down": {
+        "ms": 22.423125,
+        "cpuMs": 50.933,
+        "rssMiB": 51.59375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 7,
+      "seed": "direct",
+      "receiver": "rust",
+      "up": {
+        "ms": 21.788,
+        "cpuMs": 17.469,
+        "rssMiB": 20.9375
+      },
+      "down": {
+        "ms": 20.933375,
+        "cpuMs": 50.647,
+        "rssMiB": 52.40625
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 7,
+      "seed": "direct",
+      "receiver": "rust-full",
+      "up": {
+        "ms": 24.288,
+        "cpuMs": 18.363,
+        "rssMiB": 20.953125
+      },
+      "down": {
+        "ms": 23.968417000000002,
+        "cpuMs": 51.329,
+        "rssMiB": 83.640625
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 7,
+      "seed": "direct",
+      "receiver": "js",
+      "up": {
+        "ms": 79.488,
+        "cpuMs": 21.897,
+        "rssMiB": 21.421875
+      },
+      "down": {
+        "ms": 77.353833,
+        "cpuMs": 114.22,
+        "rssMiB": 133.609375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 7,
+      "seed": "addon",
+      "receiver": "direct",
+      "up": {
+        "ms": 23.36791699999999,
+        "cpuMs": 19.048,
+        "rssMiB": 55.96875
+      },
+      "down": {
+        "ms": 22.794,
+        "cpuMs": 49.942,
+        "rssMiB": 16.359375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 7,
+      "seed": "rust",
+      "receiver": "direct",
+      "up": {
+        "ms": 25.321417000000004,
+        "cpuMs": 19.476,
+        "rssMiB": 56.328125
+      },
+      "down": {
+        "ms": 24.768,
+        "cpuMs": 51.13,
+        "rssMiB": 16.09375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 8,
+      "seed": "js",
+      "receiver": "direct",
+      "up": {
+        "ms": 45.496792,
+        "cpuMs": 92.2,
+        "rssMiB": 169.109375
+      },
+      "down": {
+        "ms": 44.338,
+        "cpuMs": 55.1,
+        "rssMiB": 18.109375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 8,
+      "seed": "direct",
+      "receiver": "rust-probe",
+      "up": {
+        "ms": 26.607,
+        "cpuMs": 18.268,
+        "rssMiB": 20.984375
+      },
+      "down": {
+        "ms": 25.759166999999998,
+        "waitMs": 25.672209000000002,
+        "cpuMs": 52.782,
+        "rssMiB": 51.828125
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 8,
+      "seed": "direct",
+      "receiver": "direct",
+      "up": {
+        "ms": 24.609,
+        "cpuMs": 18.312,
+        "rssMiB": 20.921875
+      },
+      "down": {
+        "ms": 24.498,
+        "cpuMs": 50.827,
+        "rssMiB": 16.34375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 8,
+      "seed": "direct",
+      "receiver": "addon",
+      "up": {
+        "ms": 24.763,
+        "cpuMs": 18.847,
+        "rssMiB": 20.921875
+      },
+      "down": {
+        "ms": 23.917583,
+        "cpuMs": 51.796,
+        "rssMiB": 51.4375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 8,
+      "seed": "direct",
+      "receiver": "rust",
+      "up": {
+        "ms": 25.702,
+        "cpuMs": 17.773,
+        "rssMiB": 20.90625
+      },
+      "down": {
+        "ms": 24.831790999999996,
+        "cpuMs": 54.621,
+        "rssMiB": 52.46875
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 8,
+      "seed": "direct",
+      "receiver": "rust-full",
+      "up": {
+        "ms": 24.639,
+        "cpuMs": 18.271,
+        "rssMiB": 20.9375
+      },
+      "down": {
+        "ms": 24.32025,
+        "cpuMs": 52.737,
+        "rssMiB": 83.34375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 8,
+      "seed": "direct",
+      "receiver": "js",
+      "up": {
+        "ms": 78.173,
+        "cpuMs": 21.832,
+        "rssMiB": 21.421875
+      },
+      "down": {
+        "ms": 76.80145800000001,
+        "cpuMs": 122.833,
+        "rssMiB": 146.625
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 8,
+      "seed": "addon",
+      "receiver": "direct",
+      "up": {
+        "ms": 24.3915,
+        "cpuMs": 18.803,
+        "rssMiB": 56.03125
+      },
+      "down": {
+        "ms": 23.803,
+        "cpuMs": 49.857,
+        "rssMiB": 16.34375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 8,
+      "seed": "rust",
+      "receiver": "direct",
+      "up": {
+        "ms": 25.690833000000005,
+        "cpuMs": 19.251,
+        "rssMiB": 56.40625
+      },
+      "down": {
+        "ms": 25.224,
+        "cpuMs": 53.404,
+        "rssMiB": 16.640625
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 8,
+      "seed": "rust-full",
+      "receiver": "direct",
+      "up": {
+        "ms": 26.250665999999995,
+        "cpuMs": 19.137,
+        "rssMiB": 88.125
+      },
+      "down": {
+        "ms": 25.758,
+        "cpuMs": 54.235,
+        "rssMiB": 16.625
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 9,
+      "seed": "direct",
+      "receiver": "rust-probe",
+      "up": {
+        "ms": 28.106,
+        "cpuMs": 18.634,
+        "rssMiB": 20.953125
+      },
+      "down": {
+        "ms": 27.342374999999997,
+        "waitMs": 27.264875000000004,
+        "cpuMs": 56.904,
+        "rssMiB": 52.125
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 9,
+      "seed": "direct",
+      "receiver": "direct",
+      "up": {
+        "ms": 25.07,
+        "cpuMs": 18.206,
+        "rssMiB": 20.984375
+      },
+      "down": {
+        "ms": 24.956,
+        "cpuMs": 51.631,
+        "rssMiB": 17.359375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 9,
+      "seed": "direct",
+      "receiver": "addon",
+      "up": {
+        "ms": 23.182,
+        "cpuMs": 17.71,
+        "rssMiB": 20.9375
+      },
+      "down": {
+        "ms": 22.317292000000002,
+        "cpuMs": 50.386,
+        "rssMiB": 51.421875
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 9,
+      "seed": "direct",
+      "receiver": "rust",
+      "up": {
+        "ms": 24.005,
+        "cpuMs": 18.427,
+        "rssMiB": 20.96875
+      },
+      "down": {
+        "ms": 23.194416999999998,
+        "cpuMs": 51.954,
+        "rssMiB": 51.984375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 9,
+      "seed": "direct",
+      "receiver": "rust-full",
+      "up": {
+        "ms": 24.263,
+        "cpuMs": 19.701,
+        "rssMiB": 21.21875
+      },
+      "down": {
+        "ms": 23.892999999999986,
+        "cpuMs": 53.419,
+        "rssMiB": 83.765625
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 9,
+      "seed": "direct",
+      "receiver": "js",
+      "up": {
+        "ms": 85.3,
+        "cpuMs": 25.816,
+        "rssMiB": 21.515625
+      },
+      "down": {
+        "ms": 83.53145799999999,
+        "cpuMs": 129.554,
+        "rssMiB": 142.75
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 9,
+      "seed": "addon",
+      "receiver": "direct",
+      "up": {
+        "ms": 22.945084,
+        "cpuMs": 19.773,
+        "rssMiB": 56.46875
+      },
+      "down": {
+        "ms": 22.367,
+        "cpuMs": 50.727,
+        "rssMiB": 16.078125
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 9,
+      "seed": "rust",
+      "receiver": "direct",
+      "up": {
+        "ms": 23.586625000000005,
+        "cpuMs": 20.085,
+        "rssMiB": 56.40625
+      },
+      "down": {
+        "ms": 23.112,
+        "cpuMs": 51.679,
+        "rssMiB": 16.34375
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 9,
+      "seed": "rust-full",
+      "receiver": "direct",
+      "up": {
+        "ms": 21.736957999999987,
+        "cpuMs": 20.219,
+        "rssMiB": 88.40625
+      },
+      "down": {
+        "ms": 21.136,
+        "cpuMs": 51.923,
+        "rssMiB": 16.40625
+      }
+    },
+    {
+      "size": 67108881,
+      "round": 9,
+      "seed": "js",
+      "receiver": "direct",
+      "up": {
+        "ms": 71.97274999999999,
+        "cpuMs": 128.77,
+        "rssMiB": 181.71875
+      },
+      "down": {
+        "ms": 70.22,
+        "cpuMs": 71.221,
+        "rssMiB": 17.15625
+      }
+    }
+  ]
+}

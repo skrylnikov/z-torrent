@@ -1,0 +1,97 @@
+{
+  "bytes": 536870929,
+  "piece": 262144,
+  "samples": {
+    "rust-ram": [
+      {
+        "elapsed": 0.31540812499588355,
+        "upload_cpu": 0.266764,
+        "download_cpu": 0.26116,
+        "seed_scan": 0.052930917
+      },
+      {
+        "elapsed": 0.33635408396366984,
+        "upload_cpu": 0.287379,
+        "download_cpu": 0.270972,
+        "seed_scan": 0.06262475
+      },
+      {
+        "elapsed": 0.3204753749887459,
+        "upload_cpu": 0.27293799999999996,
+        "download_cpu": 0.264224,
+        "seed_scan": 0.054345459
+      },
+      {
+        "elapsed": 0.3112742499797605,
+        "upload_cpu": 0.265335,
+        "download_cpu": 0.256853,
+        "seed_scan": 0.053232458
+      },
+      {
+        "elapsed": 0.3214968329994008,
+        "upload_cpu": 0.27287500000000003,
+        "download_cpu": 0.26563200000000003,
+        "seed_scan": 0.054052
+      }
+    ],
+    "tcp-sha1": [
+      {
+        "elapsed": 0.30049812499999995,
+        "upload_cpu": 0.066433,
+        "download_cpu": 0.311883
+      },
+      {
+        "elapsed": 0.30995433399999994,
+        "upload_cpu": 0.090674,
+        "download_cpu": 0.344667
+      },
+      {
+        "elapsed": 0.316565666,
+        "upload_cpu": 0.093826,
+        "download_cpu": 0.351944
+      },
+      {
+        "elapsed": 0.313875958,
+        "upload_cpu": 0.086458,
+        "download_cpu": 0.347035
+      },
+      {
+        "elapsed": 0.313958917,
+        "upload_cpu": 0.091008,
+        "download_cpu": 0.347717
+      }
+    ],
+    "base-ram": [
+      {
+        "elapsed": 0.5516869580023922,
+        "upload_cpu": 0.35257399999999994,
+        "download_cpu": 0.34022299999999994,
+        "seed_scan": 0.209691208
+      },
+      {
+        "elapsed": 0.5670442500268109,
+        "upload_cpu": 0.355661,
+        "download_cpu": 0.359327,
+        "seed_scan": 0.201046334
+      },
+      {
+        "elapsed": 0.5521414169925265,
+        "upload_cpu": 0.35140099999999996,
+        "download_cpu": 0.344833,
+        "seed_scan": 0.20310625
+      },
+      {
+        "elapsed": 0.5286252909572795,
+        "upload_cpu": 0.330523,
+        "download_cpu": 0.335303,
+        "seed_scan": 0.188727333
+      },
+      {
+        "elapsed": 0.5402497909963131,
+        "upload_cpu": 0.34112,
+        "download_cpu": 0.33979299999999996,
+        "seed_scan": 0.196425125
+      }
+    ]
+  }
+}

@@ -13,6 +13,8 @@ const debug = Debug('@z-torrent/protocol:wire')
 const BITFIELD_GROW = 400000
 const KEEP_ALIVE_TIMEOUT = 55000
 const ALLOWED_FAST_SET_MAX_LENGTH = 100
+// A standard 16 KiB block plus the PIECE message id, index and offset.
+const PIECE_FRAME_SIZE = 16 * 1024 + 9
 
 const MESSAGE_PROTOCOL = text2arr('\u0013BitTorrent protocol')
 const MESSAGE_KEEP_ALIVE = new Uint8Array([0x00, 0x00, 0x00, 0x00])
@@ -149,6 +151,8 @@ class Wire extends Duplex {
 
   requests: Request[]
   peerRequests: Request[]
+  #outgoingByPiece = new Map<number, number[]>()
+  #indexedRequests = 0
 
   extendedMapping: Record<number, string>
   peerExtendedMapping: Record<string, number>
@@ -576,6 +580,8 @@ class Wire extends Duplex {
 
     this._debug('request index=%d offset=%d length=%d', index, offset, length)
 
+    this.#syncRequestIndex()
+    this.#indexRequest(index)
     this.requests.push(new Request(index, offset, length, callback))
     if (!this._timeout) {
       this._resetTimeout(true)
@@ -931,6 +937,7 @@ class Wire extends Duplex {
       while (this.requests.length) {
         this._callback(this.requests.pop()!, new Error('peer is choking'), null)
       }
+      this.#syncRequestIndex()
     }
   }
 
@@ -1131,11 +1138,30 @@ class Wire extends Duplex {
     if (this._encryptionMethod === 2 && this._cryptoHandshakeDone) {
       data = this._decrypt(data)
     }
-    this._bufferSize += data.length
-    this._buffer.push(data)
-    if (this._buffer.length > 1) {
-      this._buffer = [concat(this._buffer, this._bufferSize)]
+    const missing = this._parserSize - this._bufferSize
+    if (
+      this._bufferSize > 0 &&
+      missing > 0 &&
+      (this._parser === this._onMessage || this._parser === this._onMessageLength)
+    ) {
+      const count = Math.min(missing, data.length)
+      const required = this._bufferSize + count
+      let frame = this._buffer[0]
+      if (frame.length < required) {
+        // Grow with received bytes, never allocate an arbitrary peer-declared length up front.
+        const capacity = Math.min(this._parserSize, Math.max(PIECE_FRAME_SIZE, required * 2))
+        frame = new Uint8Array(capacity)
+        frame.set(this._buffer[0])
+        this._buffer[0] = frame
+      }
+      frame.set(count === data.length ? data : data.subarray(0, count), this._bufferSize)
+      if (count < data.length) this._buffer.push(data.subarray(count))
+    } else if (this._bufferSize) {
+      this._buffer = [concat([this._buffer[0], data])]
+    } else {
+      this._buffer = [data]
     }
+    this._bufferSize += data.length
     this._drainInput(cb)
   }
 
@@ -1161,8 +1187,8 @@ class Wire extends Duplex {
         const size = this._parserSize
         if (this._bufferSize < size) break
         this._bufferSize -= size
-        this._buffer = this._bufferSize ? [buffer.subarray(size)] : []
-        const pending = this._parser!(buffer.subarray(0, size))
+        this._buffer = this._bufferSize ? [this._buffer[1] ?? buffer.subarray(size)] : []
+        const pending = this._parser!(buffer.length === size ? buffer : buffer.subarray(0, size))
         if (pending) {
           pending.then(() => this._drainInput(cb), cb)
           return
@@ -1409,6 +1435,7 @@ class Wire extends Duplex {
     while (this.requests.length) {
       this._callback(this.requests.pop()!, new Error('wire was closed'), null)
     }
+    this.#syncRequestIndex()
   }
 
   _debug(...args: [string, ...unknown[]]): void {
@@ -1416,7 +1443,50 @@ class Wire extends Duplex {
     debug(...(args as [string, ...unknown[]]))
   }
 
+  // Timeouts and extensions such as lt_donthave remove entries directly from wire.requests.
+  #syncRequestIndex(): void {
+    if (this.#indexedRequests === this.requests.length) return
+    this.#outgoingByPiece.clear()
+    this.#indexedRequests = 0
+    for (const request of this.requests) this.#indexRequest(request.piece)
+  }
+
+  #indexRequest(piece: number): void {
+    const position = this.#indexedRequests++
+    const positions = this.#outgoingByPiece.get(piece)
+    if (positions) positions.push(position)
+    else this.#outgoingByPiece.set(piece, [position])
+  }
+
+  #removeRequest(position: number): Request {
+    const last = this.requests.length - 1
+    const request = this.requests[position]
+    const positions = this.#outgoingByPiece.get(request.piece)!
+    arrayRemove(positions, positions.indexOf(position))
+    if (!positions.length) this.#outgoingByPiece.delete(request.piece)
+    arrayRemove(this.requests, position)
+    this.#indexedRequests--
+    // Unordered removal moves the last request into the vacated slot.
+    if (position !== last) {
+      const moved = this.#outgoingByPiece.get(this.requests[position].piece)!
+      moved[moved.indexOf(last)] = position
+    }
+    return request
+  }
+
   _pull(requests: Request[], piece: number, offset: number, length: number): Request | null {
+    if (requests === this.requests) {
+      this.#syncRequestIndex()
+      const positions = this.#outgoingByPiece.get(piece)
+      if (!positions) return null
+      let first = requests.length
+      for (const i of positions) {
+        const req = requests[i]
+        if (i < first && req.piece === piece && req.offset === offset && req.length === length)
+          first = i
+      }
+      return first === requests.length ? null : this.#removeRequest(first)
+    }
     for (let i = 0; i < requests.length; i++) {
       const req = requests[i]
       if (req.piece === piece && req.offset === offset && req.length === length) {

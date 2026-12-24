@@ -7,7 +7,7 @@
 
 <h4 align="center">The streaming torrent client. For node.js and the web.</h4>
 
-**Z-Torrent** is a streaming torrent client for **node.js** and the **browser**. It's written completely in JavaScript – the language of the web – so the same code works in both runtimes.
+**Z-Torrent** is a streaming torrent client for **node.js** and the **browser**. Both packages share a TypeScript core. Experimental [Rust and Blood libraries](native/README.md) share a C API for native applications. [Rust sessions](native/SESSION.md) add DHT, magnets, trackers, streaming and persistent multi-peer downloads. See the [transfer benchmarks](native/bench/README.md).
 
 In node.js, this module is a simple torrent client, using TCP and UDP to talk to other torrent clients.
 
