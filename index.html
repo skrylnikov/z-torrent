@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Z-Torrent — Streaming BitTorrent for Node.js, browsers and Rust</title>
+    <meta
+      name="description"
+      content="Stream verified pieces with JavaScript or Rust. Compare seven BitTorrent configurations on a local TCP transfer and try the Node.js, web and native APIs."
+    />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="style.css" />
+    <script type="application/json" id="results">
+      [{"file":"release-0.2.0-linux-tmpfs-2048.json","rows":[{"id":"rust-native","label":"Z-Torrent · Rust via C","speed":{"median":1627.724790875723,"range":[1543.109128211215,1647.361452423022]},"cpu":{"median":1.7991287079256308,"range":[1.7774837012610405,1.8870385812531525]},"time":{"median":2.880319455987774,"range":[2.8612339879618958,2.9734658829984255]}},{"id":"node-rust","label":"Z-Torrent · Node + Rust","speed":{"median":1585.8980166981519,"range":[1509.5469109742403,1629.3290234285728]},"cpu":{"median":1.8246694191492254,"range":[1.8028349466658222,1.9245829925770357]},"time":{"median":2.423479091,"range":[2.391876229,2.4847908820000004]}},{"id":"node","label":"Z-Torrent · Node JS","speed":{"median":564.3079160305572,"range":[549.34524592472,579.806803514318]},"cpu":{"median":4.885178672265245,"range":[4.778067833269409,4.943936484300102]},"time":{"median":5.538980663,"range":[5.471389927000001,5.630664293]}},{"id":"rakshasa","label":"Rakshasa libTorrent","speed":{"median":820.8416898647148,"range":[784.2116208108868,845.1738904874455]},"cpu":{"median":2.2885204896960185,"range":[2.268754864852488,2.357739239148066]},"time":{"median":3.65565,"range":[3.5833,3.7790600000000003]}},{"id":"rasterbar","label":"Rasterbar · default","speed":{"median":911.267842047761,"range":[849.360054639007,928.4332137767383]},"cpu":{"median":2.519144562577374,"range":[2.475633334894475,2.7462605383185315]},"time":{"median":3.4751915900269523,"range":[3.4000719890464097,3.6211478309705853]}},{"id":"rasterbar-tuned","label":"Rasterbar · tuned","speed":{"median":1559.1754981759484,"range":[1456.5245839739523,1569.1936050987108]},"cpu":{"median":2.150680670962973,"range":[2.140331656884742,2.18623321755653]},"time":{"median":2.528255746990908,"range":[2.5093380410107784,2.603166018030606]}},{"id":"webtorrent","label":"WebTorrent","speed":{"median":274.81215910597246,"range":[268.6384034770046,279.6274822062174]},"cpu":{"median":7.589278748515183,"range":[7.4127123436629265,7.736090270790488]},"time":{"median":9.519490617999999,"range":[9.370635856,9.629613161]}}],"rounds":7,"ioPressure":false,"label":"Linux VM · RAM (tmpfs) · 2 GiB","summary":{"speed":"The Node.js client with Rust reached 1,586 MiB/s. That’s 2.81× the median throughput of the JavaScript engine (564 MiB/s).","cpu":"The Node.js pair used 1.825 ms of CPU time per MiB with Rust and 4.885 ms with JavaScript. This includes work on both peers during transfer.","time":"Seed preparation plus transfer took 2.42 s with Rust in Node.js and 5.54 s with JavaScript. Each sample adds the two intervals before taking the median."},"conditions":"Ubuntu 26.04.1 VM, Ryzen 7 7735HS, 4 vCPUs, 7.7 GiB RAM. Docker with loopback only. Both files lived in Linux tmpfs with swap disabled. The clients used their normal file APIs. 2 GiB + 17 bytes. One warm-up and 7 measured rounds per client. All 56 transfers passed SHA-256 verification."},{"file":"release-0.2.0-linux-tmpfs-512.json","rows":[{"id":"rust-native","label":"Z-Torrent · Rust via C","speed":{"median":1632.1372775375492,"range":[1580.7876076548994,1644.6111138421288]},"cpu":{"median":1.751934397650054,"range":[1.7270610371095432,1.7847366680957462]},"time":{"median":0.7360881989588961,"range":[0.7315301910275593,0.7479070779518224]}},{"id":"node-rust","label":"Z-Torrent · Node + Rust","speed":{"median":1578.4578985135563,"range":[1511.3951254393369,1630.7916131780996]},"cpu":{"median":1.7824823654327537,"range":[1.729404242113471,1.8340761137990391]},"time":{"median":0.616847959,"range":[0.6065445410000001,0.6325987719999999]}},{"id":"node","label":"Z-Torrent · Node JS","speed":{"median":496.9111332479374,"range":[478.6266112448697,516.3307684144006]},"cpu":{"median":5.531425606097588,"range":[5.357122877241879,5.7018103663273605]},"time":{"median":1.50478385,"range":[1.4785812150000002,1.553762995]}},{"id":"rakshasa","label":"Rakshasa libTorrent","speed":{"median":826.2462539940021,"range":[793.8415514213382,854.3899559329427]},"cpu":{"median":2.2423104758723116,"range":[2.1967303991906033,2.3419901602159574]},"time":{"median":0.917518,"range":[0.8942939999999999,0.938014]}},{"id":"rasterbar","label":"Rasterbar · default","speed":{"median":401.8075685042499,"range":[401.15878048656697,407.2132258094043]},"cpu":{"median":3.3339798788046355,"range":[3.2727818905080928,3.680288492838784]},"time":{"median":1.5815269980230369,"range":[1.5787764510605484,1.587858771032188]}},{"id":"rasterbar-tuned","label":"Rasterbar · tuned","speed":{"median":1126.7561580446468,"range":[1111.1090750906487,1333.1412295686732]},"cpu":{"median":2.227263363067528,"range":[2.074492703842506,2.3518460661538705]},"time":{"median":0.763505186943803,"range":[0.6921282320399769,0.7790542030124925]}},{"id":"webtorrent","label":"WebTorrent","speed":{"median":219.0417638581774,"range":[217.05310586854625,221.6183146382557]},"cpu":{"median":8.906810264841143,"range":[8.77195089411146,9.136042679457505]},"time":{"median":2.8538579779999997,"range":[2.827960491,2.8870044549999996]}}],"rounds":7,"ioPressure":false,"label":"Linux VM · RAM (tmpfs) · 512 MiB","summary":{"speed":"The Node.js client with Rust reached 1,578 MiB/s. That’s 3.18× the median throughput of the JavaScript engine (497 MiB/s).","cpu":"The Node.js pair used 1.782 ms of CPU time per MiB with Rust and 5.531 ms with JavaScript. This includes work on both peers during transfer.","time":"Seed preparation plus transfer took 0.62 s with Rust in Node.js and 1.50 s with JavaScript. Each sample adds the two intervals before taking the median."},"conditions":"Ubuntu 26.04.1 VM, Ryzen 7 7735HS, 4 vCPUs, 7.7 GiB RAM. Docker with loopback only. Both files lived in Linux tmpfs with swap disabled. The clients used their normal file APIs. 512 MiB + 17 bytes. One warm-up and 7 measured rounds per client. All 56 transfers passed SHA-256 verification."},{"file":"release-0.2.0-linux-2048.json","rows":[{"id":"rust-native","label":"Z-Torrent · Rust via C","speed":{"median":243.92322236210663,"range":[139.68545221956114,1450.6639632258662]},"cpu":{"median":1.8817381267052682,"range":[1.8454830107813351,1.9026062906025711]},"time":{"median":10.001793055911548,"range":[3.051756597007625,17.912124921916984]}},{"id":"node-rust","label":"Z-Torrent · Node + Rust","speed":{"median":160.11228985426305,"range":[98.29824356645767,164.84392759992195]},"cpu":{"median":2.078338850734867,"range":[1.8627885594724651,2.095699690441184]},"time":{"median":13.876085673,"range":[13.534446856999999,22.90320749]}},{"id":"node","label":"Z-Torrent · Node JS","speed":{"median":502.1281739448593,"range":[137.2648904572107,504.25913691793323]},"cpu":{"median":5.289042926880656,"range":[5.197978474476544,5.333389117935852]},"time":{"median":6.239365582,"range":[6.031863077999999,16.975815769]}},{"id":"rakshasa","label":"Rakshasa libTorrent","speed":{"median":719.25518324236,"range":[150.88112337275766,738.787427703974]},"cpu":{"median":2.483207988154825,"range":[2.2496972478158526,2.508632792641056]},"time":{"median":7.90971,"range":[6.20626,14.734940000000002]}},{"id":"rasterbar","label":"Rasterbar · default","speed":{"median":247.8557264198805,"range":[90.55984165814517,361.017517748096]},"cpu":{"median":4.107548300491467,"range":[3.7231127146675638,4.927949890188376]},"time":{"median":9.877386633015703,"range":[9.757694880012423,24.236766160000116]}},{"id":"rasterbar-tuned","label":"Rasterbar · tuned","speed":{"median":198.34242953315106,"range":[96.93112643283436,283.68173505954394]},"cpu":{"median":4.175001527496553,"range":[3.6224870606789845,4.935119493647243]},"time":{"median":11.769583974964917,"range":[8.674862535961438,22.497542123950552]}},{"id":"webtorrent","label":"WebTorrent","speed":{"median":191.44943542745534,"range":[87.76960492861747,263.8109067806654]},"cpu":{"median":9.500457444323331,"range":[7.74527386446779,10.319380777684286]},"time":{"median":12.808174966000001,"range":[11.596438085,27.122936309000004]}}],"rounds":3,"ioPressure":true,"label":"Linux VM · Disk · 2 GiB","summary":{"speed":"The JavaScript engine reached 502 MiB/s versus 160 MiB/s with Rust in Node.js. See CPU cost for the work each engine performed per MiB.","cpu":"The Node.js pair used 2.078 ms of CPU time per MiB with Rust and 5.289 ms with JavaScript. This includes work on both peers during transfer.","time":"Seed preparation plus transfer took 13.88 s with Rust in Node.js and 6.24 s with JavaScript. Each sample adds the two intervals before taking the median."},"conditions":"Ubuntu 26.04.1 VM, Ryzen 7 7735HS, 4 vCPUs, 7.7 GiB RAM. Docker with loopback only. Both files used disk-backed storage with uncontrolled cache residency. 2 GiB + 17 bytes. One warm-up and 3 measured rounds per client. All 28 transfers passed SHA-256 verification."},{"file":"release-0.2.0-linux-512.json","rows":[{"id":"rust-native","label":"Z-Torrent · Rust via C","speed":{"median":1643.9880962447041,"range":[1466.0312640231086,1672.4398380390467]},"cpu":{"median":1.7074494049180449,"range":[1.6431286237516356,1.849795142598172]},"time":{"median":0.6997512750094756,"range":[0.692564127035439,0.7410991550423205]}},{"id":"node-rust","label":"Z-Torrent · Node + Rust","speed":{"median":1582.3035577842913,"range":[1276.3720073460875,1637.1098678577182]},"cpu":{"median":1.743955022902721,"range":[1.6630409629648621,2.062734309683585]},"time":{"median":0.597557832,"range":[0.581679831,0.67174075]}},{"id":"node","label":"Z-Torrent · Node JS","speed":{"median":464.5083490850166,"range":[432.64186744446744,501.9690787610845]},"cpu":{"median":5.715253725276677,"range":[5.455423655379187,6.003546684897889]},"time":{"median":1.637785347,"range":[1.5071877630000001,1.657909191]}},{"id":"rakshasa","label":"Rakshasa libTorrent","speed":{"median":986.1553352782872,"range":[949.6535549175422,1094.9857699171134]},"cpu":{"median":2.0067929052049673,"range":[1.9036464240960975,2.050413997573707]},"time":{"median":0.796261,"range":[0.747085,0.817828]}},{"id":"rasterbar","label":"Rasterbar · default","speed":{"median":386.3870752820181,"range":[382.0490859569945,391.9775988454679]},"cpu":{"median":3.5258497750728317,"range":[3.429532434372717,3.5804259432665537]},"time":{"median":1.6359726970549673,"range":[1.6237930729985237,1.641486927983351]}},{"id":"rasterbar-tuned","label":"Rasterbar · tuned","speed":{"median":1125.2894515412356,"range":[791.9503242071899,1140.186932514585]},"cpu":{"median":2.317360289902112,"range":[2.251863395491694,2.6069665326848646]},"time":{"median":0.7520954929641448,"range":[0.7435289639979601,0.9458682660479099]}},{"id":"webtorrent","label":"WebTorrent","speed":{"median":214.91430767308506,"range":[209.21336065428054,222.83742138331965]},"cpu":{"median":9.045394244827886,"range":[8.579823947070153,9.266357128456102]},"time":{"median":2.891023741,"range":[2.7899363650000004,2.9554565019999997]}}],"rounds":7,"ioPressure":false,"label":"Linux VM · Disk · 512 MiB","summary":{"speed":"The Node.js client with Rust reached 1,582 MiB/s. That’s 3.41× the median throughput of the JavaScript engine (465 MiB/s).","cpu":"The Node.js pair used 1.744 ms of CPU time per MiB with Rust and 5.715 ms with JavaScript. This includes work on both peers during transfer.","time":"Seed preparation plus transfer took 0.60 s with Rust in Node.js and 1.64 s with JavaScript. Each sample adds the two intervals before taking the median."},"conditions":"Ubuntu 26.04.1 VM, Ryzen 7 7735HS, 4 vCPUs, 7.7 GiB RAM. Docker with loopback only. Both files used disk-backed storage with uncontrolled cache residency. 512 MiB + 17 bytes. One warm-up and 7 measured rounds per client. All 56 transfers passed SHA-256 verification."},{"file":"release-0.2.0-m3-pro.json","rows":[{"id":"rust-native","label":"Z-Torrent · Rust via C","speed":{"median":3374.6116407833024,"range":[3010.5450875250826,3550.2569841903614]},"cpu":{"median":1.0626308257268295,"range":[1.0389003577282538,1.1190683239397377]},"time":{"median":0.39693516702391207,"range":[0.38224366697249934,0.47274041699711233]}},{"id":"node-rust","label":"Z-Torrent · Node + Rust","speed":{"median":3261.4313625068826,"range":[2501.1170208695075,3507.300858974009]},"cpu":{"median":1.0692499661422343,"range":[1.0447050450444484,1.3091327710463534]},"time":{"median":0.39845041700000006,"range":[0.38165333299999993,0.46687195699999995]}},{"id":"node","label":"Z-Torrent · Node JS","speed":{"median":885.5813766789,"range":[750.5170578082643,972.8793569542481]},"cpu":{"median":3.651074103138857,"range":[3.3427147379030457,4.038970575231128]},"time":{"median":0.8540057490000001,"range":[0.7787582089999999,0.958577292]}},{"id":"rakshasa","label":"Rakshasa libTorrent","speed":{"median":2317.2873989013856,"range":[2054.5087485653085,2471.388448250302]},"cpu":{"median":1.0594257477033182,"range":[0.9878905937184764,1.327130817351446]},"time":{"median":0.449947,"range":[0.43376000000000003,0.496398]}},{"id":"rasterbar","label":"Rasterbar · default","speed":{"median":362.7075383375737,"range":[354.516175858364,374.03341273096964]},"cpu":{"median":2.7762635839647034,"range":[2.536882732169691,3.1252479479141257]},"time":{"median":1.667071166972164,"range":[1.6086028740392067,1.6907804579823278]}},{"id":"rasterbar-tuned","label":"Rasterbar · tuned","speed":{"median":1403.1060811345158,"range":[1324.0412369479413,1524.9964368558803]},"cpu":{"median":1.5820487780294767,"range":[1.4387147981931423,1.6956972119308031]},"time":{"median":0.6227337079471909,"range":[0.5779947499977425,0.6500018750084564]}},{"id":"webtorrent","label":"WebTorrent","speed":{"median":300.8132627969163,"range":[237.69376987005867,308.6408533167876]},"cpu":{"median":6.5981091660710876,"range":[6.380281047968607,7.24500758308707]},"time":{"median":1.9726685830000001,"range":[1.917053542,2.4422814159999997]}}],"rounds":7,"ioPressure":false,"label":"Apple M3 Pro · Disk · 512 MiB","summary":{"speed":"The Node.js client with Rust reached 3,261 MiB/s. That’s 3.68× the median throughput of the JavaScript engine (886 MiB/s).","cpu":"The Node.js pair used 1.069 ms of CPU time per MiB with Rust and 3.651 ms with JavaScript. This includes work on both peers during transfer.","time":"Seed preparation plus transfer took 0.40 s with Rust in Node.js and 0.85 s with JavaScript. Each sample adds the two intervals before taking the median."},"conditions":"macOS 27.3, 18 GiB RAM. Swap-outs did not increase during this series. Both files used disk-backed storage with uncontrolled cache residency. 512 MiB + 17 bytes. One warm-up and 7 measured rounds per client. All 56 transfers passed SHA-256 verification."}]
+    </script>
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <div class="dark">
+      <header class="wrap">
+        <a class="brand" href="#" aria-label="Z-Torrent home"
+          ><svg width="35" height="32" viewBox="0 0 35 32" fill="currentColor" aria-hidden="true">
+            <path d="M7 2h28L12 24h18l-4 6H0L22 8H3Z" />
+            <circle cx="4" cy="15" r="3" />
+            <circle cx="30" cy="17" r="3" /></svg
+          >Z-Torrent</a
+        >
+        <nav>
+          <a href="#bench">Benchmarks</a><a href="#start">Quick start</a
+          ><a href="https://github.com/skrylnikov/z-torrent/tree/main/packages/node/docs">Docs ↗</a>
+        </nav>
+        <a class="github" href="https://github.com/skrylnikov/z-torrent">GitHub ↗</a>
+      </header>
+      <section class="hero wrap">
+        <div class="intro">
+          <a class="tag" href="https://github.com/skrylnikov/z-torrent/releases">JS v0.2.0 <span>·</span> Rust v0.1.0</a>
+          <h1>Stream with<br /><em>BitTorrent.</em></h1>
+          <p>
+            Play and share files as they download. Use Z-Torrent in the browser, in Node.js, or
+            directly in a Rust app.
+          </p>
+          <div class="actions">
+            <a class="button" href="#start">Get started <span>→</span></a>
+            <a class="demo" href="https://z-torrent.xyz/"
+              ><svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                width="21"
+                height="21"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+              >
+                <circle cx="12" cy="12" r="10" />
+                <path d="M10 8l6 4-6 4z" fill="currentColor" stroke="none" /></svg
+              >Sintel demo</a
+            >
+          </div>
+        </div>
+        <div class="art">
+          <canvas width="1320" height="1080" aria-hidden="true"></canvas>
+        </div>
+      </section>
+    </div>
+    <main>
+      <section class="wrap features" aria-label="Capabilities">
+        <article>
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <rect x="2" y="5" width="28" height="22" rx="4" />
+            <path d="M4 21h24M14 10l6 3.5-6 3.5z" />
+            <circle cx="10" cy="21" r="2" fill="white" />
+          </svg>
+          <h3>Seek while downloading</h3>
+          <p>
+            Jump to any point in a video. Z-Torrent requests the pieces you need next and verifies
+            them before playback.
+          </p>
+        </article>
+        <article>
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <path d="M3 10h25l-6-6m7 18H4l6 6" />
+            <circle cx="7" cy="10" r="3" fill="white" />
+            <circle cx="25" cy="22" r="3" fill="white" />
+          </svg>
+          <h3>One API, two engines</h3>
+          <p>
+            Switch between JavaScript and Rust in Node.js. Keep the same calls to add torrents, seed
+            files and read ranges.
+          </p>
+        </article>
+        <article>
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <path d="M14 9L7 22h18L18 9M9 22l7-5 7 5M16 17V9" />
+            <circle cx="16" cy="6" r="4" fill="white" />
+            <circle cx="6" cy="24" r="4" fill="white" />
+            <circle cx="26" cy="24" r="4" fill="white" />
+          </svg>
+          <h3>Seed to the browser</h3>
+          <p>
+            Connect native seeds to browser peers over WebRTC with a shared WebSocket tracker. No
+            browser extension needed.
+          </p>
+        </article>
+      </section>
+      <section class="bench" id="bench">
+        <div class="wrap">
+          <div class="bench-head">
+            <h2>Transfer benchmarks</h2>
+            <label
+              ><span>Test environment</span>
+              <select id="machine">
+                <option value="0">Linux VM · RAM (tmpfs) · 2 GiB</option><option value="1">Linux VM · RAM (tmpfs) · 512 MiB</option><option value="2">Linux VM · Disk · 2 GiB</option><option value="3">Linux VM · Disk · 512 MiB</option><option value="4">Apple M3 Pro · Disk · 512 MiB</option>
+              </select></label
+            >
+          </div>
+          <p class="summary" id="summary">The Node.js client with Rust reached 1,586 MiB/s. That’s 2.81× the median throughput of the JavaScript engine (564 MiB/s).</p>
+          <p class="warning" id="storage" hidden>
+            Disk I/O varied widely during these three rounds. Compare the ranges before drawing
+            conclusions about individual engines.
+          </p>
+          <div class="plot">
+            <div class="controls">
+              <div id="metrics">
+                <button aria-pressed="true" data-key="speed">Throughput</button
+                ><button aria-pressed="false" data-key="cpu">CPU cost</button
+                ><button aria-pressed="false" data-key="time">Setup + transfer</button>
+              </div>
+              <span id="unit"></span>
+            </div>
+            <div id="chart" aria-live="polite"></div>
+          </div>
+          <noscript
+            >Enable JavaScript for the interactive comparison or download the raw measurements
+            below.</noscript
+          >
+          <p class="note">
+            Median and full range · <span id="rounds">7</span> measured rounds · 256 KiB
+            pieces. One TCP connection on a single machine. RAM tests keep both files in tmpfs.
+            Internet speeds and browser WebRTC performance vary.
+          </p>
+          <details>
+            <summary>Test setup and limitations</summary>
+            <p>
+              <span id="conditions"></span> Each pair used the same client at both ends in separate
+              processes. The order rotated on every round.
+            </p>
+            <p>
+              CPU cost combines sender and receiver process time per MiB. Transfer timing excludes
+              seed preparation, startup, shutdown, durable flushes and the independent integrity
+              check. Both Rust paths include receiver registration. Other clients start at peer
+              connection.
+            </p>
+            <p>
+              Node 26.15.1, Z-Torrent JS 0.2.0 and native 0.1.0, WebTorrent 3.0.21, Rakshasa 0.16.31
+              and libtorrent-rasterbar 2.1.3. The tuned profile uses a 100 ms receiver tick and a
+              256 KiB seed send buffer low watermark.
+            </p>
+          </details>
+          <div class="links">
+            <a id="download" href="release-0.2.0-linux-tmpfs-2048.json" download>Raw samples ↓</a
+            ><a href="https://github.com/skrylnikov/z-torrent/tree/main/native/bench">Benchmark runner ↗</a>
+          </div>
+        </div>
+      </section>
+      <section id="start" class="wrap start">
+        <div>
+          <h2>Quick start</h2>
+          <p id="hint"></p>
+          <a id="guide" href="https://github.com/skrylnikov/z-torrent/tree/main/packages/node">Read the guide ↗</a>
+        </div>
+        <div class="codebox">
+          <div id="runtimes">
+            <button aria-pressed="true">Node + Rust</button
+            ><button aria-pressed="false">Node JS</button
+            ><button aria-pressed="false">Browser</button><button aria-pressed="false">Rust</button>
+          </div>
+          <div class="command">
+            <code id="cmd">npm install @z-torrent/node @z-torrent/native</code
+            ><button id="copy">Copy</button>
+          </div>
+          <pre><code id="code"></code></pre>
+        </div>
+      </section>
+    </main>
+    <footer class="wrap">
+      <strong>Z-Torrent</strong><a href="LICENSE.txt">MIT · Dmitriy Skrylnikov</a
+      ><a href="https://github.com/skrylnikov/z-torrent/releases/tag/native-v0.1.0">C binaries ↗</a><a href="https://github.com/skrylnikov/z-torrent">GitHub ↗</a>
+    </footer>
+  </body>
+</html>
