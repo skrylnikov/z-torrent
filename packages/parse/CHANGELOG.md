@@ -1,5 +1,13 @@
 ## [11.0.19](https://github.com/webtorrent/parse-torrent/compare/v11.0.18...v11.0.19) (2025-10-07)
 
+## 0.2.0
+
+### Patch Changes
+
+- Updated dependencies [[`2115d8d`](https://github.com/skrylnikov/z-torrent/commit/2115d8d05193a1a9aa4c2c3d0e617804be7d6732)]:
+  - @z-torrent/magnet@0.2.0
+  - @z-torrent/merkle-tree@0.2.0
+
 ## 0.1.1
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 ## [7.0.7](https://github.com/webtorrent/magnet-uri/compare/v7.0.6...v7.0.7) (2025-01-04)
 
+## 0.2.0
+
+### Patch Changes
+
+- [#31](https://github.com/skrylnikov/z-torrent/pull/31) [`2115d8d`](https://github.com/skrylnikov/z-torrent/commit/2115d8d05193a1a9aa4c2c3d0e617804be7d6732) Thanks [@skrylnikov](https://github.com/skrylnikov)! - Add an optional Rust engine to the Node.js client, including a lightweight native entry point, streaming reads, persistent sessions and WebRTC. Keep JavaScript as the default. Improve request scheduling, TCP transfers and handling of fragmented protocol messages and magnet links.
+
 ## 0.1.1
 
 ## 0.1.0

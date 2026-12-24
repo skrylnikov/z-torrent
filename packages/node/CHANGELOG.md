@@ -1,5 +1,20 @@
 ## [2.8.5](https://github.com/webtorrent/webtorrent/compare/v2.8.4...v2.8.5) (2025-11-30)
 
+## 0.2.0
+
+### Minor Changes
+
+- [#31](https://github.com/skrylnikov/z-torrent/pull/31) [`2115d8d`](https://github.com/skrylnikov/z-torrent/commit/2115d8d05193a1a9aa4c2c3d0e617804be7d6732) Thanks [@skrylnikov](https://github.com/skrylnikov)! - Add an optional Rust engine to the Node.js client, including a lightweight native entry point, streaming reads, persistent sessions and WebRTC. Keep JavaScript as the default. Improve request scheduling, TCP transfers and handling of fragmented protocol messages and magnet links.
+
+### Patch Changes
+
+- Updated dependencies [[`2115d8d`](https://github.com/skrylnikov/z-torrent/commit/2115d8d05193a1a9aa4c2c3d0e617804be7d6732)]:
+  - @z-torrent/core@0.2.0
+  - @z-torrent/utils@0.2.0
+  - @z-torrent/create@0.2.0
+  - @z-torrent/dht@0.2.0
+  - @z-torrent/discovery@0.2.0
+
 ## 0.1.1
 
 ### Patch Changes

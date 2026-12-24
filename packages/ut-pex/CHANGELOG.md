@@ -1,5 +1,12 @@
 ## [4.0.4](https://github.com/webtorrent/ut_pex/compare/v4.0.3...v4.0.4) (2023-08-10)
 
+## 0.2.0
+
+### Patch Changes
+
+- Updated dependencies [[`2115d8d`](https://github.com/skrylnikov/z-torrent/commit/2115d8d05193a1a9aa4c2c3d0e617804be7d6732)]:
+  - @z-torrent/utils@0.2.0
+
 ## 0.1.1
 
 ### Patch Changes

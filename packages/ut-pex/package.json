@@ -1,7 +1,7 @@
 {
   "name": "@z-torrent/ut-pex",
   "description": "Extension for Peer Discovery (PEX)",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "author": "Dmitriy Skrylnikov <skrylnikovd@ya.ru>",
   "bugs": {
     "url": "https://github.com/skrylnikov/z-torrent/issues"

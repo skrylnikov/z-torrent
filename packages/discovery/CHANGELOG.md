@@ -1,5 +1,14 @@
 ## [11.0.19](https://github.com/webtorrent/torrent-discovery/compare/v11.0.18...v11.0.19) (2025-09-14)
 
+## 0.2.0
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @z-torrent/tracker@0.2.0
+  - @z-torrent/dht@0.2.0
+  - @z-torrent/lsd@0.2.0
+
 ## 0.1.1
 
 ### Patch Changes
