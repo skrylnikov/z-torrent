@@ -1,5 +1,14 @@
 # @z-torrent/browser
 
+## 0.2.0
+
+### Patch Changes
+
+- Updated dependencies [[`2115d8d`](https://github.com/skrylnikov/z-torrent/commit/2115d8d05193a1a9aa4c2c3d0e617804be7d6732)]:
+  - @z-torrent/core@0.2.0
+  - @z-torrent/utils@0.2.0
+  - @z-torrent/tracker@0.2.0
+
 ## 0.1.1
 
 ### Patch Changes
