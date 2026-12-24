@@ -1,6 +1,7 @@
 //! Optional, disposable resume snapshot. Session options remain independent.
 use super::*;
 use sha2::Sha256;
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 
 #[derive(Clone, Copy, PartialEq, serde::Serialize, Deserialize)]
@@ -12,6 +13,21 @@ pub(super) struct Stamp {
     changed: (i64, i64),
 }
 
+#[cfg(windows)]
+fn stamp(file: &fs::File) -> std::io::Result<Stamp> {
+    use std::os::windows::fs::MetadataExt;
+    let s = file.metadata()?;
+    let (dev, ino, change) = super::windows::info(file)?;
+    Ok(Stamp {
+        dev,
+        ino,
+        len: s.len(),
+        modified: (s.last_write_time() as i64, 0),
+        changed: (change, 0),
+    })
+}
+
+#[cfg(unix)]
 fn stamp(file: &fs::File) -> std::io::Result<Stamp> {
     let s = file.metadata()?;
     Ok(Stamp {

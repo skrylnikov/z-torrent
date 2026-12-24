@@ -1,0 +1,47 @@
+name: Desktop macOS
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - 'native/rust/**'
+      - '.github/workflows/desktop-macos.yml'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - 'native/rust/**'
+      - '.github/workflows/desktop-macos.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show active-toolchain
+      - run: cargo fmt --check
+      - run: cargo test --locked
+      - run: ./fetch-sparkle.sh target/sparkle-ci
+      - run: ./smoke-sparkle.sh target/sparkle-ci
+      - run: ./dist-macos.sh
+      - name: Verify ad hoc preview
+        run: |
+          cd target/dist/*-local
+          shasum -a 256 -c *.sha256
+          ditto -x -k *.zip "$RUNNER_TEMP/preview"
+          app="$RUNNER_TEMP/preview/Z-Torrent.app"
+          codesign --verify --deep --strict "$app"
+          codesign -dv "$app" 2>&1 | grep 'Signature=adhoc'
+          test -s "$app/Contents/Resources/app.icns"
+          if plutil -extract SUFeedURL raw "$app/Contents/Info.plist" 2>/dev/null; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Z-Torrent-macOS-local
+          path: desktop/target/dist/
+          if-no-files-found: error

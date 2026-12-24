@@ -1,0 +1,874 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+#[cfg(target_os = "macos")]
+mod backdrop;
+mod engine;
+mod inspector;
+#[cfg(not(target_os = "macos"))]
+mod package_update;
+mod ports;
+mod preferences;
+mod settings;
+mod system;
+#[cfg(target_os = "macos")]
+mod updates;
+#[cfg(windows)]
+mod windows_startup;
+use engine::{Command, Sender, Snapshot};
+use gpui_kit::base::{Transition, transition};
+use gpui_kit::component::{
+    ActiveTheme, Icon, IconName, Sizable, Theme, ThemeMode,
+    button::{Button, ButtonVariants},
+    input::{Input, InputEvent, InputState},
+    progress::Progress,
+    tooltip::Tooltip,
+};
+use gpui_kit::{prelude::*, *};
+use settings::Settings;
+use std::path::PathBuf;
+use tokio::sync::{mpsc, watch};
+use ztorrent_rust::Status;
+
+const MUTED: u32 = 0x596678;
+const FILTERS: [&str; 4] = ["Все торренты", "Загрузки", "Раздачи", "На паузе"];
+
+struct Desktop {
+    #[cfg(not(target_os = "macos"))]
+    package_update: package_update::State,
+    tx: Sender,
+    state: watch::Receiver<Snapshot>,
+    prefs: Settings,
+    root: PathBuf,
+    tab: usize,
+    preferences: bool,
+    startup: bool,
+    active_utp: bool,
+    feedback: Option<String>,
+    filter: usize,
+    collapsed: bool,
+    port_input: Entity<InputState>,
+    search: Entity<InputState>,
+    message: Option<String>,
+}
+
+fn bytes(n: u64) -> String {
+    if n == 0 {
+        return "0 Б".into();
+    }
+    let mut value = n as f64;
+    for unit in ["Б", "КиБ", "МиБ", "ГиБ", "ТиБ"] {
+        if value < 1024. || unit == "ТиБ" {
+            return format!("{value:.1} {unit}");
+        }
+        value /= 1024.;
+    }
+    unreachable!()
+}
+
+fn category(s: &Status) -> usize {
+    if s.paused {
+        3
+    } else if s.finished {
+        2
+    } else {
+        1
+    }
+}
+
+fn line() -> Div {
+    div().flex().items_center().gap_3()
+}
+fn icon(name: IconName, color: u32) -> Icon {
+    Icon::new(name).with_size(px(17.)).text_color(rgb(color))
+}
+fn drag() -> Div {
+    div().on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
+}
+fn tool(id: impl Into<ElementId>, glyph: IconName, hint: &'static str) -> Button {
+    Button::new(id)
+        .ghost()
+        .rounded(px(14.))
+        .icon(glyph)
+        .tooltip(hint)
+}
+impl Desktop {
+    fn pick(&mut self, cx: &mut Context<Self>) {
+        let result = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some("Добавить .torrent".into()),
+        });
+        let tx = self.tx.clone();
+        cx.spawn(async move |_, _| {
+            if let Ok(Ok(Some(paths))) = result.await {
+                for path in paths {
+                    let _ = tx.send(Command::File(path));
+                }
+            }
+        })
+        .detach()
+    }
+
+    fn paste(&mut self, cx: &mut Context<Self>) {
+        let uri = cx
+            .read_from_clipboard()
+            .and_then(|v| v.text())
+            .unwrap_or_default();
+        if uri.trim().starts_with("magnet:?") {
+            self.message = None;
+            let _ = self.tx.send(Command::Magnet(uri.trim().to_owned()));
+        } else {
+            self.message = Some("Скопируйте magnet-ссылку в буфер обмена.".into())
+        }
+        cx.notify()
+    }
+
+    fn row(&self, id: usize, s: &Status, known: usize, cx: &Context<Self>) -> Div {
+        let pause = !s.paused;
+        let progress = if s.finished {
+            1.
+        } else {
+            s.progress_bytes as f32 / s.total_bytes.max(1) as f32
+        };
+        let (label, tint) = if s.error.is_some() {
+            ("Ошибка", 0xc34136)
+        } else if s.paused {
+            ("На паузе", MUTED)
+        } else if s.upload_bps > 0 && s.finished {
+            ("Раздаётся", self.prefs.accent)
+        } else if s.finished && s.peers == 0 {
+            (
+                if known == 0 {
+                    "Поиск пиров"
+                } else {
+                    "Нет подключений"
+                },
+                MUTED,
+            )
+        } else if s.finished && s.peers == s.seeds {
+            ("Только сиды", MUTED)
+        } else if s.finished {
+            ("Ожидание запросов", self.prefs.accent)
+        } else if s.download_bps > 0 {
+            ("Загрузка", self.prefs.accent)
+        } else if s.peers == 0 && known == 0 {
+            ("Поиск пиров", MUTED)
+        } else if s.peers == 0 {
+            ("Подключение", self.prefs.accent)
+        } else {
+            ("Ожидание данных", MUTED)
+        };
+        let size = if s.finished {
+            bytes(s.total_bytes as u64)
+        } else {
+            format!(
+                "{:.1}%  ·  {} из {}",
+                progress * 100.,
+                bytes(s.progress_bytes as u64),
+                bytes(s.total_bytes as u64)
+            )
+        };
+        let peers = if s.paused {
+            String::new()
+        } else {
+            format!(
+                "Пиры {}  ·  Сиды {}",
+                s.peers.saturating_sub(s.seeds),
+                s.seeds
+            )
+        };
+        let accent = if s.paused { MUTED } else { self.prefs.accent };
+        let folder = s.folder.clone();
+        let name = s.name.clone();
+        let selected = self
+            .state
+            .borrow()
+            .inspector
+            .as_ref()
+            .is_some_and(|(key, _, _)| *key == id);
+        let details = div()
+            .py_2()
+            .pl_2()
+            .id(("payload", id))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    if event.click_count == 1 {
+                        let _ = this.tx.send(Command::Inspect(Some(id)));
+                    } else if event.click_count == 2 {
+                        if folder.is_dir() {
+                            cx.open_with_system(&folder)
+                        } else {
+                            this.message = Some(format!("Папка недоступна · {}", folder.display()));
+                            cx.notify();
+                        }
+                    }
+                }),
+            )
+            .flex()
+            .flex_col()
+            .gap_1()
+            .min_w_0()
+            .flex_1()
+            .child(
+                line()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .id(("name", id))
+                            .tooltip(move |w, c| Tooltip::new(name.clone()).build(w, c))
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(s.name.clone()),
+                    )
+                    .child(div().text_color(rgb(tint)).child(label)),
+            )
+            .child(
+                line()
+                    .text_color(rgb(MUTED))
+                    .gap_2()
+                    .text_size(px(11.))
+                    .child(div().min_w_0().flex_1().truncate().child(size))
+                    .child(peers)
+                    .child(format!("↓ {}/с", bytes(s.download_bps)))
+                    .child(format!("↑ {}/с", bytes(s.upload_bps))),
+            )
+            .child(
+                Progress::new(("progress", id))
+                    .accessibility_label(s.name.clone())
+                    .value(progress * 100.)
+                    .color(rgb(accent))
+                    .h(px(3.)),
+            )
+            .children(
+                s.error
+                    .clone()
+                    .map(|e| div().text_color(rgb(tint)).child(e)),
+            );
+        line()
+            .gap_4()
+            .rounded_lg()
+            .pr_2()
+            .when(selected, |d| d.bg(rgba((self.prefs.accent << 8) | 24)))
+            .when(!selected, |d| d.hover(|d| d.bg(rgb(0xeff3f8))))
+            .border_b_1()
+            .border_color(rgba(0x26395416))
+            .child(details)
+            .child(
+                line()
+                    .gap_1()
+                    .child(
+                        tool(
+                            ("pause", id),
+                            if pause {
+                                IconName::Pause
+                            } else {
+                                IconName::Play
+                            },
+                            if pause {
+                                "Пауза"
+                            } else {
+                                "Продолжить"
+                            },
+                        )
+                        .on_click(cx.listener(move |this, _, _, _| {
+                            let _ = this.tx.send(Command::Pause(id, pause));
+                        })),
+                    )
+                    .child(
+                        tool(
+                            ("remove", id),
+                            IconName::Close,
+                            "Убрать из очереди, сохранив файлы",
+                        )
+                        .on_click(cx.listener(move |this, _, _, _| {
+                            let _ = this.tx.send(Command::Remove(id));
+                        })),
+                    ),
+            )
+    }
+}
+
+impl Render for Desktop {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let expanded = transition(
+            "sidebar-expansion",
+            if self.collapsed { 0.0_f32 } else { 1.0 },
+            Transition::new(std::time::Duration::from_millis(270))
+                .easing(cx.theme().motion_tokens().easing_move.clone()),
+            window,
+            cx,
+        )
+        .clamp(0., 1.);
+        let labels = ((expanded - 0.74) / 0.26).clamp(0., 1.);
+        let compact = expanded < 0.5;
+        let inset = px(12.5 - 0.5 * expanded);
+        let state = self.state.borrow().clone();
+        let search = || {
+            div()
+                .bg(rgba(0xffffff99))
+                .rounded_full()
+                .px_2()
+                .h(px(30.))
+                .flex()
+                .items_center()
+                .border_1()
+                .border_color(rgba(0x24375418))
+                .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                    if this.search.read(cx).focus_handle(cx).is_focused(window) {
+                        window.blur(cx);
+                    }
+                }))
+                .child(
+                    Input::new(&self.search)
+                        .small()
+                        .appearance(false)
+                        .flex_1()
+                        .min_w_0()
+                        .prefix(icon(IconName::Search, MUTED))
+                        .cleanable(true),
+                )
+        };
+        let sidebar = div()
+            .w(px(88. + 98. * expanded))
+            .h_full()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .px(px(23. - 11. * expanded))
+            .pb_4()
+            .gap_1()
+            .child(drag().h(px(39.)))
+            .when(expanded > 0., |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .h(px(68. * expanded))
+                        .overflow_hidden()
+                        .opacity(labels)
+                        .when(!compact, |d| d.child(div().w(px(162.)).child(search())))
+                        .child(
+                            div()
+                                .mt_3()
+                                .px_3()
+                                .whitespace_nowrap()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(MUTED))
+                                .child("Z-Torrent"),
+                        ),
+                )
+            })
+            .children(FILTERS.iter().enumerate().map(|(i, label)| {
+                let count = state.counts[i];
+                let selected = !self.preferences && self.filter == i;
+                line()
+                    .id(("filter", i))
+                    .when(self.collapsed, |d| {
+                        d.tooltip(move |window, cx| {
+                            Tooltip::new(format!("{label} · {count}")).build(window, cx)
+                        })
+                    })
+                    .px(inset)
+                    .h(px(40. - 6. * expanded))
+                    .overflow_hidden()
+                    .gap_2()
+                    .rounded_lg()
+                    .cursor_pointer()
+                    .when(selected, |d| {
+                        d.bg(rgba((self.prefs.accent << 8) | 0x32))
+                            .hover(|d| d.bg(rgba((self.prefs.accent << 8) | 0x4a)))
+                    })
+                    .when(!selected, |d| d.hover(|d| d.bg(rgba(0x18233821))))
+                    .child(icon(
+                        [
+                            IconName::Inbox,
+                            IconName::ArrowDown,
+                            IconName::ArrowUp,
+                            IconName::Pause,
+                        ][i]
+                            .clone(),
+                        self.prefs.accent,
+                    ))
+                    .when(labels > 0., |d| {
+                        d.child(
+                            line()
+                                .flex_1()
+                                .min_w_0()
+                                .gap_1()
+                                .opacity(labels)
+                                .child(
+                                    div()
+                                        .text_size(px(13.))
+                                        .flex_1()
+                                        .whitespace_nowrap()
+                                        .child(*label),
+                                )
+                                .child(
+                                    div()
+                                        .text_color(rgb(MUTED))
+                                        .opacity(labels * labels)
+                                        .child(count.to_string()),
+                                ),
+                        )
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.preferences = false;
+                        this.filter = i;
+                        cx.notify()
+                    }))
+            }))
+            .child(div().flex_1())
+            .child(
+                line()
+                    .id("preferences")
+                    .px(inset)
+                    .h(px(40. - 8. * expanded))
+                    .overflow_hidden()
+                    .rounded_lg()
+                    .gap_2()
+                    .cursor_pointer()
+                    .when(self.preferences, |d| {
+                        d.bg(rgba((self.prefs.accent << 8) | 0x32))
+                    })
+                    .hover(|d| d.bg(rgba(0x18233821)))
+                    .tooltip(|w, c| Tooltip::new("Настройки").build(w, c))
+                    .child(icon(IconName::Settings, self.prefs.accent))
+                    .when(labels > 0., |d| {
+                        d.child(div().opacity(labels).whitespace_nowrap().child("Настройки"))
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.preferences = !this.preferences;
+                        if this.preferences {
+                            this.startup = system::startup();
+                        }
+                        cx.notify()
+                    })),
+            )
+            .child(
+                line()
+                    .id("folder")
+                    .when(self.collapsed, |d| {
+                        d.tooltip(|window, cx| Tooltip::new("Папка загрузок").build(window, cx))
+                    })
+                    .px(inset)
+                    .h(px(40. - 8. * expanded))
+                    .overflow_hidden()
+                    .rounded_lg()
+                    .gap_2()
+                    .cursor_pointer()
+                    .hover(|d| d.bg(rgba(0x18233821)))
+                    .child(icon(IconName::Folder, self.prefs.accent))
+                    .when(labels > 0., |d| {
+                        d.child(
+                            div()
+                                .opacity(labels)
+                                .whitespace_nowrap()
+                                .child("Папка загрузок"),
+                        )
+                    })
+                    .on_click(
+                        cx.listener(|this, _, _, cx| cx.open_with_system(&this.prefs.downloads)),
+                    ),
+            );
+        let frame = div()
+            .size_full()
+            .flex()
+            .p_2()
+            .pl_0()
+            .text_size(px(12.))
+            .text_color(rgb(0x202530))
+            .bg(if cfg!(target_os = "macos") {
+                rgba(0xf6f6f719)
+            } else {
+                rgba(0xf6f6f7ee)
+            })
+            .child(sidebar);
+        if self.preferences {
+            return frame.child(self.preferences_view(cx));
+        }
+        let rows = &state.rows;
+        let query = self.search.read(cx).value().trim().to_lowercase();
+        let mut indices = Vec::with_capacity(rows.len());
+        let (mut down, mut up) = (0, 0);
+        let mut fixed_height = true;
+        for (index, (_, s, _)) in rows.iter().enumerate() {
+            if self.filter != 0 && category(s) != self.filter {
+                continue;
+            }
+            if !query.is_empty() && !s.name.to_lowercase().contains(&query) {
+                continue;
+            }
+            indices.push(index);
+            down += s.download_bps;
+            up += s.upload_bps;
+            fixed_height &= s.error.is_none();
+        }
+        let empty = indices.is_empty();
+        let inspector = state.inspector.as_ref().and_then(|(id, info, activity)| {
+            let index = indices.iter().find(|&&i| rows[i].0 == *id)?;
+            Some(self.inspector(*id, &rows[*index].1, info, activity, cx))
+        });
+        let header = line()
+            .h(px(60.))
+            .flex_none()
+            .child(
+                tool(
+                    "sidebar",
+                    if self.collapsed {
+                        IconName::PanelLeftOpen
+                    } else {
+                        IconName::PanelLeftClose
+                    },
+                    if self.collapsed {
+                        "Развернуть меню"
+                    } else {
+                        "Свернуть меню"
+                    },
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.collapsed = !this.collapsed;
+                    cx.notify();
+                })),
+            )
+            .child(
+                drag()
+                    .flex_1()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .text_size(px(19.))
+                    .font_weight(FontWeight::BOLD)
+                    .child(FILTERS[self.filter]),
+            )
+            .when(compact, |d| {
+                d.child(
+                    div()
+                        .w(px(170.))
+                        .opacity(1. - expanded * 2.)
+                        .child(search()),
+                )
+            })
+            .child(
+                Button::new("magnet")
+                    .ghost()
+                    .icon(IconName::Copy)
+                    .when(!compact, |b| b.label("Magnet из буфера"))
+                    .opacity((expanded * 2. - 1.).abs())
+                    .tooltip("Добавить magnet-ссылку из буфера обмена")
+                    .on_click(cx.listener(|this, _, _, cx| this.paste(cx))),
+            )
+            .child(
+                Button::new("add")
+                    .primary()
+                    .rounded(px(16.))
+                    .icon(IconName::Plus)
+                    .label("Добавить")
+                    .tooltip("Выбрать файлы .torrent")
+                    .on_click(cx.listener(|this, _, _, cx| this.pick(cx))),
+            );
+        let queue = if fixed_height && indices.len() > 8 {
+            let snapshot = rows.clone();
+            uniform_list(
+                "virtual-queue",
+                indices.len(),
+                cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                    range
+                        .map(|index| {
+                            let (id, s, n) = &snapshot[indices[index]];
+                            this.row(*id, s, *n, cx)
+                        })
+                        .collect::<Vec<_>>()
+                }),
+            )
+            .w_full()
+            .flex_1()
+            .min_h_0()
+            .into_any_element()
+        } else {
+            div()
+                .id("queue")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .when(empty, |d| {
+                    d.child(
+                        div()
+                            .size_full()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .justify_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_size(px(17.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(if !query.is_empty() {
+                                        "Ничего не найдено"
+                                    } else if rows.is_empty() {
+                                        "Нет загрузок"
+                                    } else {
+                                        "Здесь пока пусто"
+                                    }),
+                            )
+                            .child(div().text_color(rgb(MUTED)).child(if query.is_empty() {
+                                "Выберите .torrent или добавьте magnet-ссылку из буфера."
+                            } else {
+                                "Измените запрос или выберите другую категорию."
+                            })),
+                    )
+                })
+                .children(indices.into_iter().map(|index| {
+                    let (id, s, n) = &rows[index];
+                    self.row(*id, s, *n, cx)
+                }))
+                .into_any_element()
+        };
+        let footer = line()
+            .h_10()
+            .flex_none()
+            .text_color(rgb(MUTED))
+            .border_t_1()
+            .border_color(rgba(0x26395416))
+            .child(if state.port == 0 {
+                "Запуск…".into()
+            } else {
+                format!(
+                    "Порт {} · {}   ·   Узлы DHT: {}",
+                    state.port,
+                    if self.active_utp {
+                        "TCP и µTP"
+                    } else {
+                        "TCP"
+                    },
+                    state.nodes
+                )
+            })
+            .child(div().flex_1())
+            .when(!query.is_empty() || self.filter != 0, |d| {
+                d.child("В списке")
+            })
+            .child(icon(IconName::ArrowDown, self.prefs.accent))
+            .child(format!("{}/с", bytes(down)))
+            .child(icon(IconName::ArrowUp, self.prefs.accent))
+            .child(format!("{}/с", bytes(up)));
+        #[cfg(not(target_os = "macos"))]
+        let update_notice = matches!(
+            self.package_update,
+            package_update::State::Offer(_) | package_update::State::Downloading
+        )
+        .then(|| line().child(self.update_control(cx)));
+        #[cfg(target_os = "macos")]
+        let update_notice: Option<Div> = None;
+        let pane =
+            div()
+                .min_w_0()
+                .flex_1()
+                .h_full()
+                .flex()
+                .flex_col()
+                .px_5()
+                .rounded(px(16.))
+                .bg(rgb(0xffffff))
+                .shadow_sm()
+                .child(header)
+                .children(update_notice)
+                .children(
+                    self.message
+                        .clone()
+                        .or_else(|| state.error.clone())
+                        .map(|e| {
+                            line()
+                                .child(div().flex_1().text_color(rgb(0xb22d29)).child(e))
+                                .child(tool("close", IconName::Close, "Закрыть").on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.message = None;
+                                        let _ = this.tx.send(Command::Clear);
+                                        cx.notify()
+                                    }),
+                                ))
+                        }),
+                )
+                .when(state.pending > 0, |d| {
+                    d.child(format!("Получение метаданных…  {}", state.pending))
+                })
+                .child(queue)
+                .children(inspector)
+                .child(footer);
+        frame.child(pane)
+    }
+}
+actions!(desktop, [Quit, OpenSettings]);
+fn main() {
+    #[cfg(windows)]
+    windows_startup::init();
+    #[cfg(not(target_os = "macos"))]
+    velopack::VelopackApp::build()
+        .set_auto_apply_on_startup(false)
+        .run();
+    let root = dirs::data_local_dir().unwrap().join("z-torrent");
+    let (prefs, feedback) = match Settings::load(&root) {
+        Ok(p) => (p, None),
+        Err(e) => (
+            Settings::default(),
+            Some(format!("Не удалось прочитать настройки: {e}")),
+        ),
+    };
+    let (tx, rx) = mpsc::unbounded_channel();
+    #[cfg(any(target_os = "linux", windows))]
+    if system::forward(tx.clone()).unwrap_or_else(|e| {
+        eprintln!("{e}");
+        false
+    }) {
+        return;
+    }
+    let (updates, state) = watch::channel(Snapshot::default());
+    let initial = prefs.clone();
+    let data = root.clone();
+    let mut worker = Some(std::thread::spawn(move || {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        if let Err(e) = runtime.block_on(engine::run(initial, data, rx, updates.clone())) {
+            updates.send_modify(|s| s.error = Some(e.to_string()));
+        }
+    }));
+    let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
+    let incoming = tx.clone();
+    app.on_open_urls(move |urls| {
+        for url in urls {
+            if let Some(cmd) = system::source(&url) {
+                let _ = incoming.send(cmd);
+            }
+        }
+    });
+    for arg in std::env::args().skip(1) {
+        if let Some(cmd) = system::source(&arg) {
+            let _ = tx.send(cmd);
+        }
+    }
+    app.run(move |cx| {
+        gpui_kit::init(cx);
+        #[cfg(target_os = "macos")]
+        updates::available();
+        Theme::change(ThemeMode::Light, None, cx);
+        // Kit paints its Root over the native visual effect view.
+        let tokens = &mut Theme::global_mut(cx).tokens;
+        tokens.background = transparent_black().into();
+        preferences::accent(prefs.accent, cx);
+        cx.bind_keys([
+            KeyBinding::new("cmd-,", OpenSettings, None),
+            KeyBinding::new("ctrl-,", OpenSettings, None),
+            KeyBinding::new("cmd-q", Quit, None),
+            KeyBinding::new("ctrl-q", Quit, None),
+        ]);
+        cx.on_action(|_: &Quit, cx| cx.quit());
+        cx.on_window_closed(|cx, _| cx.quit()).detach();
+        let stop = tx.clone();
+        cx.on_app_quit(move |_| {
+            let _ = stop.send(Command::Quit);
+            if let Some(thread) = worker.take() {
+                let _ = thread.join();
+            }
+            async {}
+        })
+        .detach();
+        let bounds = Bounds::centered(None, size(px(940.), px(640.)), cx);
+        let opening = gpui_kit::open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(size(px(810.), px(420.))),
+                window_background: if cfg!(target_os = "macos") {
+                    WindowBackgroundAppearance::Transparent
+                } else {
+                    WindowBackgroundAppearance::Blurred
+                },
+                titlebar: Some(TitlebarOptions {
+                    title: Some("Z-Torrent".into()),
+                    appears_transparent: cfg!(target_os = "macos"),
+                    traffic_light_position: Some(point(px(20.), px(23.))),
+                }),
+                ..Default::default()
+            },
+            cx,
+            move |_window, cx| {
+                #[cfg(target_os = "macos")]
+                if backdrop::install(_window).is_none() {
+                    _window.set_background_appearance(WindowBackgroundAppearance::Opaque);
+                }
+                cx.new(|cx| {
+                    let view = cx.weak_entity();
+                    App::on_action(cx, move |_: &OpenSettings, cx| {
+                        let _ = view.update(cx, |this: &mut Desktop, cx| {
+                            this.preferences = true;
+                            this.startup = system::startup();
+                            cx.notify();
+                        });
+                    });
+                    let port_input = cx.new(|cx| {
+                        InputState::new(_window, cx)
+                            .default_value(prefs.port.to_string())
+                            .validate(|v, _| v.len() <= 5 && v.bytes().all(|b| b.is_ascii_digit()))
+                    });
+                    let search = cx.new(|cx| InputState::new(_window, cx).placeholder("Поиск"));
+                    cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
+                        if matches!(event, InputEvent::Change) {
+                            cx.notify();
+                        }
+                    })
+                    .detach();
+                    let mut changes = state.clone();
+                    cx.spawn(async move |view, cx| {
+                        let watched = |s: &Snapshot| (s.counts, s.network, s.port);
+                        let mut counts = watched(&changes.borrow());
+                        while changes.changed().await.is_ok() {
+                            let next = watched(&changes.borrow_and_update());
+                            if view
+                                .update(cx, |this, cx| {
+                                    if !this.preferences || counts != next {
+                                        cx.notify()
+                                    }
+                                    counts = next;
+                                })
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
+                    })
+                    .detach();
+                    Desktop {
+                        #[cfg(not(target_os = "macos"))]
+                        package_update: package_update::State::start(cx),
+                        tx,
+                        state,
+                        active_utp: prefs.utp,
+                        port_input,
+                        prefs,
+                        root,
+                        tab: 0,
+                        preferences: false,
+                        startup: false,
+                        feedback,
+                        filter: 0,
+                        collapsed: false,
+                        search,
+                        message: None,
+                    }
+                })
+            },
+        );
+        #[cfg(not(windows))]
+        opening.detach_and_log_err(cx);
+        #[cfg(windows)]
+        cx.spawn(async move |cx| match opening.await {
+            Ok(_) => windows_startup::log("Window opened"),
+            Err(error) => {
+                windows_startup::failure(&format!("Не удалось открыть окно Z-Torrent.\n{error:#}"));
+                cx.update(|cx| cx.quit());
+            }
+        })
+        .detach();
+        cx.activate(true)
+    });
+}

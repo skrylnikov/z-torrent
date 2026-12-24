@@ -1,9 +1,7 @@
 use super::*;
+use announce::{TorrentStatsProvider, TrackerComms, TrackerCommsStats, TrackerCommsStatsState};
 use futures::FutureExt;
 use futures::stream::{self, BoxStream, FuturesUnordered};
-use librqbit_tracker_comms::{
-    TorrentStatsProvider, TrackerComms, TrackerCommsStats, TrackerCommsStatsState,
-};
 use librqbit_utp::{UtpSocketUdp, UtpStream};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
@@ -327,8 +325,10 @@ impl Native {
         addr: SocketAddr,
         hash: Id20,
     ) -> (SocketAddr, Id20, Instant) {
+        let mut connected = false;
         let handshake = async {
             let mut socket = self.dial(addr, hash).await?;
+            connected = true;
             let ext = peer::connect(
                 &mut socket,
                 hash,
@@ -339,18 +339,27 @@ impl Native {
             .await?;
             Ok::<_, anyhow::Error>((socket, ext))
         };
-        if let Ok(Ok((socket, ext))) = timeout(Duration::from_secs(8), handshake).await
-            && peer::exchange(self, job, socket, Endpoint::Ip(addr), ext, true)
+        if let Ok(Ok((socket, ext))) = timeout(Duration::from_secs(8), handshake).await {
+            if peer::exchange(self, job, socket, Endpoint::Ip(addr), ext, true)
                 .await
                 .is_ok()
-        {
-            return (addr, hash, Instant::now());
+            {
+                return (addr, hash, Instant::now());
+            }
+        } else {
+            let counter = if connected {
+                &job.diagnostics.handshake_failures
+            } else {
+                &job.diagnostics.dial_failures
+            };
+            counter.fetch_add(1, Ordering::Relaxed);
         }
         (addr, hash, Instant::now() + Duration::from_secs(3))
     }
 
     async fn manage(self: &Arc<Self>, t: Arc<Torrent>) {
         let l = &t.store.layout;
+        t.reports.lock().clear();
         let hashes: Vec<_> = std::iter::once(l.hash).chain(l.other_swarm()).collect();
         let mut policy = t.addresses.subscribe();
         let mut source = self.discover(&hashes, &[], &l.trackers, Some(t.clone()));
@@ -380,22 +389,35 @@ impl Native {
                 refresh = false;
             }
             let work = t.work.notified();
-            let need = {
+            let (healthy, seed) = {
                 let p = t.progress.lock();
-                !p.finished() && p.error.is_none()
+                (p.error.is_none(), p.finished())
             };
             let mut retry: Option<Instant> = None;
-            if need {
-                for (&(addr, hash), &at) in &known {
-                    if active.len() >= self.peer_limit {
+            // Keep a small outbound budget for seeds behind NAT. Prefer addresses
+            // that have waited longest so repeated failures cannot starve new peers.
+            let limit = if seed {
+                self.peer_limit.min(4)
+            } else {
+                self.peer_limit
+            };
+            t.candidates.store(known.len(), Ordering::Relaxed);
+            if healthy && active.len() < limit {
+                let mut queue: Vec<_> = known
+                    .iter()
+                    .filter(|((addr, _), _)| !active.contains(addr))
+                    .collect();
+                queue.sort_unstable_by_key(|(_, at)| **at);
+                for (&(addr, hash), &at) in queue {
+                    if active.len() >= limit {
                         break;
                     }
                     if active.contains(&addr) {
                         continue;
                     }
                     if at > Instant::now() {
-                        retry = Some(retry.map_or(at, |prev| prev.min(at)));
-                        continue;
+                        retry = Some(at);
+                        break;
                     }
                     active.insert(addr);
                     let (client, job) = (self.clone(), t.clone());
@@ -447,7 +469,9 @@ impl Native {
                 Some(result)=tasks.join_next(), if !tasks.is_empty()=>{
                     if let Ok((addr,hash,next))=result{
                         active.remove(&addr);
-                        if let Some(at)=known.get_mut(&(addr,hash)) { *at=next; }
+                        if let Some(at) = known.get_mut(&(addr, hash)) {
+                            *at = if seed { Instant::now() + Duration::from_secs(180) } else { next };
+                        }
                     }
                     None
                 }

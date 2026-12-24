@@ -1,5 +1,7 @@
 use crate::{INVALID, IO, Meta, Result, bytes, run, wire};
-use std::{ffi::OsStr, fs::File, io::Read, os::unix::ffi::OsStrExt};
+#[cfg(unix)]
+use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+use std::{fs::File, io::Read};
 
 struct PreparedSeed {
     torrent: Vec<u8>,
@@ -12,7 +14,11 @@ impl PreparedSeed {
         if m.size > limit || path.is_empty() || path.contains(&0) {
             return Err(INVALID);
         }
-        let file = File::open(OsStr::from_bytes(path)).map_err(|_| IO)?;
+        #[cfg(unix)]
+        let path = OsStr::from_bytes(path);
+        #[cfg(windows)]
+        let path = std::str::from_utf8(path).map_err(|_| INVALID)?;
+        let file = File::open(path).map_err(|_| IO)?;
         let stat = file.metadata().map_err(|_| IO)?;
         if !stat.is_file() || stat.len() != m.size as u64 {
             return Err(INVALID);

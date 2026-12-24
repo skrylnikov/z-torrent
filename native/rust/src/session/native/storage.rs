@@ -5,12 +5,21 @@ use crate::{
 };
 #[cfg(feature = "bench")]
 use std::io::{self, IoSlice};
+#[cfg(unix)]
+use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
 use std::{
     fs::{File, OpenOptions},
     io::Read,
-    os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt},
 };
 use walkdir::WalkDir;
+#[cfg(unix)]
+const OPEN_FLAGS: i32 = libc::O_NOFOLLOW | libc::O_NONBLOCK;
+#[cfg(windows)]
+use super::windows::Positioned;
+#[cfg(windows)]
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+#[cfg(windows)]
+const OPEN_FLAGS: u32 = windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
 
 #[cfg(feature = "bench")]
 pub(super) enum BenchWriter {
@@ -83,6 +92,34 @@ pub(super) fn component(raw: &[u8]) -> Result<&str> {
         !matches!(name, "" | "." | "..") && !name.contains(['/', '\\', '\0']),
         "invalid path component"
     );
+    #[cfg(windows)]
+    {
+        let stem = name
+            .split('.')
+            .next()
+            .unwrap()
+            .trim_end()
+            .to_ascii_uppercase();
+        let device = ["COM", "LPT"].iter().any(|prefix| {
+            stem.strip_prefix(prefix).is_some_and(|n| {
+                matches!(
+                    n,
+                    "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+                )
+            })
+        });
+        ensure!(
+            !name.ends_with([' ', '.'])
+                && !name.contains([':', '*', '?', '"', '<', '>', '|'])
+                && !name.chars().any(char::is_control)
+                && !device
+                && !matches!(
+                    stem.as_str(),
+                    "CON" | "NUL" | "PRN" | "AUX" | "CONIN$" | "CONOUT$"
+                ),
+            "invalid Windows filename"
+        );
+    }
     Ok(name)
 }
 
@@ -340,22 +377,37 @@ impl Store {
                 if !parent.try_exists()? {
                     std::fs::create_dir(&parent)?;
                 }
+                let metadata = parent.symlink_metadata()?;
+                #[cfg(windows)]
                 ensure!(
-                    parent.symlink_metadata()?.is_dir(),
-                    "unsafe parent directory"
+                    metadata.file_attributes()
+                        & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT
+                        == 0,
+                    "redirected parent directory"
                 );
+                ensure!(metadata.is_dir(), "unsafe parent directory");
             }
             let file = OpenOptions::new()
                 .read(true)
                 .write(true)
                 .create(true)
                 .create_new(!overwrite)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                .custom_flags(OPEN_FLAGS)
                 .open(&path)
                 .with_context(|| format!("opening {}", path.display()))?;
             let stat = file.metadata()?;
+            #[cfg(unix)]
+            let identity = {
+                ensure!(stat.nlink() == 1, "invalid or shared file");
+                (stat.dev(), stat.ino())
+            };
+            #[cfg(windows)]
+            let identity = {
+                let (volume, index, _) = super::windows::info(&file)?;
+                (volume, index)
+            };
             ensure!(
-                stat.is_file() && stat.nlink() == 1 && unique.insert((stat.dev(), stat.ino())),
+                stat.is_file() && unique.insert(identity),
                 "invalid or shared file"
             );
             ensure!(

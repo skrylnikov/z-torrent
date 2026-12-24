@@ -10,8 +10,20 @@ use torrent::{Lease, Traffic};
 // including when exchange() is dropped on pause or connection failure.
 struct RemotePieces<'a> {
     torrent: &'a Torrent,
+    traffic: &'a Traffic,
     bits: Vec<u8>,
     counted: bool,
+}
+
+fn piece_count(bits: &[u8], total: usize) -> usize {
+    let full = total / 8;
+    let tail = total % 8;
+    let count: usize = bits[..full].iter().map(|b| b.count_ones() as usize).sum();
+    if tail == 0 {
+        count
+    } else {
+        count + (bits[full] >> (8 - tail)).count_ones() as usize
+    }
 }
 
 impl RemotePieces<'_> {
@@ -31,12 +43,17 @@ impl RemotePieces<'_> {
             }
         }
         self.bits.copy_from_slice(bits);
+        self.traffic.pieces.store(
+            piece_count(bits, self.torrent.store.layout.count()),
+            Relaxed,
+        );
     }
 
     fn have(&mut self, i: usize) {
         let mask = 128 >> (i % 8);
         if self.bits[i / 8] & mask == 0 {
             self.bits[i / 8] |= mask;
+            self.traffic.pieces.fetch_add(1, Relaxed);
             if self.counted {
                 self.torrent.progress.lock().availability(i, true);
             }
@@ -580,6 +597,21 @@ impl Pipeline {
     }
 }
 
+struct Inbound<'a>(&'a AtomicUsize);
+
+impl<'a> Inbound<'a> {
+    fn new(count: &'a AtomicUsize) -> Self {
+        count.fetch_add(1, Relaxed);
+        Self(count)
+    }
+}
+
+impl Drop for Inbound<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Relaxed);
+    }
+}
+
 pub(super) struct Connection {
     pub torrent: Arc<Torrent>,
     pub addr: network::Endpoint,
@@ -591,6 +623,13 @@ impl Drop for Connection {
         if let Some(stats) = p.peers.remove(&self.addr)
             && !matches!(self.addr, network::Endpoint::Web(_))
         {
+            let count = self.torrent.store.layout.count();
+            if count > 0 && stats.pieces.load(Relaxed) == count {
+                self.torrent
+                    .diagnostics
+                    .disconnected_seeds
+                    .fetch_add(1, Relaxed);
+            }
             self.torrent.events.push(
                 self.torrent.id,
                 "peer_disconnected",
@@ -621,6 +660,7 @@ pub(super) async fn exchange(
     let mut rights = fast::Fast::default();
     let traffic = Arc::new(Traffic {
         transport: socket.transport(),
+        incoming: !outgoing && matches!(addr, network::Endpoint::Ip(_)),
         mse: socket.swarm.is_some(),
         fast,
         window: AtomicUsize::new(64),
@@ -628,6 +668,7 @@ pub(super) async fn exchange(
     });
     let l = &t.store.layout;
     let mut remote_pieces = RemotePieces {
+        traffic: &traffic,
         torrent: &t,
         bits: vec![0; l.count().div_ceil(8)],
         counted: t.progress.lock().strategy() == Strategy::Rarest,
@@ -642,6 +683,12 @@ pub(super) async fn exchange(
             "peer limit"
         );
         p.peers.insert(addr, traffic.clone());
+        if outgoing {
+            &t.diagnostics.outgoing
+        } else {
+            &t.diagnostics.incoming
+        }
+        .fetch_add(1, Relaxed);
         t.events.push(
             t.id,
             "peer_connected",
@@ -656,6 +703,14 @@ pub(super) async fn exchange(
         }
         interested = !p.finished();
     }
+    let _inbound = match addr {
+        network::Endpoint::Ip(remote) if !outgoing && ports::external(remote.ip()) => {
+            let index = usize::from(traffic.transport == "utp");
+            n.public_incoming.fetch_or(1 << index, Relaxed);
+            Some(Inbound::new(&n.live_incoming[index]))
+        }
+        _ => None,
+    };
     let _guard = Connection {
         torrent: t.clone(),
         addr,
@@ -834,6 +889,7 @@ pub(super) async fn exchange(
             }
             [2] if slot.is_none() => {
                 let mut p = t.progress.lock();
+                t.diagnostics.interested.fetch_add(1, Relaxed);
                 slot = Some(p.uploads.join(addr, traffic.clone(), n.upload_slots));
                 if p.uploads.congested(n.upload_slots) {
                     t.contested.notify_one();
@@ -894,7 +950,9 @@ pub(super) async fn exchange(
                     i < l.count() && (1..=BLOCK).contains(&len) && off + len <= l.wire_len(i),
                     "invalid request"
                 );
+                t.diagnostics.requests.fetch_add(1, Relaxed);
                 if (!can_serve && !rights.granted.contains(&i)) || !t.progress.lock().verified[i] {
+                    t.diagnostics.rejected.fetch_add(1, Relaxed);
                     if fast {
                         out.put_u32(13);
                         out.push(16);
@@ -909,7 +967,10 @@ pub(super) async fn exchange(
                 out.resize(at + len, 0);
                 let actual = len.min(l.len(i).saturating_sub(off));
                 t.memory
-                    .read(&t, i * l.piece + off, &mut out[at..at + actual])?;
+                    .read(&t, i * l.piece + off, &mut out[at..at + actual])
+                    .inspect_err(|_| {
+                        t.diagnostics.read_errors.fetch_add(1, Relaxed);
+                    })?;
                 upload += len;
             }
             [7, ..] if msg.len() > 9 => {
@@ -994,8 +1055,20 @@ pub(super) async fn exchange(
     }
 }
 
+#[cfg(test)]
+mod seed_tests {
+    #[test]
+    fn seed_count_ignores_padding() {
+        assert_eq!(super::piece_count(&[255, 0x80], 9), 9);
+        assert_eq!(super::piece_count(&[255, 0x7f], 9), 8);
+        assert_eq!(super::piece_count(&[255], 8), 8);
+        assert_eq!(super::piece_count(&[], 0), 0);
+    }
+}
+
 #[cfg(all(test, feature = "bench"))]
 mod tests {
+
     use super::*;
 
     #[test]

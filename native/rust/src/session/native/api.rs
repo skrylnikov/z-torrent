@@ -26,6 +26,18 @@ impl ClientBuilder {
         self
     }
 
+    /// Allow restoring downloads in these previously chosen canonical directories.
+    pub fn download_roots(mut self, paths: Vec<PathBuf>) -> Self {
+        self.0.download_roots = paths;
+        self
+    }
+
+    /// Enable peer exchange for public torrents.
+    pub fn peer_exchange(mut self, enabled: bool) -> Self {
+        self.0.ut_pex = Some(enabled);
+        self
+    }
+
     /// Bind TCP to this address. Port zero requests an available port.
     pub fn listen(mut self, addr: SocketAddr) -> Self {
         self.0.listen = Some(addr);
@@ -135,15 +147,62 @@ pub struct AddOptions {
     pub only_files: Option<Vec<usize>>,
 }
 
+pub use super::ports::PortMapping;
+
 impl Client {
+    /// Whether a non-local peer initiated a valid handshake over TCP or uTP this session.
+    pub fn public_incoming(&self) -> [bool; 2] {
+        let flags = self.0.public_incoming.load(Ordering::Relaxed);
+        [flags & 1 != 0, flags & 2 != 0]
+    }
+
+    /// Current non-local inbound BitTorrent connections, TCP then µTP.
+    pub fn live_incoming(&self) -> [usize; 2] {
+        self.0
+            .live_incoming
+            .each_ref()
+            .map(|n| n.load(Ordering::Relaxed))
+    }
+
+    /// Maintain an IPv4 mapping for the bound peer port until the receiver is dropped.
+    pub async fn forward_port(&self, udp: bool, status: tokio::sync::watch::Sender<PortMapping>) {
+        if (udp && self.0.utp.is_none())
+            || (!udp && !self.0.tcp)
+            || !self.local_addr().ip().is_unspecified()
+        {
+            status.send_replace(PortMapping::Off);
+            return;
+        }
+        super::ports::run(self.local_addr().port(), udp, status, &self.0.cancel).await
+    }
+
     /// Configure an independent native session.
     pub fn builder() -> ClientBuilder {
         ClientBuilder::default()
     }
 
+    /// Select a directory for subsequent downloads without moving existing files.
+    pub fn set_download_dir(&self, path: impl AsRef<Path>) -> Result<()> {
+        let path = path.as_ref().canonicalize()?;
+        ensure!(path.is_dir(), "expected download directory");
+        self.0.validate_root(&path)?;
+        *self.0.download_dir.lock() = if path == self.0.root {
+            PathBuf::new()
+        } else {
+            path
+        };
+        Ok(())
+    }
+
     /// Local TCP address after binding.
     pub fn local_addr(&self) -> SocketAddr {
         self.0.listen
+    }
+
+    /// Number of IPv4 and IPv6 contacts in the DHT routing tables.
+    pub fn dht_nodes(&self) -> Option<usize> {
+        let stats = self.0.dht.as_ref()?.stats();
+        Some(stats.routing_table_size + stats.routing_table_size_v6)
     }
 
     /// Set global rates in bytes per second. None removes a limit. Minimum 16 KiB/s.
@@ -260,7 +319,7 @@ pub struct Torrent {
 }
 
 /// A file entry in torrent order.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileInfo {
     /// Path within the torrent layout.
     pub path: PathBuf,
@@ -271,8 +330,10 @@ pub struct FileInfo {
 }
 
 /// Snapshot of the torrent's transfer counters.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Status {
+    /// Directory containing the payload files.
+    pub folder: PathBuf,
     /// Torrent name from the metainfo.
     pub name: String,
     /// Full payload size in bytes.
@@ -291,13 +352,175 @@ pub struct Status {
     pub error: Option<String>,
     /// Connected peers.
     pub peers: usize,
+    /// Connected BitTorrent peers advertising every piece, included in peers.
+    pub seeds: usize,
     /// All selected pieces have been verified.
     pub finished: bool,
     /// Transfer is paused.
     pub paused: bool,
 }
 
+/// Immutable metadata for a torrent inspector.
+#[derive(Debug, PartialEq, Eq)]
+pub struct TorrentInfo {
+    pub version: Version,
+    pub hash: String,
+    pub private: bool,
+    pub piece_size: usize,
+    pub pieces: usize,
+    pub trackers: Vec<String>,
+    pub files: Vec<FileInfo>,
+}
+
+/// Current counters for one connected peer.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Connection {
+    pub endpoint: String,
+    pub incoming: bool,
+    pub transport: &'static str,
+    pub pieces: usize,
+    pub downloaded: u64,
+    pub uploaded: u64,
+    pub mse: bool,
+}
+
+/// Safe categories, without tracker URLs, passkeys or server text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrackerFailure {
+    Timeout,
+    Resolve,
+    Connect,
+    Http(u16),
+    Rejected,
+    Html,
+    InvalidResponse,
+    Udp,
+}
+
+/// Last announce outcome, in metadata order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrackerState {
+    Disabled,
+    Paused,
+    Unsupported,
+    Waiting,
+    Success,
+    Failed(TrackerFailure),
+}
+
+/// Live counters in the same file order as TorrentInfo.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Activity {
+    pub demand: usize,
+    pub unchoked: usize,
+    pub incoming: usize,
+    pub outgoing: usize,
+    pub disconnected_seeds: usize,
+    pub dial_failures: usize,
+    pub handshake_failures: usize,
+    pub interested: usize,
+    pub requests: usize,
+    pub rejected: usize,
+    pub read_errors: usize,
+    pub candidates: usize,
+    pub port: u16,
+    pub trackers: Vec<TrackerState>,
+    pub verified_bytes: Vec<usize>,
+    pub connections: Vec<Connection>,
+}
+
 impl Torrent {
+    /// Read static metadata once when opening an inspector.
+    pub fn info(&self) -> Result<TorrentInfo> {
+        let job = self.job()?;
+        let l = &job.store.layout;
+        Ok(TorrentInfo {
+            version: match (&l.v2, l.hashes.is_empty()) {
+                (None, _) => Version::V1,
+                (Some(_), true) => Version::V2,
+                _ => Version::Hybrid,
+            },
+            hash: l.hash.as_string(),
+            private: l.private,
+            piece_size: l.piece,
+            pieces: l.count(),
+            trackers: l.trackers.clone(),
+            files: self.files()?,
+        })
+    }
+
+    /// Read per-file progress and connected peer traffic.
+    pub fn activity(&self) -> Result<Activity> {
+        let job = self.job()?;
+        let p = job.progress.lock();
+        let verified_bytes = p.file_progress.clone();
+        let (demand, unchoked) = p.uploads.demand();
+        let mut connections: Vec<_> = p
+            .peers
+            .iter()
+            .map(|(addr, t)| Connection {
+                endpoint: addr.to_string(),
+                incoming: t.incoming,
+                transport: t.transport,
+                pieces: t.pieces.load(Ordering::Relaxed),
+                downloaded: t.down.load(Ordering::Relaxed),
+                uploaded: t.up.load(Ordering::Relaxed),
+                mse: t.mse,
+            })
+            .collect();
+        drop(p);
+        connections.sort_by(|a, b| a.endpoint.cmp(&b.endpoint));
+        let enabled = self.session()?.trackers.is_some();
+        let paused = job.progress.lock().active.is_none();
+        let reports = job.reports.lock();
+        let trackers = job
+            .store
+            .layout
+            .trackers
+            .iter()
+            .map(|value| {
+                if !enabled {
+                    return TrackerState::Disabled;
+                }
+                if paused {
+                    return TrackerState::Paused;
+                }
+                let Ok(url) = url::Url::parse(value) else {
+                    return TrackerState::Unsupported;
+                };
+                if !matches!(url.scheme(), "http" | "https" | "udp")
+                    || url.host().is_none()
+                    || (url.scheme() == "udp" && url.port().is_none())
+                {
+                    return TrackerState::Unsupported;
+                }
+                match reports.get(&url) {
+                    Some(state) => *state,
+                    None => TrackerState::Waiting,
+                }
+            })
+            .collect();
+        let d = &job.diagnostics;
+        Ok(Activity {
+            demand,
+            unchoked,
+            incoming: d.incoming.load(Ordering::Relaxed),
+            outgoing: d.outgoing.load(Ordering::Relaxed),
+            disconnected_seeds: d.disconnected_seeds.load(Ordering::Relaxed),
+            dial_failures: d.dial_failures.load(Ordering::Relaxed),
+            handshake_failures: d.handshake_failures.load(Ordering::Relaxed),
+            interested: d.interested.load(Ordering::Relaxed),
+            requests: d.requests.load(Ordering::Relaxed),
+            rejected: d.rejected.load(Ordering::Relaxed),
+            read_errors: d.read_errors.load(Ordering::Relaxed),
+            candidates: job.candidates.load(Ordering::Relaxed),
+            port: self.session()?.announce,
+            trackers,
+            verified_bytes,
+            connections,
+        })
+    }
+
     fn session(&self) -> Result<Arc<Native>> {
         self.session
             .upgrade()
@@ -316,6 +539,7 @@ impl Torrent {
         let p = job.progress.lock();
         let (download_bps, upload_bps) = job.meter.rates();
         Ok(Status {
+            folder: layout.folder.clone(),
             name: layout.name.clone(),
             total_bytes: layout.size,
             progress_bytes: p.bytes,
@@ -325,9 +549,21 @@ impl Torrent {
             upload_bps,
             error: p.error.clone(),
             peers: p.peers.len(),
+            seeds: p
+                .peers
+                .values()
+                .filter(|peer| {
+                    layout.count() > 0 && peer.pieces.load(Ordering::Relaxed) == layout.count()
+                })
+                .count(),
             finished: p.finished(),
             paused: p.active.is_none(),
         })
+    }
+
+    /// Number of candidate endpoints in the current peer discovery queue.
+    pub fn peer_candidates(&self) -> Result<usize> {
+        Ok(self.job()?.candidates.load(Ordering::Relaxed))
     }
 
     /// List files in the same order used by read and select_files.

@@ -313,6 +313,15 @@ pub(super) struct Uploads {
 }
 
 impl Uploads {
+    pub fn demand(&self) -> (usize, usize) {
+        (
+            self.interested.len(),
+            self.interested
+                .iter()
+                .filter(|peer| *peer.allowed.borrow())
+                .count(),
+        )
+    }
     pub fn join(
         &mut self,
         addr: Endpoint,

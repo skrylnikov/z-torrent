@@ -7,7 +7,7 @@ use tokio::net::UdpSocket;
 const LEASE: u32 = 3600;
 
 #[cfg(target_os = "macos")]
-fn gateway() -> Result<Ipv4Addr> {
+pub(super) fn gateway() -> Result<Ipv4Addr> {
     let output = std::process::Command::new("/sbin/route")
         .args(["-n", "get", "default"])
         .output()?;
@@ -18,7 +18,7 @@ fn gateway() -> Result<Ipv4Addr> {
 }
 
 #[cfg(target_os = "linux")]
-fn gateway() -> Result<Ipv4Addr> {
+pub(super) fn gateway() -> Result<Ipv4Addr> {
     fs::read_to_string("/proc/net/route")?
         .lines()
         .filter_map(|line| {
@@ -36,6 +36,11 @@ fn gateway() -> Result<Ipv4Addr> {
         .context("no default IPv4 gateway")
 }
 
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub(super) fn gateway() -> Result<Ipv4Addr> {
+    bail!("no default gateway provider")
+}
+
 fn request(op: u8, internal: u16, external: u16, lifetime: u32) -> [u8; 12] {
     let mut msg = [0; 12];
     msg[1] = op;
@@ -45,14 +50,31 @@ fn request(op: u8, internal: u16, external: u16, lifetime: u32) -> [u8; 12] {
     msg
 }
 
-struct Leases {
+pub(super) struct Leases {
     socket: UdpSocket,
     internal: u16,
     protocols: Vec<u8>,
 }
 
 impl Leases {
-    async fn map(&self, op: u8, preferred: u16) -> Result<(u16, u32)> {
+    pub(super) async fn fixed(gateway: Ipv4Addr, port: u16, op: u8) -> Result<(Self, u32)> {
+        Self::at(SocketAddrV4::new(gateway, 5351), port, op).await
+    }
+
+    async fn at(gateway: SocketAddrV4, port: u16, op: u8) -> Result<(Self, u32)> {
+        let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await?;
+        socket.connect(gateway).await?;
+        let mut lease = Self {
+            socket,
+            internal: port,
+            protocols: vec![],
+        };
+        let (assigned, lifetime) = lease.map(op, port).await?;
+        lease.protocols.push(op);
+        ensure!(assigned == port, "gateway assigned a different port");
+        Ok((lease, lifetime))
+    }
+    pub(super) async fn map(&self, op: u8, preferred: u16) -> Result<(u16, u32)> {
         let msg = request(op, self.internal, preferred, LEASE);
         let mut buf = [0; 17];
         for delay in [250, 500, 1000] {
@@ -193,4 +215,31 @@ impl Mapping {
             let _ = task.await;
         }
     }
+}
+
+#[tokio::test]
+async fn fixed_peer_port_leases() -> Result<()> {
+    let router = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+    let SocketAddr::V4(gateway) = router.local_addr()? else {
+        unreachable!()
+    };
+    for op in [2, 1] {
+        let server = async {
+            let mut buf = [0; 12];
+            let (_, addr) = router.recv_from(&mut buf).await?;
+            assert_eq!(buf, request(op, 63179, 63179, LEASE));
+            let mut reply = [0; 16];
+            reply[1] = 128 + op;
+            reply[8..].copy_from_slice(&buf[4..]);
+            router.send_to(&reply, addr).await?;
+            Ok::<_, anyhow::Error>(())
+        };
+        let ((lease, seconds), ()) = tokio::try_join!(Leases::at(gateway, 63179, op), server)?;
+        assert_eq!(seconds, LEASE);
+        drop(lease);
+        let mut buf = [0; 12];
+        timeout(Duration::from_secs(2), router.recv_from(&mut buf)).await??;
+        assert_eq!(buf, request(op, 63179, 0, 0));
+    }
+    Ok(())
 }

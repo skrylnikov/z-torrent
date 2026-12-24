@@ -1,5 +1,5 @@
 use super::*;
-use librqbit_tracker_comms::{TorrentStatsProvider, TrackerCommsStats, TrackerCommsStatsState};
+use announce::{TorrentStatsProvider, TrackerCommsStats, TrackerCommsStatsState};
 use network::Endpoint;
 use scheduler::{Picker, Uploads};
 use std::ops::Range;
@@ -8,10 +8,12 @@ use tokio::sync::Notify;
 
 #[derive(Default)]
 pub(super) struct Traffic {
+    pub incoming: bool,
     pub transport: &'static str,
     pub down: AtomicU64,
     pub up: AtomicU64,
     pub window: AtomicUsize,
+    pub pieces: AtomicUsize,
     pub fast: bool,
     pub mse: bool,
 }
@@ -27,13 +29,27 @@ pub(super) struct Progress {
     left: usize,
     last_event: Option<Instant>,
     pub bytes: usize,
-    file_progress: Vec<usize>,
+    pub(super) file_progress: Vec<usize>,
     pub active: Option<CancellationToken>,
     pub error: Option<String>,
     pub peers: HashMap<network::Endpoint, Arc<Traffic>>,
 }
 
+#[derive(Default)]
+pub(super) struct Diagnostics {
+    pub incoming: AtomicUsize,
+    pub outgoing: AtomicUsize,
+    pub disconnected_seeds: AtomicUsize,
+    pub dial_failures: AtomicUsize,
+    pub handshake_failures: AtomicUsize,
+    pub interested: AtomicUsize,
+    pub requests: AtomicUsize,
+    pub rejected: AtomicUsize,
+    pub read_errors: AtomicUsize,
+}
+
 pub(super) struct Torrent {
+    pub diagnostics: Diagnostics,
     pub id: usize,
     pub raw: Vec<u8>,
     pub stamps: Option<Mutex<Vec<resume::Stamp>>>,
@@ -52,6 +68,8 @@ pub(super) struct Torrent {
     pub work: Notify,
     pub pex: pex::Swarm,
     pub contested: Notify,
+    pub reports: Mutex<HashMap<url::Url, api::TrackerState>>,
+    pub candidates: AtomicUsize,
     pub uploaded: AtomicU64,
     pub removed: CancellationToken,
     pub writes: parking_lot::RwLock<()>,
@@ -179,6 +197,9 @@ impl Torrent {
             work: Notify::new(),
             pex: pex::Swarm::default(),
             contested: Notify::new(),
+            reports: Default::default(),
+            diagnostics: Default::default(),
+            candidates: AtomicUsize::new(0),
             uploaded: AtomicU64::new(0),
             removed,
             writes: parking_lot::RwLock::new(()),
@@ -637,6 +658,9 @@ impl Drop for Lease {
 
 pub(super) struct TrackerStats(pub Arc<Torrent>);
 impl TorrentStatsProvider for TrackerStats {
+    fn report(&self, url: &url::Url, success: api::TrackerState) {
+        self.0.reports.lock().insert(url.clone(), success);
+    }
     fn get(&self) -> TrackerCommsStats {
         TrackerCommsStats {
             uploaded_bytes: self.0.uploaded.load(Relaxed),

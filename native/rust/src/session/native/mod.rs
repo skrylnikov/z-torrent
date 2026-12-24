@@ -1,4 +1,5 @@
 //! Native torrent session. IP discovery and WebTorrent signaling feed a shared peer loop.
+mod announce;
 pub mod api;
 mod chunks;
 mod events;
@@ -13,6 +14,7 @@ mod nat_pmp;
 mod network;
 mod peer;
 mod pex;
+mod ports;
 #[cfg(feature = "bench")]
 mod prehash;
 mod resume;
@@ -29,15 +31,17 @@ mod storage;
 mod torrent;
 mod v2;
 mod webseed;
+#[cfg(windows)]
+mod windows;
 #[cfg(feature = "bench")]
 mod writer;
 
 use super::*;
+use announce::UdpTrackerClient;
 use librqbit_core::{Id32, magnet::Magnet};
 use librqbit_dht::{
     Dht, DhtBuilder, DhtConfig, DhtPersistenceConfig, PersistentDht, dht_listen_addr,
 };
-use librqbit_tracker_comms::UdpTrackerClient;
 use limit::Limit;
 use parking_lot::Mutex;
 use sha1::{Digest, Sha1};
@@ -59,12 +63,15 @@ pub(super) struct Native {
     fast_resume: bool,
     memory: Arc<memory::Memory>,
     root: PathBuf,
+    download_dir: Mutex<PathBuf>,
     state: Option<PathBuf>,
     torrents: Mutex<HashMap<usize, Arc<Torrent>>>,
     mutations: tokio::sync::Mutex<()>,
     next_id: AtomicUsize,
     listen: SocketAddr,
     announce: u16,
+    public_incoming: AtomicUsize,
+    live_incoming: [AtomicUsize; 2],
     mapping: Option<nat_pmp::Mapping>,
     v4: bool,
     tcp: bool,
@@ -270,12 +277,15 @@ impl Native {
             fast_resume,
             memory: memory::Memory::new(limit, cache),
             root,
+            download_dir: Mutex::default(),
             state,
             torrents: Mutex::default(),
             mutations: tokio::sync::Mutex::new(()),
             next_id: AtomicUsize::new(0),
             cancel,
             listen,
+            public_incoming: AtomicUsize::new(0),
+            live_incoming: Default::default(),
             announce: mapping
                 .as_ref()
                 .map(|m| m.port)
@@ -309,6 +319,12 @@ impl Native {
                     continue;
                 }
                 let opts: Options = serde_json::from_slice(&fs::read(&path)?)?;
+                if opts.base.is_absolute() {
+                    ensure!(
+                        cfg.download_roots.contains(&opts.base),
+                        "unapproved download directory"
+                    );
+                }
                 let raw = fs::read(path.with_extension("torrent"))?;
                 client.add(raw, opts, true, false, true).await?;
             }
@@ -346,6 +362,21 @@ impl Native {
         self.save_peers(t, new, &t.addresses.borrow().manual)
     }
 
+    fn validate_root(&self, path: &std::path::Path) -> Result<()> {
+        ensure!(
+            path.is_dir() && path.canonicalize()? == path,
+            "download directory unavailable: {}",
+            path.display()
+        );
+        if let Some(state) = &self.state {
+            ensure!(
+                !state.starts_with(path) && !path.starts_with(state),
+                "keep session state separate from downloads"
+            );
+        }
+        Ok(())
+    }
+
     fn save_peers(&self, t: &Torrent, new: bool, manual: &[SocketAddr]) -> Result<()> {
         let Some(dir) = &self.state else {
             return Ok(());
@@ -363,7 +394,11 @@ impl Native {
             spans: p.spans.clone(),
             strategy: p.strategy(),
             paused: p.active.is_none(),
-            base: l.base.strip_prefix(&self.root)?.to_owned(),
+            base: l
+                .base
+                .strip_prefix(&self.root)
+                .unwrap_or(&l.base)
+                .to_owned(),
         };
         drop(p);
         fs::write(path.with_extension("tmp"), serde_json::to_vec(&opts)?)?;
@@ -380,12 +415,18 @@ impl Native {
         restoring: bool,
     ) -> Result<Arc<Torrent>> {
         let _guard = self.mutations.lock().await;
-        ensure!(
-            opts.base
-                .components()
-                .all(|c| matches!(c, std::path::Component::Normal(_))),
-            "invalid base"
-        );
+        let storage_root = if opts.base.is_absolute() {
+            self.validate_root(&opts.base)?;
+            &opts.base
+        } else {
+            ensure!(
+                opts.base
+                    .components()
+                    .all(|c| matches!(c, std::path::Component::Normal(_))),
+                "invalid base"
+            );
+            &self.root
+        };
         let layout = Layout::parse(&raw, &self.root.join(&opts.base))?;
         {
             let torrents = self.torrents.lock();
@@ -424,7 +465,7 @@ impl Native {
         );
         let store = match self.backend.chunks() {
             Some(chunks) => Store::custom(layout, chunks),
-            None => Store::open(&self.root, layout, overwrite)?,
+            None => Store::open(storage_root, layout, overwrite)?,
         };
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let mut torrent = Torrent::new(
@@ -501,6 +542,7 @@ impl Native {
                 overwrite,
                 paused,
             } => {
+                let base = self.download_dir.lock().clone();
                 let mut peers = peers.unwrap_or_default();
                 let mut selected = only_files;
                 let raw = if let Some(uri) = magnet {
@@ -523,6 +565,7 @@ impl Native {
                 );
                 let raw = webseed::merge(raw, url_list.unwrap_or_default())?;
                 let options = Options {
+                    base,
                     peers,
                     strategy: strategy.unwrap_or_default(),
                     selected: selected.map(|v| v.into_iter().collect()),

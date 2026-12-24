@@ -213,6 +213,8 @@ enum Encryption {
 struct Config {
     engine: Option<Engine>,
     root: PathBuf,
+    #[serde(skip)]
+    download_roots: Vec<PathBuf>,
     state_dir: Option<PathBuf>,
     listen: Option<SocketAddr>,
     announce_port: Option<u16>,
