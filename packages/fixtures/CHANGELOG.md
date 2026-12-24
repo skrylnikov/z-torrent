@@ -1,5 +1,12 @@
 ## [2.0.2](https://github.com/webtorrent/webtorrent-fixtures/compare/v2.0.1...v2.0.2) (2023-01-31)
 
+## 0.0.12
+
+### Patch Changes
+
+- Updated dependencies [[`0cc2edc`](https://github.com/skrylnikov/z-torrent/commit/0cc2edca5ce1fba75da87620e14b671a493bc92a)]:
+  - @z-torrent/parse@0.2.1
+
 ## 0.0.11
 
 ### Patch Changes

@@ -1,5 +1,14 @@
 ## [11.2.2](https://github.com/webtorrent/bittorrent-tracker/compare/v11.2.1...v11.2.2) (2025-09-06)
 
+## 0.2.1
+
+### Patch Changes
+
+- [`0cc2edc`](https://github.com/skrylnikov/z-torrent/commit/0cc2edca5ce1fba75da87620e14b671a493bc92a) Thanks [@skrylnikov](https://github.com/skrylnikov)! - Refresh engine setup and streaming documentation, correct Z-Torrent author metadata and include package MIT notices with original credits.
+
+- Updated dependencies []:
+  - @z-torrent/utils@0.2.1
+
 ## 0.2.0
 
 ### Patch Changes

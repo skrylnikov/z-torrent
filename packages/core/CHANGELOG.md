@@ -1,5 +1,17 @@
 # @z-torrent/core
 
+## 0.2.1
+
+### Patch Changes
+
+- Updated dependencies [[`0cc2edc`](https://github.com/skrylnikov/z-torrent/commit/0cc2edca5ce1fba75da87620e14b671a493bc92a)]:
+  - @z-torrent/protocol@0.2.1
+  - @z-torrent/merkle-tree@0.2.1
+  - @z-torrent/parse@0.2.1
+  - @z-torrent/ut-metadata@0.2.1
+  - @z-torrent/ut-pex@0.2.1
+  - @z-torrent/utils@0.2.1
+
 ## 0.2.0
 
 ### Patch Changes
