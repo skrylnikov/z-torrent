@@ -1,5 +1,18 @@
 ## [2.8.5](https://github.com/webtorrent/webtorrent/compare/v2.8.4...v2.8.5) (2025-11-30)
 
+## 0.2.1
+
+### Patch Changes
+
+- [`0cc2edc`](https://github.com/skrylnikov/z-torrent/commit/0cc2edca5ce1fba75da87620e14b671a493bc92a) Thanks [@skrylnikov](https://github.com/skrylnikov)! - Refresh engine setup and streaming documentation, correct Z-Torrent author metadata and include package MIT notices with original credits.
+
+- Updated dependencies [[`0cc2edc`](https://github.com/skrylnikov/z-torrent/commit/0cc2edca5ce1fba75da87620e14b671a493bc92a)]:
+  - @z-torrent/create@0.2.1
+  - @z-torrent/dht@0.2.1
+  - @z-torrent/discovery@0.2.1
+  - @z-torrent/core@0.2.1
+  - @z-torrent/utils@0.2.1
+
 ## 0.2.0
 
 ### Minor Changes

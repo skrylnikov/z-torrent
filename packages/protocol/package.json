@@ -2,7 +2,7 @@
   "name": "@z-torrent/protocol",
   "type": "module",
   "description": "Simple, robust, BitTorrent peer wire protocol implementation",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "author": "Dmitriy Skrylnikov <skrylnikovd@ya.ru>",
   "bugs": {
     "url": "https://github.com/skrylnikov/z-torrent/issues"
