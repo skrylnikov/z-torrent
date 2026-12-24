@@ -1,0 +1,117 @@
+name: Z-Torrent Server
+
+on:
+  pull_request:
+    paths: &inputs
+      - .github/workflows/docker-server.yml
+      - server/**
+      - desktop/src/ports.rs
+      - desktop/src/diagnostics.rs
+      - native/rust/**
+      - packages/fixtures/fixtures/numbers*
+      - packages/fixtures/fixtures/numbers/**
+  push:
+    branches: [main]
+    tags: ['server-v*']
+    paths: *inputs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  IMAGE: ghcr.io/skrylnikov/z-torrent-server
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test engine integration
+        run: cargo +stable test --manifest-path server/Cargo.toml --locked
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: server/Dockerfile
+          platforms: linux/${{ matrix.arch }}
+          load: true
+          tags: ztorrent:test
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.description=Self-hosted Z-Torrent server and web client
+          cache-from: type=gha,scope=server-${{ matrix.arch }}
+          cache-to: type=gha,scope=server-${{ matrix.arch }},mode=max
+      - name: Test final image
+        run: bash server/smoke.sh ztorrent:test
+      - if: github.event_name != 'pull_request'
+        run: docker save ztorrent:test | gzip -1 > ${{ matrix.arch }}.tar.gz
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: image-${{ matrix.arch }}
+          path: ${{ matrix.arch }}.tar.gz
+          retention-days: 1
+
+  publish:
+    needs: build
+    if: github.repository == 'skrylnikov/z-torrent' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/server-v'))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select channel
+        run: |
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            echo "CHANNEL=edge" >> "$GITHUB_ENV"
+          else
+            version=$(awk -F '"' '/^version = /{print $2; exit}' server/Cargo.toml)
+            [[ "$GITHUB_REF_NAME" == "server-v$version" && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            echo "CHANNEL=latest" >> "$GITHUB_ENV"
+            echo "VERSION=$version" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: image-*
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish tested images and multi-platform index
+        run: |
+          sources=()
+          for arch in amd64 arm64; do
+            docker load -i "$arch.tar.gz"
+            [[ "$(docker inspect --format '{{.Architecture}}' ztorrent:test)" == "$arch" ]]
+            ref="$IMAGE:sha-$GITHUB_SHA-$arch"
+            docker tag ztorrent:test "$ref"
+            docker push "$ref"
+            sources+=("$ref")
+          done
+          tags=(-t "$IMAGE:sha-$GITHUB_SHA" -t "$IMAGE:$CHANNEL")
+          if [[ "$CHANNEL" == latest ]]; then tags+=(-t "$IMAGE:$VERSION"); fi
+          docker buildx imagetools create "${tags[@]}" "${sources[@]}"
+          docker buildx imagetools inspect "$IMAGE:$CHANNEL"

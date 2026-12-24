@@ -51,6 +51,19 @@ impl ClientBuilder {
         self
     }
 
+    /// Supplement the standard DHT bootstrap hosts with known contacts.
+    pub fn dht_contacts(mut self, contacts: Vec<SocketAddr>) -> Self {
+        if !contacts.is_empty() {
+            let mut hosts: Vec<String> = librqbit_dht::DHT_BOOTSTRAP
+                .iter()
+                .map(|host| host.to_string())
+                .collect();
+            hosts.extend(contacts.iter().map(ToString::to_string));
+            self.0.bootstrap = Some(hosts);
+        }
+        self
+    }
+
     /// Enable or disable tracker announcements.
     pub fn trackers(mut self, enabled: bool) -> Self {
         self.0.trackers = Some(enabled);
@@ -430,6 +443,11 @@ pub struct Activity {
 }
 
 impl Torrent {
+    /// Return the info hash without copying the file and tracker lists.
+    pub fn info_hash(&self) -> Result<String> {
+        Ok(self.job()?.store.layout.hash.as_string())
+    }
+
     /// Read static metadata once when opening an inspector.
     pub fn info(&self) -> Result<TorrentInfo> {
         let job = self.job()?;

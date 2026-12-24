@@ -6,6 +6,7 @@ use ztorrent_rust::{Client, PortMapping};
 pub enum Probe {
     #[default]
     Idle,
+    #[allow(dead_code)] // Only the desktop displays an in-flight probe.
     Checking,
     Open,
     NotConfirmed,

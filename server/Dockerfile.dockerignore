@@ -1,0 +1,14 @@
+**
+!native/rust/Cargo.toml
+!native/rust/build.rs
+!native/rust/README.md
+!native/rust/src/**
+!server/Cargo.*
+!server/src/**
+!server/web/*
+server/web/node_modules
+server/web/dist
+server/web/.env*
+
+!desktop/src/ports.rs
+!desktop/src/diagnostics.rs
