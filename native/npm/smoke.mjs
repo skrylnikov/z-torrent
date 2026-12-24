@@ -47,7 +47,7 @@ if (target === 'missing') {
             'libdatachannel.0.dylib',
             'libztorrent_rust_native.dylib',
           ]
-        : ['libdatachannel.so.0', 'libztorrent_rust_native.so']
+        : ['libdatachannel.so.0.24', 'libztorrent_rust_native.so']
     for (const lib of [...names, 'ztorrent.node'])
       assert.ok(libs.includes(dirname(addonPath) + '/' + lib), 'missing local ' + lib)
     console.log(target, process.version, 'automatic resolution and transfer passed')

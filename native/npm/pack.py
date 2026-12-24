@@ -54,7 +54,7 @@ def macos(folder):
 
 def linux(folder):
     shutil.copyfile(HERE / "LICENSE-OpenSSL", folder / "LICENSE-OpenSSL")
-    dependencies = run("ldd", folder / "libdatachannel.so.0").splitlines()
+    dependencies = run("ldd", folder / "libdatachannel.so.0.24").splitlines()
     for name in ("libssl.so.3", "libcrypto.so.3"):
         path = next(line.split()[2] for line in dependencies if line.strip().startswith(name + " =>"))
         shutil.copyfile(path, folder / name)
@@ -91,7 +91,7 @@ def build(out, expected):
         )
         darwin = meta["os"] == ["darwin"]
         rust = "libztorrent_rust_native." + ("dylib" if darwin else "so")
-        rtc = "libdatachannel.0.dylib" if darwin else "libdatachannel.so.0"
+        rtc = "libdatachannel.0.dylib" if darwin else "libdatachannel.so.0.24"
         for file in ("ztorrent.node", rust, rtc):
             shutil.copyfile(NATIVE / "dist" / file, folder / file)
         (macos if darwin else linux)(folder)

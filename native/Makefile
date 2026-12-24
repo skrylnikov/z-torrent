@@ -10,7 +10,7 @@ RTC := libdatachannel.0.dylib
 ALIAS := libdatachannel.dylib
 else
 EXT := so
-RTC := libdatachannel.so.0
+RTC := libdatachannel.so.0.24
 ALIAS := libdatachannel.so
 endif
 
