@@ -3,12 +3,28 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="canonical" href="https://z-torrent.xyz/" />
-    <title>Z-Torrent — Streaming BitTorrent for Node.js, browsers and Rust</title>
+    <link rel="alternate" hreflang="ru" href="https://z-torrent.xyz/ru.html" />
+    <link rel="alternate" hreflang="en" href="https://z-torrent.xyz/" />
+    <link rel="canonical" href="{{canonical}}" />
+    <title>Z-Torrent — BitTorrent clients and streaming libraries</title>
     <meta
       name="description"
-      content="Stream verified pieces with JavaScript or Rust. Compare seven BitTorrent configurations on a local TCP transfer and try the Node.js, web and native APIs."
+      content="Download and seed with Z-Torrent Desktop or run your own server with Docker Compose. Build streaming apps for Node.js, browsers and Rust."
     />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="{{canonical}}" />
+    <meta property="og:site_name" content="Z-Torrent" />
+    <meta property="og:title" content="Z-Torrent — Blazing fast BitTorrent" />
+    <meta
+      property="og:description"
+      content="We wrote the engine in Rust. We have to say that. Download on desktop, seed on your server or build your own streaming app."
+    />
+    <meta property="og:image" content="https://z-torrent.xyz/share.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Z-Torrent Desktop queue and Server traffic charts" />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="style.css" />
     <script type="application/json" id="results">
@@ -28,19 +44,37 @@
         ></a>
         <a class="versions" href="{{repo}}/releases">JS 0.2.1 &nbsp; / &nbsp; Rust 0.1.1</a>
         <nav>
-          <a href="#start">Quick start</a><a href="#bench">Benchmarks</a
-          ><a href="{{repo}}/tree/main/packages/node/docs">Docs ↗</a>
+          <a href="#clients">Clients</a><a href="#start">Quick start</a
+          ><a href="#bench">Benchmarks</a><a href="{{repo}}/tree/main/packages/node/docs">Docs ↗</a>
         </nav>
         <a class="github" href="{{repo}}">GitHub ↗</a>
+        <a class="language" hreflang="{{other}}" lang="{{other}}" href="{{switchUrl}}"
+          >{{switchLabel}}</a
+        >
       </header>
       <section class="hero wrap">
         <div class="intro">
           <h1>Z-Torrent</h1>
+          <a class="tagline" href="#bench">
+            <svg width="23" height="27" viewBox="0 0 24 28" fill="currentColor" aria-hidden="true">
+              <path
+                d="M10 1c1 7-8 10-8 17a10 10 0 0 0 20 0c0-4-2-7-5-10 0 3-1 5-2 6 1-6-2-11-5-13Z"
+              />
+              <path d="M12 16c0 3-4 4-4 7a4 4 0 1 0 8 0c0-3-2-5-4-7Z" fill="var(--paper)" />
+            </svg>
+            Blazing fast.
+          </a>
+          <span class="punchline"
+            >We wrote the engine in Rust. <span>We have to say that.</span></span
+          >
           <p>
-            A BitTorrent library for browsers, Node.js and Rust. Stream a file while it downloads
-            and share the pieces you already have.
+            Download and seed torrents on your computer or server. Build a streaming app with
+            libraries for browsers, Node.js and Rust.
           </p>
-          <a class="guide" href="#start">Start with code ↓</a>
+          <div class="links">
+            <a href="#clients">Explore clients ↓</a>
+            <a href="#start">Start with code ↓</a>
+          </div>
         </div>
         <section id="swarm" hidden aria-label="Live connections">
           <div class="swarm-head"><strong>Live swarm</strong><span id="mode"></span></div>
@@ -98,6 +132,48 @@
       </section>
     </div>
     <main>
+      <section id="clients" class="wrap clients" aria-label="BitTorrent clients">
+        <article>
+          <div class="client-head">
+            <h2>Desktop</h2>
+            <span>macOS · Windows · Linux</span>
+          </div>
+          <a class="screenshot" href="desktop.webp" aria-label="View Desktop queue at full size">
+            <img
+              src="desktop.webp"
+              width="2000"
+              height="1260"
+              alt="Z-Torrent Desktop on macOS showing two downloads, two seeding torrents and one paused torrent"
+            />
+          </a>
+          <p>
+            Open a magnet link or a .torrent file in the native app. Check peers, set speed limits
+            and pick up where you left off when you reopen the app.
+          </p>
+          <a class="guide" href="{{repo}}/tree/main/desktop">Desktop setup ↗</a>
+        </article>
+        <article>
+          <div class="client-head">
+            <h2>Server</h2>
+            <span>Docker Compose</span>
+          </div>
+          <a class="screenshot" href="server.webp" aria-label="View Server statistics at full size">
+            <img
+              src="server.webp"
+              width="2000"
+              height="1260"
+              alt="Z-Torrent Server dashboard showing lifetime totals and the last minute of download and upload speeds"
+            />
+          </a>
+          <p>
+            Keep seeding while your laptop sleeps. Run the same Rust engine on your server, then
+            manage the queue, check live speeds and save verified files from your browser.
+          </p>
+          <a class="guide" href="{{repo}}/tree/main/server#docker-compose"
+            >Run with Docker Compose ↗</a
+          >
+        </article>
+      </section>
       <section id="start" class="wrap start">
         <div>
           <h2>Quick start</h2>

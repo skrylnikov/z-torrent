@@ -16,9 +16,9 @@
   let session
 
   function size(bytes) {
-    if (bytes < 1024) return bytes + ' B'
-    if (bytes < 1048576) return Math.round(bytes / 1024) + ' KiB'
-    return (bytes / 1048576).toFixed(2) + ' MiB'
+    if (bytes < 1024) return bytes + localize(' B', ' Б')
+    if (bytes < 1048576) return Math.round(bytes / 1024) + localize(' KiB', ' КиБ')
+    return (bytes / 1048576).toFixed(2) + localize(' MiB', ' МиБ')
   }
 
   function draw(peers) {
@@ -85,7 +85,7 @@
       const connections = new Map()
       for (const wire of torrent.wires) {
         const web = wire.type === 'webSeed'
-        const id = web ? 'Web seed' : '#' + wire.peerId.slice(-6).toUpperCase()
+        const id = web ? localize('Web seed', 'Веб-сид') : '#' + wire.peerId.slice(-6).toUpperCase()
         let peer = connections.get(id)
         if (!peer) {
           peer = { id, web, received: 0, sent: 0, down: 0, up: 0 }
@@ -99,30 +99,37 @@
       const peers = [...connections.values()]
       const count = peers.filter((peer) => !peer.web).length
       mode.textContent = torrent.done
-        ? 'Seeding'
+        ? localize('Seeding', 'Раздача')
         : fallback
-          ? 'Web seed fallback'
+          ? localize('Web seed fallback', 'Резервный веб-сид')
           : lastPeerData
-            ? 'Peer to peer'
+            ? localize('Peer to peer', 'Напрямую от пиров')
             : count
-              ? 'Waiting for pieces…'
-              : 'Looking for peers…'
+              ? localize('Waiting for pieces…', 'Ожидание частей…')
+              : localize('Looking for peers…', 'Поиск пиров…')
       sources.textContent =
-        count +
-        (count === 1 ? ' peer' : ' peers') +
+        localize(count + (count === 1 ? ' peer' : ' peers'), 'Пиров: ' + count) +
         ' · ' +
         (torrent.progress * 100).toFixed(1) +
         '%'
       progress.value = torrent.progress
       rates.textContent =
-        '↓ ' + size(torrent.downloadSpeed) + '/s   ↑ ' + size(torrent.uploadSpeed) + '/s'
-      totals.textContent = 'From peers ' + size(peerBytes) + '  ·  Web seed ' + size(webBytes)
+        '↓ ' +
+        size(torrent.downloadSpeed) +
+        localize('/s   ↑ ', '/с   ↑ ') +
+        size(torrent.uploadSpeed) +
+        localize('/s', '/с')
+      totals.textContent =
+        localize('From peers ', 'От пиров ') +
+        size(peerBytes) +
+        localize('  ·  Web seed ', '  ·  Веб-сид ') +
+        size(webBytes)
       draw(peers)
       rows.replaceChildren(
         ...peers.map((peer) => {
           const row = document.createElement('div')
           row.className = 'peer-grid ' + (peer.web ? 'server' : '')
-          row.innerHTML = `<span>${peer.id}</span><span>${size(peer.down)}/s<small>${size(peer.received)}</small></span><span>${size(peer.up)}/s<small>${size(peer.sent)}</small></span>`
+          row.innerHTML = `<span>${peer.id}</span><span>${size(peer.down)}${localize('/s', '/с')}<small>${size(peer.received)}</small></span><span>${size(peer.up)}${localize('/s', '/с')}<small>${size(peer.sent)}</small></span>`
           return row
         })
       )
@@ -153,7 +160,9 @@
     panel.hidden = true
     preview.hidden = false
     button.setAttribute('aria-expanded', 'false')
-    button.querySelector('span').textContent = message ? 'Retry demo' : 'Play Sintel'
+    button.querySelector('span').textContent = message
+      ? localize('Retry demo', 'Повторить')
+      : localize('Play Sintel', 'Смотреть Sintel')
     button.focus({ preventScroll: true })
   }
 
@@ -162,9 +171,15 @@
     session = new AbortController()
     const { signal } = session
     const fail = () => {
-      if (!signal.aborted) stop('Stream unavailable. Check your connection and retry.')
+      if (!signal.aborted)
+        stop(
+          localize(
+            'Stream unavailable. Check your connection and retry.',
+            'Поток недоступен. Проверьте подключение и повторите попытку.'
+          )
+        )
     }
-    button.querySelector('span').textContent = 'Stop demo'
+    button.querySelector('span').textContent = localize('Stop demo', 'Остановить')
     button.setAttribute('aria-expanded', 'true')
     preview.hidden = true
     panel.hidden = false
@@ -172,11 +187,16 @@
     swarm.hidden = false
     panel.querySelector('.movie-head').append(button)
     button.focus({ preventScroll: true })
-    mode.textContent = 'Looking for peers…'
-    status.textContent = 'Connecting…'
+    mode.textContent = localize('Looking for peers…', 'Поиск пиров…')
+    status.textContent = localize('Connecting…', 'Подключение…')
     panel.scrollIntoView({ block: 'nearest' })
     if (!navigator.serviceWorker || !video.canPlayType('video/mp4')) {
-      stop('Use a browser with service workers and MP4 support over HTTPS.')
+      stop(
+        localize(
+          'Use a browser with service workers and MP4 support over HTTPS.',
+          'Нужен браузер с поддержкой сервис-воркеров и MP4, а также соединение по HTTPS.'
+        )
+      )
       return
     }
 
@@ -213,10 +233,10 @@
         video.addEventListener('error', fail, { signal })
         video.addEventListener('loadeddata', () => clearTimeout(timeout), { signal })
         for (const [event, label] of Object.entries({
-          playing: 'Playing',
-          waiting: 'Buffering…',
-          pause: 'Paused',
-          ended: 'Ended',
+          playing: localize('Playing', 'Воспроизведение'),
+          waiting: localize('Buffering…', 'Буферизация…'),
+          pause: localize('Paused', 'Пауза'),
+          ended: localize('Ended', 'Завершено'),
         })) {
           video.addEventListener(
             event,
@@ -226,12 +246,13 @@
             { signal }
           )
         }
-        status.textContent = 'Buffering…'
+        status.textContent = localize('Buffering…', 'Буферизация…')
         video.muted = true
         movie.streamTo(video)
         video.play().catch((error) => {
           if (signal.aborted || error.name === 'AbortError') return
-          if (error.name === 'NotAllowedError') status.textContent = 'Press play'
+          if (error.name === 'NotAllowedError')
+            status.textContent = localize('Press play', 'Нажмите кнопку воспроизведения')
           else fail()
         })
       })

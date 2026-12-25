@@ -15,7 +15,8 @@ const runs = [
     'macOS 27.3, 18 GiB RAM. Swap-outs did not increase during this series.',
   ],
 ]
-const data = []
+const english = []
+const russian = []
 await mkdir('dist', { recursive: true })
 for (const [name, host, mib, rounds, system] of runs) {
   const source = '../native/bench/' + name + '.json'
@@ -66,7 +67,7 @@ for (const [name, host, mib, rounds, system] of runs) {
   const storage = tmpfs
     ? 'Both files lived in Linux tmpfs with swap disabled. The clients used their normal file APIs.'
     : 'Both files used disk-backed storage with uncontrolled cache residency.'
-  data.push({
+  english.push({
     file,
     rows,
     rounds,
@@ -81,18 +82,88 @@ for (const [name, host, mib, rounds, system] of runs) {
     },
     conditions: `${system} ${storage} ${sizeLabel} + 17 bytes. One warm-up and ${rounds} measured rounds per client. All ${(rounds + 1) * rows.length} transfers passed SHA-256 verification.`,
   })
+  const ruNumber = (n) => n.toLocaleString('ru-RU')
+  const ruSpeed = ruNumber(Math.round(byId['node-rust'].speed.median))
+  const ruJsSpeed = ruNumber(Math.round(byId.node.speed.median))
+  const ruSize = mib === 2048 ? '2 ГиБ' : mib + ' МиБ'
+  const machine =
+    host === 'Linux VM'
+      ? 'Виртуальная машина с Ubuntu 26.04.1, Ryzen 7 7735HS, 4 виртуальных ядра, 7,7 ГиБ ОЗУ. Docker, только интерфейс loopback.'
+      : 'macOS 27.3, 18 ГиБ ОЗУ. Во время замеров счётчик выгрузок в swap не вырос.'
+  const files = tmpfs
+    ? 'Оба файла находились в tmpfs, подкачка отключена. Клиенты работали через обычный файловый API.'
+    : 'Оба файла находились на диске. Содержимое кеша не контролировалось.'
+  russian.push({
+    file,
+    rounds,
+    rows: rows.map((row) => ({
+      ...row,
+      label: row.label
+        .replace('default', 'стандартный')
+        .replace('tuned', 'оптимизированный')
+        .replace('via C', 'через C'),
+    })),
+    label: [host === 'Linux VM' ? 'ВМ Linux' : host, tmpfs ? 'ОЗУ (tmpfs)' : 'Диск', ruSize].join(
+      ' · '
+    ),
+    summary: {
+      speed: `Скорость клиента Node.js с движком на Rust составила ${ruSpeed} МиБ/с, с движком на JavaScript — ${ruJsSpeed} МиБ/с. Отношение медианных скоростей — ${ratio.replace('.', ',')}.`,
+      cpu: `На передачу одного МиБ оба процесса Node.js суммарно потратили ${cpu.replace('.', ',')} мс процессорного времени с Rust и ${jsCpu.replace('.', ',')} мс с JavaScript.`,
+      time: `Подготовка раздачи и передача в Node.js заняли ${elapsed.replace('.', ',')} с (Rust) и ${jsElapsed.replace('.', ',')} с (JavaScript). Для каждого замера оба интервала сложили, затем нашли медиану.`,
+    },
+    conditions: `${machine} ${files} Размер файла — ${ruSize} + 17 байт. Один прогрев и ${rounds} замеров для каждого клиента. Все ${(rounds + 1) * rows.length} передач прошли проверку SHA-256.`,
+  })
   await copyFile(source, 'dist/' + file)
 }
-const html = (await readFile('index.html', 'utf8'))
-  .replace('{{rows}}', JSON.stringify(data))
-  .replace('{{defaultFile}}', data[0].file)
-  .replace('{{defaultSummary}}', data[0].summary.speed)
-  .replace('{{rounds}}', data[0].rounds)
-  .replace('{{machines}}', data.map((d, i) => `<option value="${i}">${d.label}</option>`).join(''))
-  .replaceAll('{{repo}}', 'https://github.com/skrylnikov/z-torrent')
-await writeFile('dist/index.html', html)
+const template = await readFile('index.html', 'utf8')
+const translations = JSON.parse(await readFile('ru.json', 'utf8'))
+const unused = new Set(Object.keys(translations))
+function translate(value) {
+  const key = value.trim().replace(/\s+/g, ' ')
+  if (!Object.hasOwn(translations, key)) return value
+  unused.delete(key)
+  return value.replace(value.trim(), translations[key])
+}
+const localized = template
+  .replace(/>([^<>]+)</g, (_, text) => '>' + translate(text) + '<')
+  .replace(
+    /(content|aria-label|alt)="([^"]+)"/g,
+    (_, attr, value) => attr + '="' + translate(value) + '"'
+  )
+  .replace('<html lang="en">', '<html lang="ru">')
+if (unused.size) throw Error('Outdated translations: ' + [...unused].join(', '))
+for (const [file, page, data] of [
+  ['index.html', template, english],
+  ['ru.html', localized, russian],
+]) {
+  const ru = file === 'ru.html'
+  const html = page
+    .replaceAll('{{canonical}}', 'https://z-torrent.xyz/' + (ru ? file : ''))
+    .replaceAll('{{other}}', ru ? 'en' : 'ru')
+    .replace('{{switchUrl}}', ru ? './' : 'ru.html')
+    .replace('{{switchLabel}}', ru ? 'English' : 'Русский')
+    .replace('{{rows}}', JSON.stringify(data))
+    .replace('{{defaultFile}}', data[0].file)
+    .replace('{{defaultSummary}}', data[0].summary.speed)
+    .replace('{{rounds}}', data[0].rounds)
+    .replace(
+      '{{machines}}',
+      data.map((d, i) => `<option value="${i}">${d.label}</option>`).join('')
+    )
+    .replaceAll('{{repo}}', 'https://github.com/skrylnikov/z-torrent')
+  await writeFile('dist/' + file, html)
+}
 await copyFile('../LICENSE', 'dist/LICENSE.txt')
-for (const file of ['style.css', 'app.js', 'demo.js', 'sintel-demo.torrent', 'icon.svg'])
+for (const file of [
+  'style.css',
+  'app.js',
+  'demo.js',
+  'sintel-demo.torrent',
+  'icon.svg',
+  'desktop.webp',
+  'server.webp',
+  'share.png',
+])
   await copyFile(file, 'dist/' + file)
 
 for (const file of ['z-torrent.min.js', 'sw.min.js']) {
