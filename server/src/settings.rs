@@ -50,7 +50,10 @@ impl Settings {
                     .folder
                     .chars()
                     .all(|c| c.is_alphanumeric() || " _-".contains(c)),
-            "Введите имя подпапки без точек и разделителей"
+            tr!(
+                "Введите имя подпапки без точек и разделителей",
+                "Enter a subfolder name without dots or separators"
+            )
         );
         if self.folder.is_empty() {
             return Ok(dir);
@@ -61,7 +64,7 @@ impl Settings {
         }
         anyhow::ensure!(
             target.canonicalize()? == target && target.is_dir(),
-            "Недоступная папка"
+            tr!("Недоступная папка", "Folder unavailable")
         );
         Ok(target)
     }
@@ -76,13 +79,13 @@ impl Settings {
                 && [self.download, self.upload]
                     .iter()
                     .all(|&v| v == 0 || (16..=102400).contains(&v)),
-            "Проверьте порт и лимиты"
+            tr!("Проверьте порт и лимиты", "Check port and limits")
         );
         anyhow::ensure!(
             self.accent.len() == 7
                 && self.accent.starts_with('#')
                 && self.accent[1..].bytes().all(|b| b.is_ascii_hexdigit()),
-            "Неверный цвет"
+            tr!("Неверный цвет", "Invalid color")
         );
         client.set_download_dir(self.directory(root)?)?;
         client.set_limits(

@@ -2,6 +2,8 @@ import { Button, Switch, TextInput } from '@mantine/core'
 import { Download, X } from 'lucide-react'
 import { useState } from 'react'
 
+import { tr } from './language.js'
+
 export type Row = {
   id: string
   name: string
@@ -44,20 +46,31 @@ export type Settings = {
 }
 export type Config = { prefs: Settings; running: Settings; dir: string; network: string[] }
 export function bytes(n: number): string {
-  if (!n) return '0 Б'
+  if (!n) return tr('0 Б', '0 B')
   const i = Math.min(4, Math.floor(Math.log(n) / Math.log(1024)))
-  return (n / 1024 ** i).toFixed(1) + ' ' + ['Б', 'КиБ', 'МиБ', 'ГиБ', 'ТиБ'][i]
+  return (
+    (n / 1024 ** i).toFixed(1) +
+    ' ' +
+    [tr('Б', 'B'), tr('КиБ', 'KiB'), tr('МиБ', 'MiB'), tr('ГиБ', 'GiB'), tr('ТиБ', 'TiB')][i]
+  )
 }
 export function status(r: Row): string {
-  if (r.error) return 'Ошибка'
-  if (r.paused) return 'На паузе'
+  if (r.error) return tr('Ошибка', 'Error')
+  if (r.paused) return tr('На паузе', 'Paused')
   if (r.finished) {
-    if (r.up) return 'Раздаётся'
-    if (!r.peers) return r.known ? 'Нет подключений' : 'Поиск пиров'
-    return r.peers === r.seeds ? 'Только сиды' : 'Ожидание запросов'
+    if (r.up) return tr('Раздаётся', 'Seeding')
+    if (!r.peers)
+      return r.known ? tr('Нет подключений', 'No connections') : tr('Поиск пиров', 'Finding peers')
+    return r.peers === r.seeds
+      ? tr('Только сиды', 'Seeds only')
+      : tr('Ожидание запросов', 'Awaiting requests')
   }
-  if (r.down) return 'Загрузка'
-  return r.peers ? 'Ожидание данных' : r.known ? 'Подключение' : 'Поиск пиров'
+  if (r.down) return tr('Загрузка', 'Downloading')
+  return r.peers
+    ? tr('Ожидание данных', 'Waiting for data')
+    : r.known
+      ? tr('Подключение', 'Connecting')
+      : tr('Поиск пиров', 'Finding peers')
 }
 export function Inspector({
   row: r,
@@ -74,36 +87,45 @@ export function Inspector({
 }): React.JSX.Element {
   const [tab, setTab] = useState(initialTab)
   const tabs = [
-    'Обзор',
-    'Файлы · ' + d.files.length,
-    'Трекеры · ' + d.trackers.length,
-    'Соединения · ' + d.connections.length,
-    'Раздача',
+    tr('Обзор', 'Overview'),
+    tr('Файлы · ', 'Files · ') + d.files.length,
+    tr('Трекеры · ', 'Trackers · ') + d.trackers.length,
+    tr('Соединения · ', 'Connections · ') + d.connections.length,
+    tr('Раздача', 'Seeding'),
   ]
   const overview = [
     [
-      'Версия',
-      'BitTorrent ' + ({ V1: 'v1', V2: 'v2', Hybrid: 'v1 + v2 (гибрид)' }[d.version] ?? d.version),
+      tr('Версия', 'Version'),
+      'BitTorrent ' +
+        ({ V1: 'v1', V2: 'v2', Hybrid: tr('v1 + v2 (гибрид)', 'v1 + v2 (hybrid)') }[d.version] ??
+          d.version),
     ],
-    ['Папка', d.folder],
-    ['Готово', bytes(r.done) + ' из ' + bytes(r.size)],
+    [tr('Папка', 'Folder'), d.folder],
+    [tr('Готово', 'Completed'), bytes(r.done) + tr(' из ', ' of ') + bytes(r.size)],
     [
-      'Трафик',
+      tr('Трафик', 'Traffic'),
       '↓ ' +
         bytes(r.lifetime[0]) +
         '   ↑ ' +
         bytes(r.lifetime[1]) +
-        '   ·   Рейтинг ' +
+        tr('   ·   Рейтинг ', '   ·   Ratio ') +
         ratio(r.lifetime),
     ],
-    ['Части', d.pieces + ' × ' + bytes(d.piece) + ' · ' + (d.private ? 'Приватный' : 'Публичный')],
+    [
+      tr('Части', 'Pieces'),
+      d.pieces +
+        ' × ' +
+        bytes(d.piece) +
+        ' · ' +
+        (d.private ? tr('Приватный', 'Private') : tr('Публичный', 'Public')),
+    ],
     ['Info hash', r.id],
   ]
   return (
     <section className="inspect">
       <div className="line">
         <strong>{r.name}</strong>
-        <button title="Закрыть подробности" onClick={close}>
+        <button title={tr('Закрыть подробности', 'Close details')} onClick={close}>
           <X />
         </button>
       </div>
@@ -126,9 +148,13 @@ export function Inspector({
           d.files.map(([name, total, done], i) => (
             <div key={i}>
               <strong title={name}>{name}</strong>
-              {bytes(done)} из {bytes(total)} · {total ? Math.floor((done * 100) / total) : 100}%
+              {bytes(done)} {tr('из', 'of')} {bytes(total)} ·{' '}
+              {total ? Math.floor((done * 100) / total) : 100}%
               {done === total && (
-                <button title="Скачать файл" onClick={() => download(i, name)}>
+                <button
+                  title={tr('Скачать файл', 'Download file')}
+                  onClick={() => download(i, name)}
+                >
                   <Download />
                 </button>
               )}
@@ -142,30 +168,37 @@ export function Inspector({
                   {state}
                 </div>
               ))
-            : 'В метаданных нет трекеров')}
+            : tr('В метаданных нет трекеров', 'No trackers in metadata'))}
         {tab === 3 &&
           (d.connections.length ? (
             <table>
               <thead>
                 <tr>
-                  {['Адрес', 'Направление', 'Протокол', 'Прогресс', '↓ Получено', '↑ Отдано'].map(
-                    (k) => (
-                      <th key={k}>{k}</th>
-                    )
-                  )}
+                  {[
+                    tr('Адрес', 'Address'),
+                    tr('Направление', 'Direction'),
+                    tr('Протокол', 'Protocol'),
+                    tr('Прогресс', 'Progress'),
+                    tr('↓ Получено', '↓ Downloaded'),
+                    tr('↑ Отдано', '↑ Uploaded'),
+                  ].map((k) => (
+                    <th key={k}>{k}</th>
+                  ))}
                 </tr>
               </thead>
               <tbody>
                 {d.connections.map(([host, incoming, protocol, pieces, down, up, mse], i) => (
                   <tr key={i}>
                     <td>{host}</td>
-                    <td>{incoming ? 'Входящее' : 'Исходящее'}</td>
+                    <td>{incoming ? tr('Входящее', 'Incoming') : tr('Исходящее', 'Outgoing')}</td>
                     <td>
                       {protocol}
                       {mse ? ' · MSE' : ''}
                     </td>
                     <td>
-                      {pieces === d.pieces ? 'Сид' : Math.floor((100 * pieces) / d.pieces) + '%'}
+                      {pieces === d.pieces
+                        ? tr('Сид', 'Seed')
+                        : Math.floor((100 * pieces) / d.pieces) + '%'}
                     </td>
                     <td>{bytes(down)}</td>
                     <td>{bytes(up)}</td>
@@ -174,21 +207,24 @@ export function Inspector({
               </tbody>
             </table>
           ) : r.paused ? (
-            'Торрент на паузе'
+            tr('Торрент на паузе', 'Torrent paused')
           ) : (
-            'Нет активных соединений'
+            tr('Нет активных соединений', 'No active connections')
           ))}
       </div>
     </section>
   )
 }
 const switches = {
-  auto_forward: 'Автопроброс через NAT-PMP или UPnP',
-  dht: 'Поиск пиров в DHT',
-  pex: 'Обмен пирами (PEX)',
-  trackers: 'Трекеры HTTP, HTTPS и UDP',
-  utp: 'µTP в дополнение к TCP',
-  web_seeds: 'Загрузка с веб-сидов',
+  auto_forward: tr(
+    'Автопроброс через NAT-PMP или UPnP',
+    'Automatic forwarding via NAT-PMP or UPnP'
+  ),
+  dht: tr('Поиск пиров в DHT', 'DHT peer discovery'),
+  pex: tr('Обмен пирами (PEX)', 'Peer exchange (PEX)'),
+  trackers: tr('Трекеры HTTP, HTTPS и UDP', 'HTTP, HTTPS and UDP trackers'),
+  utp: tr('µTP в дополнение к TCP', 'µTP alongside TCP'),
+  web_seeds: tr('Загрузка с веб-сидов', 'Download from web seeds'),
 }
 export function Preferences({
   config,
@@ -218,17 +254,17 @@ export function Preferences({
       }}
     >
       <header>
-        <h1>Настройки</h1>
+        <h1>{tr('Настройки', 'Settings')}</h1>
         <button type="button" onClick={close}>
-          Отмена
+          {tr('Отмена', 'Cancel')}
         </button>
         <Button type="submit" loading={saving} size="xs" radius="xl">
-          Готово
+          {tr('Готово', 'Done')}
         </Button>
       </header>
       <section>
         <div className="setting">
-          Акцентный цвет
+          {tr('Акцентный цвет', 'Accent color')}
           <div className="colors">
             {['#0876e2', '#6454d6', '#a53cc2', '#d73171', '#cc5322', '#138153', '#526071'].map(
               (c) => (
@@ -244,39 +280,50 @@ export function Preferences({
             )}
           </div>
         </div>
-        <h2>Новые загрузки</h2>
+        <h2>{tr('Новые загрузки', 'New downloads')}</h2>
         <label>
           {config.dir}/
           <TextInput
             size="xs"
-            placeholder="Подпапка"
+            placeholder={tr('Подпапка', 'Subfolder')}
             value={p.folder}
             onChange={(e) => set({ ...p, folder: e.target.value })}
           />
         </label>
-        <p>Уже добавленные торренты останутся в своих папках.</p>
-        <h2>Ограничения скорости</h2>
+        <p>
+          {tr(
+            'Уже добавленные торренты останутся в своих папках.',
+            'Existing torrents will stay in their current folders.'
+          )}
+        </p>
+        <h2>{tr('Ограничения скорости', 'Speed limits')}</h2>
         {(['download', 'upload'] as const).map((k) => (
           <label key={k}>
-            {k === 'download' ? 'Загрузка' : 'Отдача'}
+            {k === 'download' ? tr('Загрузка', 'Download') : tr('Отдача', 'Upload')}
             <select value={p[k]} onChange={(e) => set({ ...p, [k]: Number(e.target.value) })}>
               {[0, 16, 32, 64, 128, 256, 512, 1024, 2048, 5120, 10240, 20480, 51200, 102400].map(
                 (v) => (
                   <option key={v} value={v}>
-                    {v >= 1024 ? v / 1024 + ' МиБ/с' : v ? v + ' КиБ/с' : 'Без лимита'}
+                    {v >= 1024
+                      ? v / 1024 + tr(' МиБ/с', ' MiB/s')
+                      : v
+                        ? v + tr(' КиБ/с', ' KiB/s')
+                        : tr('Без лимита', 'Unlimited')}
                   </option>
                 )
               )}
             </select>
           </label>
         ))}
-        <h2>Сеть</h2>
+        <h2>{tr('Сеть', 'Network')}</h2>
         <p>
-          Сетевые параметры применятся после перезапуска сервера. При смене порта обновите оба
-          проброса в Compose.
+          {tr(
+            'Сетевые параметры применятся после перезапуска сервера. При смене порта обновите оба проброса в Compose.',
+            'Network settings take effect after the server restarts. If you change the port, update both port mappings in Compose.'
+          )}
         </p>
         <label>
-          Входящий порт
+          {tr('Входящий порт', 'Listening port')}
           <input
             required
             type="number"
@@ -287,13 +334,13 @@ export function Preferences({
           />
         </label>
         <div className="setting">
-          Сейчас · порт {config.running.port}
+          {tr('Сейчас · порт', 'Current port ·')} {config.running.port}
           <Button
             type="button"
             size="xs"
             variant="light"
             onClick={async () => {
-              report('Проверяем…')
+              report(tr('Проверяем…', 'Testing…'))
               try {
                 report(await probe())
               } catch (e) {
@@ -301,13 +348,18 @@ export function Preferences({
               }
             }}
           >
-            Проверить TCP извне
+            {tr('Проверить TCP извне', 'Test external TCP')}
           </Button>
         </div>
-        <p>ipify определит внешний IPv4, Transmission проверит доступность порта.</p>
+        <p>
+          {tr(
+            'ipify определит внешний IPv4, Transmission проверит доступность порта.',
+            'ipify detects your external IPv4 address and Transmission checks port availability.'
+          )}
+        </p>
         {result && <p>{result}</p>}
         <p>TCP · {config.network[0]}</p>
-        <p>UDP · {config.running.utp ? config.network[1] : 'µTP выключен'}</p>
+        <p>UDP · {config.running.utp ? config.network[1] : tr('µTP выключен', 'µTP disabled')}</p>
         {(Object.keys(switches) as (keyof typeof switches)[]).map((k) => (
           <div key={k} className="setting">
             {switches[k]}
@@ -318,8 +370,13 @@ export function Preferences({
             />
           </div>
         ))}
-        <h2>О приложении</h2>
-        <p>Z-Torrent Server · Rust · Обновляется через Docker Compose</p>
+        <h2>{tr('О приложении', 'About')}</h2>
+        <p>
+          {tr(
+            'Z-Torrent Server · Rust · Обновляется через Docker Compose',
+            'Z-Torrent Server · Rust · Update via Docker Compose'
+          )}
+        </p>
       </section>
     </form>
   )
@@ -334,34 +391,52 @@ function ratio([down, up]: Traffic): string {
 export function Statistics({ totals, samples }: { totals: Traffic; samples: Traffic[] }) {
   return (
     <div className="traffic">
-      <h1>Статистика</h1>
+      <h1>{tr('Статистика', 'Statistics')}</h1>
       <div className="metrics">
-        {['Скачано', 'Отдано', 'Рейтинг'].map((name, i) => (
-          <div key={name}>
-            {name}
-            <strong>{i === 2 ? ratio(totals) : bytes(totals[i])}</strong>
-          </div>
-        ))}
+        {[tr('Скачано', 'Downloaded'), tr('Отдано', 'Uploaded'), tr('Рейтинг', 'Ratio')].map(
+          (name, i) => (
+            <div key={name}>
+              {name}
+              <strong>{i === 2 ? ratio(totals) : bytes(totals[i])}</strong>
+            </div>
+          )
+        )}
       </div>
-      <small>За всё время · Рейтинг равен отношению отданного к скачанному</small>
-      {['↓ Загрузка', '↑ Раздача'].map((label, i) => {
+      <small>
+        {tr(
+          'За всё время · Рейтинг равен отношению отданного к скачанному',
+          'All time · Ratio is uploaded data divided by downloaded data'
+        )}
+      </small>
+      {[tr('↓ Загрузка', '↓ Download'), tr('↑ Раздача', '↑ Upload')].map((label, i) => {
         const values = samples.map((pair) => pair[i])
         const peak = Math.max(0, ...values)
         return (
           <section key={label} style={{ color: i ? '#108469' : 'var(--accent)' }}>
             <b>{label}</b>
-            <strong>{bytes(values.at(-1) ?? 0)}/с</strong>
+            <strong>
+              {bytes(values.at(-1) ?? 0)}
+              {tr('/с', '/s')}
+            </strong>
             <div className="histogram">
               {values.map((v, j) => (
                 <div
                   key={j}
-                  title={bytes(v) + '/с · ' + (values.length - j - 1) + ' с назад'}
+                  title={
+                    bytes(v) +
+                    tr('/с · ', '/s · ') +
+                    (values.length - j - 1) +
+                    tr(' с назад', ' s ago')
+                  }
                   style={{ height: (100 * v) / (peak || 1) + '%' }}
                 />
               ))}
             </div>
             <div className="axis">
-              <span>60 с назад</span>Пик {bytes(peak)}/с<span>Сейчас</span>
+              <span>{tr('60 с назад', '60 s ago')}</span>
+              {tr('Пик', 'Peak')} {bytes(peak)}
+              {tr('/с', '/s')}
+              <span>{tr('Сейчас', 'Now')}</span>
             </div>
           </section>
         )

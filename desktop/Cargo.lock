@@ -9334,7 +9334,7 @@ dependencies = [
 
 [[package]]
 name = "z-torrent-desktop"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "block2 0.6.2",
  "dirs 7.0.0",
@@ -9350,6 +9350,7 @@ dependencies = [
  "rust-embed",
  "serde",
  "serde_json",
+ "sys-locale",
  "tempfile",
  "tokio",
  "url",

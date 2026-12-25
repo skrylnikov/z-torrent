@@ -30,6 +30,7 @@ import { atom } from 'nanostores'
 import { useState, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 
+import { changeLanguage, language, tr } from './language.js'
 import { bytes, Statistics, Inspector, Preferences, status } from './panels.js'
 import type { Row, Info, Config, Settings as Prefs } from './panels.js'
 import './style.css'
@@ -40,7 +41,13 @@ const queue = atom<{
   nodes: number | null
   port: number
 } | null>(null)
-const filters = ['Все торренты', 'Загрузки', 'Раздачи', 'На паузе', 'Статистика']
+const filters = [
+  tr('Все торренты', 'All torrents'),
+  tr('Загрузки', 'Downloads'),
+  tr('Раздачи', 'Seeding'),
+  tr('На паузе', 'Paused'),
+  tr('Статистика', 'Statistics'),
+]
 const icons = [Inbox, ArrowDown, ArrowUp, Pause, ChartNoAxesCombined]
 function category(r: Row): number {
   return r.paused ? 3 : r.finished ? 2 : 1
@@ -87,6 +94,7 @@ function App(): React.JSX.Element {
     const res = await fetch('/api/' + path, {
       method: body === undefined ? 'GET' : 'POST',
       headers: {
+        'Accept-Language': language,
         Authorization: 'Bearer ' + key,
         ...(path === 'settings' && body ? { 'Content-Type': 'application/json' } : {}),
       },
@@ -95,9 +103,9 @@ function App(): React.JSX.Element {
     })
     if (res.status === 401) {
       logout()
-      throw Error('Неверный пароль')
+      throw Error(tr('Неверный пароль', 'Incorrect password'))
     }
-    if (!res.ok) throw Error((await res.text()) || 'Ошибка сервера')
+    if (!res.ok) throw Error((await res.text()) || tr('Ошибка сервера', 'Server error'))
     return res
   }
   async function download(index: number, path: string): Promise<void> {
@@ -219,6 +227,9 @@ function App(): React.JSX.Element {
     return (
       <main className="login">
         <h1>Z-Torrent</h1>
+        <Button variant="subtle" onClick={changeLanguage}>
+          {tr('English', 'Русский')}
+        </Button>
         <form
           onSubmit={(e) => {
             e.preventDefault()
@@ -229,13 +240,13 @@ function App(): React.JSX.Element {
           <PasswordInput
             required
             autoComplete="current-password"
-            label="Пароль сервера"
+            label={tr('Пароль сервера', 'Server password')}
             value={password}
             onChange={(e) => setPassword(e.currentTarget.value)}
             error={error}
           />
           <Button mt="lg" radius="xl" fullWidth type="submit" loading={!!key}>
-            Войти
+            {tr('Войти', 'Sign in')}
           </Button>
         </form>
       </main>
@@ -253,7 +264,7 @@ function App(): React.JSX.Element {
       size="xs"
       radius="md"
       leftSection={<Search />}
-      placeholder="Поиск"
+      placeholder={tr('Поиск', 'Search')}
       value={search}
       onChange={(e) => setSearch(e.currentTarget.value)}
     />
@@ -306,7 +317,7 @@ function App(): React.JSX.Element {
         <div className="space" />
         <button
           className={prefs ? 'active' : ''}
-          title="Настройки"
+          title={tr('Настройки', 'Settings')}
           onClick={() => {
             settings(true)
             if (innerWidth < 650) collapse(true)
@@ -314,15 +325,15 @@ function App(): React.JSX.Element {
           }}
         >
           <Settings />
-          {!compact && 'Настройки'}
+          {!compact && tr('Настройки', 'Settings')}
         </button>
-        <button title="Папка загрузок" onClick={() => openFolder(true)}>
+        <button title={tr('Папка загрузок', 'Download folder')} onClick={() => openFolder(true)}>
           <Folder />
-          {!compact && 'Папка загрузок'}
+          {!compact && tr('Папка загрузок', 'Download folder')}
         </button>
-        <button title="Выйти" disabled={pending > 0} onClick={logout}>
+        <button title={tr('Выйти', 'Sign out')} disabled={pending > 0} onClick={logout}>
           <LogOut />
-          {!compact && 'Выйти'}
+          {!compact && tr('Выйти', 'Sign out')}
         </button>
       </aside>
       <section className="pane">
@@ -347,16 +358,20 @@ function App(): React.JSX.Element {
           <>
             <header>
               <button
-                title={compact ? 'Развернуть меню' : 'Свернуть меню'}
+                title={
+                  compact
+                    ? tr('Развернуть меню', 'Expand menu')
+                    : tr('Свернуть меню', 'Collapse menu')
+                }
                 onClick={() => collapse(!compact)}
               >
                 {compact ? <PanelLeftOpen /> : <PanelLeftClose />}
               </button>
               <h1>{filters[filter]}</h1>
               {compact && searchBox}
-              <button title="Magnet из буфера" onClick={() => void paste()}>
+              <button title={tr('Magnet из буфера', 'Paste magnet')} onClick={() => void paste()}>
                 <Copy />
-                {!compact && <span>Magnet из буфера</span>}
+                {!compact && <span>{tr('Magnet из буфера', 'Paste magnet')}</span>}
               </button>
               <FileButton
                 multiple
@@ -370,25 +385,46 @@ function App(): React.JSX.Element {
                     color={accent}
                     radius="xl"
                     size="xs"
-                    title="Добавить"
+                    title={tr('Добавить', 'Add')}
                     leftSection={<Plus />}
                     {...props}
                   >
-                    Добавить
+                    {tr('Добавить', 'Add')}
                   </Button>
                 )}
               </FileButton>
             </header>
-            {magnets > 0 && <p>Получение метаданных… {magnets}</p>}
-            {changed && <p>Сетевые настройки изменятся после перезапуска сервера.</p>}
+            {magnets > 0 && (
+              <p>
+                {tr('Получение метаданных…', 'Fetching metadata…')} {magnets}
+              </p>
+            )}
+            {changed && (
+              <p>
+                {tr(
+                  'Сетевые настройки изменятся после перезапуска сервера.',
+                  'Network settings will change after the server restarts.'
+                )}
+              </p>
+            )}
             <div className="queue">
               {!shown.length && (
                 <div className="empty">
                   <Inbox size={42} />
-                  <h2>{rows.length ? 'Ничего не найдено' : 'Нет загрузок'}</h2>
+                  <h2>
+                    {rows.length
+                      ? tr('Ничего не найдено', 'No matches')
+                      : tr('Нет загрузок', 'No downloads')}
+                  </h2>
                   {rows.length
-                    ? 'Измените запрос или выберите другую категорию.'
-                    : 'Выберите .torrent или добавьте magnet-ссылку из буфера.'}
+                    ? tr(
+                        'Измените запрос или выберите другую категорию.',
+                        'Change your search or select another category.'
+                      )
+                    : tr(
+                        'Выберите .torrent или добавьте magnet-ссылку из буфера.',
+                        'Choose a .torrent file or paste a magnet link.'
+                      )}
                 </div>
               )}
               {shown.map((r) => {
@@ -427,27 +463,34 @@ function App(): React.JSX.Element {
                       </div>
                       <div className="stats">
                         <strong>
-                          {!r.finished && percent.toFixed(1) + '% · ' + bytes(r.done) + ' из '}
+                          {!r.finished &&
+                            percent.toFixed(1) + '% · ' + bytes(r.done) + tr(' из ', ' of ')}
                           {bytes(r.size)}
                         </strong>
                         {!r.paused && (
                           <span>
-                            Пиры {r.peers} · Сиды {r.seeds}
+                            {tr('Пиры', 'Peers')} {r.peers} {tr('· Сиды', '· Seeds')} {r.seeds}
                           </span>
                         )}
-                        <span>↓ {bytes(r.down)}/с</span>
-                        <span>↑ {bytes(r.up)}/с</span>
+                        <span>
+                          ↓ {bytes(r.down)}
+                          {tr('/с', '/s')}
+                        </span>
+                        <span>
+                          ↑ {bytes(r.up)}
+                          {tr('/с', '/s')}
+                        </span>
                       </div>
                       <Progress size={3} color={r.paused ? 'gray' : accent} value={percent} />
                       {r.error && <p role="alert">{r.error}</p>}
                     </div>
                     <button
-                      title={r.paused ? 'Продолжить' : 'Пауза'}
+                      title={r.paused ? tr('Продолжить', 'Resume') : tr('Пауза', 'Pause')}
                       onClick={() => void act(r.id + (r.paused ? '/resume' : '/pause'))}
                     >
                       {r.paused ? <Play /> : <Pause />}
                     </button>
-                    <button title="Убрать" onClick={() => setRemove(r)}>
+                    <button title={tr('Убрать', 'Remove')} onClick={() => setRemove(r)}>
                       <X />
                     </button>
                   </article>
@@ -467,24 +510,31 @@ function App(): React.JSX.Element {
             <footer>
               <span>
                 {offline
-                  ? 'Нет связи'
-                  : 'Порт ' +
+                  ? tr('Нет связи', 'Disconnected')
+                  : tr('Порт ', 'Port ') +
                     data.port +
                     ' · TCP' +
-                    (config.running.utp ? ' и µTP' : '') +
-                    ' · Узлы DHT: ' +
-                    (data.nodes ?? 'выкл.')}
+                    (config.running.utp ? tr(' и µTP', ' and µTP') : '') +
+                    tr(' · Узлы DHT: ', ' · DHT nodes: ') +
+                    (data.nodes ?? tr('выкл.', 'off'))}
               </span>
-              {(search || filter !== 0) && <small>В списке</small>}
+              {(search || filter !== 0) && <small>{tr('В списке', 'In view')}</small>}
               <ArrowDown />
-              {bytes(shown.reduce((n, r) => n + r.down, 0))}/с
+              {bytes(shown.reduce((n, r) => n + r.down, 0))}
+              {tr('/с', '/s')}
               <ArrowUp />
-              {bytes(shown.reduce((n, r) => n + r.up, 0))}/с
+              {bytes(shown.reduce((n, r) => n + r.up, 0))}
+              {tr('/с', '/s')}
             </footer>
           </>
         )}
       </section>
-      <Modal opened={folder} onClose={() => openFolder(false)} title="Папка загрузок" centered>
+      <Modal
+        opened={folder}
+        onClose={() => openFolder(false)}
+        title={tr('Папка загрузок', 'Download folder')}
+        centered
+      >
         <p>
           {config.dir}/{config.prefs.folder}
         </p>
@@ -506,7 +556,12 @@ function App(): React.JSX.Element {
           </button>
         ))}
       </Modal>
-      <Modal opened={adding} onClose={() => setAdding(false)} title="Magnet-ссылка" centered>
+      <Modal
+        opened={adding}
+        onClose={() => setAdding(false)}
+        title={tr('Magnet-ссылка', 'Magnet link')}
+        centered
+      >
         <form
           onSubmit={(e) => {
             e.preventDefault()
@@ -520,15 +575,20 @@ function App(): React.JSX.Element {
             onChange={(e) => setUri(e.currentTarget.value)}
           />
           <Button fullWidth mt="md" type="submit" disabled={!uri.trim().startsWith('magnet:?')}>
-            Начать загрузку
+            {tr('Начать загрузку', 'Start download')}
           </Button>
         </form>
       </Modal>
-      <Modal opened={!!remove} onClose={() => setRemove(null)} title="Убрать из очереди?" centered>
+      <Modal
+        opened={!!remove}
+        onClose={() => setRemove(null)}
+        title={tr('Убрать из очереди?', 'Remove from queue?')}
+        centered
+      >
         <strong>{remove?.name}</strong>
-        <p>Файлы останутся на сервере.</p>
+        <p>{tr('Файлы останутся на сервере.', 'Files will stay on the server.')}</p>
         <Button color="red" onClick={() => remove && void act(remove.id + '/remove')}>
-          Убрать
+          {tr('Убрать', 'Remove')}
         </Button>
       </Modal>
     </main>

@@ -47,7 +47,10 @@ pub async fn run(
     fs::create_dir_all(&root)?;
     let lock = fs::File::create(root.join("session.lock"))?;
     lock.try_lock().map_err(|_| {
-        Error::msg("Не удалось заблокировать очередь. Проверьте, запущена ли другая копия.")
+        Error::msg(tr!(
+            "Не удалось заблокировать очередь. Проверьте, запущена ли другая копия.",
+            "Could not lock the queue. Check for another running instance."
+        ))
     })?;
     let downloads = settings::default_dir();
     fs::create_dir_all(&downloads)?;
@@ -87,7 +90,12 @@ async fn add(client: Arc<Client>, cmd: Command) -> Result<Torrent, Error> {
         Command::Magnet(uri) => {
             tokio::time::timeout(Duration::from_secs(120), client.add(uri.as_str()))
                 .await
-                .map_err(|_| Error::msg("Не удалось получить метаданные за 2 минуты"))?
+                .map_err(|_| {
+                    Error::msg(tr!(
+                        "Не удалось получить метаданные за 2 минуты",
+                        "Metadata request timed out after 2 minutes"
+                    ))
+                })?
         }
         _ => unreachable!(),
     }

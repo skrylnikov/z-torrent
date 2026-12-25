@@ -6,7 +6,10 @@ pub fn find(client: &Client, id: &str) -> Result<Torrent, Failure> {
         .torrents()
         .into_iter()
         .find(|t| t.info_hash().is_ok_and(|hash| hash == id))
-        .ok_or((StatusCode::NOT_FOUND, "Торрент не найден".into()))
+        .ok_or((
+            StatusCode::NOT_FOUND,
+            tr!("Торрент не найден", "Torrent not found").into(),
+        ))
 }
 
 pub async fn inspect(
@@ -39,11 +42,11 @@ pub async fn inspect(
                 .copied()
                 .unwrap_or(TrackerState::Unsupported)
             {
-                TrackerState::Success => "Ответ получен".into(),
-                TrackerState::Waiting => "Ожидание ответа".into(),
-                TrackerState::Paused => "На паузе".into(),
-                TrackerState::Disabled => "Отключён".into(),
-                TrackerState::Unsupported => "Не поддерживается".into(),
+                TrackerState::Success => tr!("Ответ получен", "Response received").into(),
+                TrackerState::Waiting => tr!("Ожидание ответа", "Awaiting response").into(),
+                TrackerState::Paused => tr!("На паузе", "Paused").into(),
+                TrackerState::Disabled => tr!("Отключён", "Disabled").into(),
+                TrackerState::Unsupported => tr!("Не поддерживается", "Unsupported").into(),
                 TrackerState::Failed(e) => diagnostics::tracker_failure(e),
             };
             json!([host, state])
@@ -67,10 +70,10 @@ pub async fn inspect(
     Ok(Json(json!({
         "files":files,"trackers":trackers,"connections":peers,"folder":s.folder,
         "version":format!("{:?}",info.version),"private":info.private,"pieces":info.pieces,"piece":info.piece_size,
-        "facts":[["Сейчас",diagnostics::diagnosis(&s,&a)],["Порт",a.port],
-        ["За сеанс",format!("Входящих {} · Исходящих {} · Адресов сейчас {}",a.incoming,a.outgoing,a.candidates)],
-        ["Неудачи",format!("Подключение {} · BitTorrent {} · Чтение {}",a.dial_failures,a.handshake_failures,a.read_errors)],
-        ["Запросы",format!("Ждут данные {} · Слотов открыто {} · Запросов {} · Отклонено {}",a.demand,a.unchoked,a.requests,a.rejected)]]
+        "facts":[[tr!("Сейчас", "Now"),diagnostics::diagnosis(&s,&a)],[tr!("Порт", "Port"),a.port],
+        [tr!("За сеанс", "This session"),tf!("Входящих {} · Исходящих {} · Адресов сейчас {}", "Incoming {} · Outgoing {} · Current addresses {}",a.incoming,a.outgoing,a.candidates)],
+        [tr!("Неудачи", "Failures"),tf!("Подключение {} · BitTorrent {} · Чтение {}", "Connect {} · BitTorrent {} · Read {}",a.dial_failures,a.handshake_failures,a.read_errors)],
+        [tr!("Запросы", "Requests"),tf!("Ждут данные {} · Слотов открыто {} · Запросов {} · Отклонено {}", "Waiting {} · Open slots {} · Requests {} · Rejected {}",a.demand,a.unchoked,a.requests,a.rejected)]]
     })))
 }
 
@@ -83,14 +86,20 @@ pub async fn download(
         .files()
         .ok()
         .and_then(|files| files.get(index).map(|file| file.length))
-        .ok_or((StatusCode::NOT_FOUND, "Файл не найден".into()))?;
+        .ok_or((
+            StatusCode::NOT_FOUND,
+            tr!("Файл не найден", "File not found").into(),
+        ))?;
     if torrent
         .activity()
         .ok()
         .and_then(|a| a.verified_bytes.get(index).copied())
         != Some(len)
     {
-        return Err((StatusCode::CONFLICT, "Файл ещё не загружен".into()));
+        return Err((
+            StatusCode::CONFLICT,
+            tr!("Файл ещё не загружен", "File not downloaded yet").into(),
+        ));
     }
     let stream = async_stream::stream! {
         let mut offset=0;

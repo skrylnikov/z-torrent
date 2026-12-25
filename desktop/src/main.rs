@@ -1,4 +1,31 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+macro_rules! tr {
+    ($ru:literal, $en:literal) => {
+        if crate::russian() { $ru } else { $en }
+    };
+}
+
+macro_rules! tf {
+    ($ru:literal, $en:literal $(, $arg:expr)* $(,)?) => {
+        if crate::russian() { format!($ru $(, $arg)*) } else { format!($en $(, $arg)*) }
+    };
+}
+
+fn russian() -> bool {
+    static RU: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *RU.get_or_init(|| {
+        std::env::var("ZT_LANG")
+            .ok()
+            .or_else(sys_locale::get_locale)
+            .is_some_and(|locale| {
+                locale
+                    .split(['-', '_', '.'])
+                    .next()
+                    .is_some_and(|code| code.eq_ignore_ascii_case("ru"))
+            })
+    })
+}
 #[cfg(target_os = "macos")]
 mod backdrop;
 mod engine;
@@ -30,13 +57,15 @@ use tokio::sync::{mpsc, watch};
 use ztorrent_rust::Status;
 
 const MUTED: u32 = 0x596678;
-const FILTERS: [&str; 5] = [
-    "Все торренты",
-    "Загрузки",
-    "Раздачи",
-    "На паузе",
-    "Статистика",
-];
+static FILTERS: std::sync::LazyLock<[&str; 5]> = std::sync::LazyLock::new(|| {
+    [
+        tr!("Все торренты", "All torrents"),
+        tr!("Загрузки", "Downloads"),
+        tr!("Раздачи", "Seeding"),
+        tr!("На паузе", "Paused"),
+        tr!("Статистика", "Statistics"),
+    ]
+});
 
 struct Desktop {
     #[cfg(not(target_os = "macos"))]
@@ -59,11 +88,17 @@ struct Desktop {
 
 fn bytes(n: u64) -> String {
     if n == 0 {
-        return "0 Б".into();
+        return tr!("0 Б", "0 B").into();
     }
     let mut value = n as f64;
-    for unit in ["Б", "КиБ", "МиБ", "ГиБ", "ТиБ"] {
-        if value < 1024. || unit == "ТиБ" {
+    for unit in [
+        tr!("Б", "B"),
+        tr!("КиБ", "KiB"),
+        tr!("МиБ", "MiB"),
+        tr!("ГиБ", "GiB"),
+        tr!("ТиБ", "TiB"),
+    ] {
+        if value < 1024. || unit == tr!("ТиБ", "TiB") {
             return format!("{value:.1} {unit}");
         }
         value /= 1024.;
@@ -103,7 +138,7 @@ impl Desktop {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("Добавить .torrent".into()),
+            prompt: Some(tr!("Добавить .torrent", "Add .torrent").into()),
         });
         let tx = self.tx.clone();
         cx.spawn(async move |_, _| {
@@ -125,7 +160,13 @@ impl Desktop {
             self.message = None;
             let _ = self.tx.send(Command::Magnet(uri.trim().to_owned()));
         } else {
-            self.message = Some("Скопируйте magnet-ссылку в буфер обмена.".into())
+            self.message = Some(
+                tr!(
+                    "Скопируйте magnet-ссылку в буфер обмена.",
+                    "Copy a magnet link to the clipboard."
+                )
+                .into(),
+            )
         }
         cx.notify()
     }
@@ -138,38 +179,42 @@ impl Desktop {
             s.progress_bytes as f32 / s.total_bytes.max(1) as f32
         };
         let (label, tint) = if s.error.is_some() {
-            ("Ошибка", 0xc34136)
+            (tr!("Ошибка", "Error"), 0xc34136)
         } else if s.paused {
-            ("На паузе", MUTED)
+            (tr!("На паузе", "Paused"), MUTED)
         } else if s.upload_bps > 0 && s.finished {
-            ("Раздаётся", self.prefs.accent)
+            (tr!("Раздаётся", "Seeding"), self.prefs.accent)
         } else if s.finished && s.peers == 0 {
             (
                 if known == 0 {
-                    "Поиск пиров"
+                    tr!("Поиск пиров", "Finding peers")
                 } else {
-                    "Нет подключений"
+                    tr!("Нет подключений", "No connections")
                 },
                 MUTED,
             )
         } else if s.finished && s.peers == s.seeds {
-            ("Только сиды", MUTED)
+            (tr!("Только сиды", "Seeds only"), MUTED)
         } else if s.finished {
-            ("Ожидание запросов", self.prefs.accent)
+            (
+                tr!("Ожидание запросов", "Awaiting requests"),
+                self.prefs.accent,
+            )
         } else if s.download_bps > 0 {
-            ("Загрузка", self.prefs.accent)
+            (tr!("Загрузка", "Downloading"), self.prefs.accent)
         } else if s.peers == 0 && known == 0 {
-            ("Поиск пиров", MUTED)
+            (tr!("Поиск пиров", "Finding peers"), MUTED)
         } else if s.peers == 0 {
-            ("Подключение", self.prefs.accent)
+            (tr!("Подключение", "Connecting"), self.prefs.accent)
         } else {
-            ("Ожидание данных", MUTED)
+            (tr!("Ожидание данных", "Waiting for data"), MUTED)
         };
         let size = if s.finished {
             bytes(s.total_bytes as u64)
         } else {
-            format!(
+            tf!(
                 "{:.1}%  ·  {} из {}",
+                "{:.1}%  ·  {} of {}",
                 progress * 100.,
                 bytes(s.progress_bytes as u64),
                 bytes(s.total_bytes as u64)
@@ -178,8 +223,9 @@ impl Desktop {
         let peers = if s.paused {
             String::new()
         } else {
-            format!(
+            tf!(
                 "Пиры {}  ·  Сиды {}",
+                "Peers {}  ·  Seeds {}",
                 s.peers.saturating_sub(s.seeds),
                 s.seeds
             )
@@ -206,7 +252,11 @@ impl Desktop {
                         if folder.is_dir() {
                             cx.open_with_system(&folder)
                         } else {
-                            this.message = Some(format!("Папка недоступна · {}", folder.display()));
+                            this.message = Some(tf!(
+                                "Папка недоступна · {}",
+                                "Folder unavailable · {}",
+                                folder.display()
+                            ));
                             cx.notify();
                         }
                     }
@@ -239,8 +289,8 @@ impl Desktop {
                     .text_size(px(11.))
                     .child(div().min_w_0().flex_1().truncate().child(size))
                     .child(peers)
-                    .child(format!("↓ {}/с", bytes(s.download_bps)))
-                    .child(format!("↑ {}/с", bytes(s.upload_bps))),
+                    .child(tf!("↓ {}/с", "↓ {}/s", bytes(s.download_bps)))
+                    .child(tf!("↑ {}/с", "↑ {}/s", bytes(s.upload_bps))),
             )
             .child(
                 Progress::new(("progress", id))
@@ -275,9 +325,9 @@ impl Desktop {
                                 IconName::Play
                             },
                             if pause {
-                                "Пауза"
+                                tr!("Пауза", "Pause")
                             } else {
-                                "Продолжить"
+                                tr!("Продолжить", "Resume")
                             },
                         )
                         .on_click(cx.listener(move |this, _, _, _| {
@@ -288,7 +338,10 @@ impl Desktop {
                         tool(
                             ("remove", id),
                             IconName::Close,
-                            "Убрать из очереди, сохранив файлы",
+                            tr!(
+                                "Убрать из очереди, сохранив файлы",
+                                "Remove from queue and keep files"
+                            ),
                         )
                         .on_click(cx.listener(move |this, _, _, _| {
                             let _ = this.tx.send(Command::Remove(id));
@@ -459,10 +512,15 @@ impl Render for Desktop {
                         d.bg(rgba((self.prefs.accent << 8) | 0x32))
                     })
                     .hover(|d| d.bg(rgba(0x18233821)))
-                    .tooltip(|w, c| Tooltip::new("Настройки").build(w, c))
+                    .tooltip(|w, c| Tooltip::new(tr!("Настройки", "Settings")).build(w, c))
                     .child(icon(IconName::Settings, self.prefs.accent))
                     .when(labels > 0., |d| {
-                        d.child(div().opacity(labels).whitespace_nowrap().child("Настройки"))
+                        d.child(
+                            div()
+                                .opacity(labels)
+                                .whitespace_nowrap()
+                                .child(tr!("Настройки", "Settings")),
+                        )
                     })
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.preferences = !this.preferences;
@@ -476,7 +534,9 @@ impl Render for Desktop {
                 line()
                     .id("folder")
                     .when(self.collapsed, |d| {
-                        d.tooltip(|window, cx| Tooltip::new("Папка загрузок").build(window, cx))
+                        d.tooltip(|window, cx| {
+                            Tooltip::new(tr!("Папка загрузок", "Download folder")).build(window, cx)
+                        })
                     })
                     .px(inset)
                     .h(px(40. - 8. * expanded))
@@ -491,7 +551,7 @@ impl Render for Desktop {
                             div()
                                 .opacity(labels)
                                 .whitespace_nowrap()
-                                .child("Папка загрузок"),
+                                .child(tr!("Папка загрузок", "Download folder")),
                         )
                     })
                     .on_click(
@@ -551,9 +611,9 @@ impl Render for Desktop {
                         IconName::PanelLeftClose
                     },
                     if self.collapsed {
-                        "Развернуть меню"
+                        tr!("Развернуть меню", "Expand menu")
                     } else {
-                        "Свернуть меню"
+                        tr!("Свернуть меню", "Collapse menu")
                     },
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -583,9 +643,14 @@ impl Render for Desktop {
                 Button::new("magnet")
                     .ghost()
                     .icon(IconName::Copy)
-                    .when(!compact, |b| b.label("Magnet из буфера"))
+                    .when(!compact, |b| {
+                        b.label(tr!("Magnet из буфера", "Paste magnet"))
+                    })
                     .opacity((expanded * 2. - 1.).abs())
-                    .tooltip("Добавить magnet-ссылку из буфера обмена")
+                    .tooltip(tr!(
+                        "Добавить magnet-ссылку из буфера обмена",
+                        "Add magnet link from clipboard"
+                    ))
                     .on_click(cx.listener(|this, _, _, cx| this.paste(cx))),
             )
             .child(
@@ -593,8 +658,8 @@ impl Render for Desktop {
                     .primary()
                     .rounded(px(16.))
                     .icon(IconName::Plus)
-                    .label("Добавить")
-                    .tooltip("Выбрать файлы .torrent")
+                    .label(tr!("Добавить", "Add"))
+                    .tooltip(tr!("Выбрать файлы .torrent", "Select .torrent files"))
                     .on_click(cx.listener(|this, _, _, cx| this.pick(cx))),
             );
         let queue = if fixed_height && indices.len() > 8 {
@@ -635,17 +700,23 @@ impl Render for Desktop {
                                     .text_size(px(17.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(if !query.is_empty() {
-                                        "Ничего не найдено"
+                                        tr!("Ничего не найдено", "No matches")
                                     } else if rows.is_empty() {
-                                        "Нет загрузок"
+                                        tr!("Нет загрузок", "No downloads")
                                     } else {
-                                        "Здесь пока пусто"
+                                        tr!("Здесь пока пусто", "Nothing here yet")
                                     }),
                             )
                             .child(div().text_color(rgb(MUTED)).child(if query.is_empty() {
-                                "Выберите .torrent или добавьте magnet-ссылку из буфера."
+                                tr!(
+                                    "Выберите .torrent или добавьте magnet-ссылку из буфера.",
+                                    "Choose a .torrent file or paste a magnet link."
+                                )
                             } else {
-                                "Измените запрос или выберите другую категорию."
+                                tr!(
+                                    "Измените запрос или выберите другую категорию.",
+                                    "Change your search or select another category."
+                                )
                             })),
                     )
                 })
@@ -662,13 +733,14 @@ impl Render for Desktop {
             .border_t_1()
             .border_color(rgba(0x26395416))
             .child(if state.port == 0 {
-                "Запуск…".into()
+                tr!("Запуск…", "Starting…").into()
             } else {
-                format!(
+                tf!(
                     "Порт {} · {}   ·   Узлы DHT: {}",
+                    "Port {} · {}   ·   DHT nodes: {}",
                     state.port,
                     if self.active_utp {
-                        "TCP и µTP"
+                        tr!("TCP и µTP", "TCP and µTP")
                     } else {
                         "TCP"
                     },
@@ -677,12 +749,12 @@ impl Render for Desktop {
             })
             .child(div().flex_1())
             .when(!query.is_empty() || self.filter != 0, |d| {
-                d.child("В списке")
+                d.child(tr!("В списке", "In view"))
             })
             .child(icon(IconName::ArrowDown, self.prefs.accent))
-            .child(format!("{}/с", bytes(down)))
+            .child(tf!("{}/с", "{}/s", bytes(down)))
             .child(icon(IconName::ArrowUp, self.prefs.accent))
-            .child(format!("{}/с", bytes(up)));
+            .child(tf!("{}/с", "{}/s", bytes(up)));
         #[cfg(not(target_os = "macos"))]
         let update_notice = matches!(
             self.package_update,
@@ -691,41 +763,46 @@ impl Render for Desktop {
         .then(|| line().child(self.update_control(cx)));
         #[cfg(target_os = "macos")]
         let update_notice: Option<Div> = None;
-        let pane =
-            div()
-                .min_w_0()
-                .flex_1()
-                .h_full()
-                .flex()
-                .flex_col()
-                .px_5()
-                .rounded(px(16.))
-                .bg(rgb(0xffffff))
-                .shadow_sm()
-                .child(header)
-                .children(update_notice)
-                .children(
-                    self.message
-                        .clone()
-                        .or_else(|| state.error.clone())
-                        .map(|e| {
-                            line()
-                                .child(div().flex_1().text_color(rgb(0xb22d29)).child(e))
-                                .child(tool("close", IconName::Close, "Закрыть").on_click(
+        let pane = div()
+            .min_w_0()
+            .flex_1()
+            .h_full()
+            .flex()
+            .flex_col()
+            .px_5()
+            .rounded(px(16.))
+            .bg(rgb(0xffffff))
+            .shadow_sm()
+            .child(header)
+            .children(update_notice)
+            .children(
+                self.message
+                    .clone()
+                    .or_else(|| state.error.clone())
+                    .map(|e| {
+                        line()
+                            .child(div().flex_1().text_color(rgb(0xb22d29)).child(e))
+                            .child(
+                                tool("close", IconName::Close, tr!("Закрыть", "Close")).on_click(
                                     cx.listener(|this, _, _, cx| {
                                         this.message = None;
                                         let _ = this.tx.send(Command::Clear);
                                         cx.notify()
                                     }),
-                                ))
-                        }),
-                )
-                .when(state.pending > 0, |d| {
-                    d.child(format!("Получение метаданных…  {}", state.pending))
-                })
-                .child(queue)
-                .children(inspector)
-                .child(footer);
+                                ),
+                            )
+                    }),
+            )
+            .when(state.pending > 0, |d| {
+                d.child(tf!(
+                    "Получение метаданных…  {}",
+                    "Fetching metadata…  {}",
+                    state.pending
+                ))
+            })
+            .child(queue)
+            .children(inspector)
+            .child(footer);
         frame.child(pane)
     }
 }
@@ -742,7 +819,10 @@ fn main() {
         Ok(p) => (p, None),
         Err(e) => (
             Settings::default(),
-            Some(format!("Не удалось прочитать настройки: {e}")),
+            Some(tf!(
+                "Не удалось прочитать настройки: {e}",
+                "Could not read settings: {e}"
+            )),
         ),
     };
     let (tx, rx) = mpsc::unbounded_channel();
@@ -839,7 +919,8 @@ fn main() {
                             .default_value(prefs.port.to_string())
                             .validate(|v, _| v.len() <= 5 && v.bytes().all(|b| b.is_ascii_digit()))
                     });
-                    let search = cx.new(|cx| InputState::new(_window, cx).placeholder("Поиск"));
+                    let search = cx
+                        .new(|cx| InputState::new(_window, cx).placeholder(tr!("Поиск", "Search")));
                     cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
                         if matches!(event, InputEvent::Change) {
                             cx.notify();
@@ -893,7 +974,10 @@ fn main() {
         cx.spawn(async move |cx| match opening.await {
             Ok(_) => windows_startup::log("Window opened"),
             Err(error) => {
-                windows_startup::failure(&format!("Не удалось открыть окно Z-Torrent.\n{error:#}"));
+                windows_startup::failure(&tf!(
+                    "Не удалось открыть окно Z-Torrent.\n{error:#}",
+                    "Could not open the Z-Torrent window.\n{error:#}"
+                ));
                 cx.update(|cx| cx.quit());
             }
         })

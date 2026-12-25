@@ -34,11 +34,15 @@ impl Desktop {
     ) -> Div {
         let accent = self.prefs.accent;
         let tabs = [
-            "Обзор".to_owned(),
-            format!("Файлы · {}", info.files.len()),
-            format!("Трекеры · {}", info.trackers.len()),
-            format!("Соединения · {}", activity.connections.len()),
-            "Раздача".to_owned(),
+            tr!("Обзор", "Overview").to_owned(),
+            tf!("Файлы · {}", "Files · {}", info.files.len()),
+            tf!("Трекеры · {}", "Trackers · {}", info.trackers.len()),
+            tf!(
+                "Соединения · {}",
+                "Connections · {}",
+                activity.connections.len()
+            ),
+            tr!("Раздача", "Seeding").to_owned(),
         ];
         let header = line()
             .h(px(40.))
@@ -63,11 +67,14 @@ impl Desktop {
             }))
             .child(div().flex_1())
             .child(
-                tool("close-info", IconName::Close, "Закрыть подробности").on_click(cx.listener(
-                    |this, _, _, _| {
-                        let _ = this.tx.send(Command::Inspect(None));
-                    },
-                )),
+                tool(
+                    "close-info",
+                    IconName::Close,
+                    tr!("Закрыть подробности", "Close details"),
+                )
+                .on_click(cx.listener(|this, _, _, _| {
+                    let _ = this.tx.send(Command::Inspect(None));
+                })),
             );
         let list = div()
             .flex_1()
@@ -149,7 +156,7 @@ impl Desktop {
             }
             2 => list
                 .when(info.trackers.is_empty(), |d| {
-                    d.child("В метаданных нет трекеров")
+                    d.child(tr!("В метаданных нет трекеров", "No trackers in metadata"))
                 })
                 .children(info.trackers.iter().enumerate().map(|(i, url)| {
                     let address = url::Url::parse(url)
@@ -158,14 +165,20 @@ impl Desktop {
                                 + "://"
                                 + &u[url::Position::BeforeHost..url::Position::AfterPort]
                         })
-                        .unwrap_or_else(|_| "Некорректный адрес".into());
+                        .unwrap_or_else(|_| tr!("Некорректный адрес", "Invalid address").into());
                     let (label, color) = match activity.trackers[i] {
-                        TrackerState::Success => ("Ответ получен", accent),
-                        TrackerState::Waiting => ("Ожидание ответа", MUTED),
+                        TrackerState::Success => {
+                            (tr!("Ответ получен", "Response received"), accent)
+                        }
+                        TrackerState::Waiting => {
+                            (tr!("Ожидание ответа", "Awaiting response"), MUTED)
+                        }
                         TrackerState::Failed(_) => ("", 0xb22d29),
-                        TrackerState::Disabled => ("Отключён", MUTED),
-                        TrackerState::Paused => ("На паузе", MUTED),
-                        TrackerState::Unsupported => ("Не поддерживается", MUTED),
+                        TrackerState::Disabled => (tr!("Отключён", "Disabled"), MUTED),
+                        TrackerState::Paused => (tr!("На паузе", "Paused"), MUTED),
+                        TrackerState::Unsupported => {
+                            (tr!("Не поддерживается", "Unsupported"), MUTED)
+                        }
                     };
                     line()
                         .w_full()
@@ -185,9 +198,9 @@ impl Desktop {
                 .into_any_element(),
             3 if activity.connections.is_empty() => list
                 .child(if s.paused {
-                    "Торрент на паузе"
+                    tr!("Торрент на паузе", "Torrent paused")
                 } else {
-                    "Нет активных соединений"
+                    tr!("Нет активных соединений", "No active connections")
                 })
                 .into_any_element(),
             3 => {
@@ -243,12 +256,16 @@ impl Desktop {
                         )
                 };
                 let header = columns(
-                    div().flex_1().min_w_0().child("Адрес").into_any_element(),
-                    "Направление",
-                    "Протокол".into(),
-                    "Прогресс".into(),
-                    "↓ Получено".into(),
-                    "↑ Отдано".into(),
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(tr!("Адрес", "Address"))
+                        .into_any_element(),
+                    tr!("Направление", "Direction"),
+                    tr!("Протокол", "Protocol").into(),
+                    tr!("Прогресс", "Progress").into(),
+                    tr!("↓ Получено", "↓ Downloaded").into(),
+                    tr!("↑ Отдано", "↑ Uploaded").into(),
                 )
                 .h(px(24.))
                 .flex_none()
@@ -265,11 +282,11 @@ impl Desktop {
                             .map(|i| {
                                 let p = &activity.connections[i];
                                 let direction = if p.incoming {
-                                    "Входящее"
+                                    tr!("Входящее", "Incoming")
                                 } else if p.transport == "webrtc" {
                                     "—"
                                 } else {
-                                    "Исходящее"
+                                    tr!("Исходящее", "Outgoing")
                                 };
                                 let mut protocol = match p.transport {
                                     "tcp" => "TCP",
@@ -282,9 +299,9 @@ impl Desktop {
                                     protocol.push_str(" · MSE");
                                 }
                                 let role = if p.transport == "webseed" {
-                                    "Веб-сид".into()
+                                    tr!("Веб-сид", "Web seed").into()
                                 } else if p.pieces == pieces {
-                                    "Сид".into()
+                                    tr!("Сид", "Seed").into()
                                 } else {
                                     format!("{:.1}%", 100. * p.pieces as f64 / pieces.max(1) as f64)
                                 };
@@ -327,54 +344,58 @@ impl Desktop {
                     if self.active_utp {
                         net.evidence(1)
                     } else {
-                        "µTP выключен".into()
+                        tr!("µTP выключен", "µTP disabled").into()
                     }
                 );
-                list.child(fact("Сейчас",diagnosis(s,a).into()))
-                .child(fact("Порт",port))
-                .child(fact("За сеанс",format!("Входящих {}   ·   Исходящих {}   ·   Адресов сейчас {}",a.incoming,a.outgoing,a.candidates)))
-                .child(fact("Неудачи",format!("Подключение {}   ·   BitTorrent {}   ·   Чтение {}",a.dial_failures,a.handshake_failures,a.read_errors)))
-                .child(fact("Запросы",format!("Ждут данные {}   ·   Слотов открыто {}   ·   Блоков запрошено {}   ·   Отклонено {}",a.demand,a.unchoked,a.requests,a.rejected)))
+                list.child(fact(tr!("Сейчас", "Now"),diagnosis(s,a).into()))
+                .child(fact(tr!("Порт", "Port"),port))
+                .child(fact(tr!("За сеанс", "This session"),tf!("Входящих {}   ·   Исходящих {}   ·   Адресов сейчас {}", "Incoming {}   ·   Outgoing {}   ·   Current addresses {}",a.incoming,a.outgoing,a.candidates)))
+                .child(fact(tr!("Неудачи", "Failures"),tf!("Подключение {}   ·   BitTorrent {}   ·   Чтение {}", "Connect {}   ·   BitTorrent {}   ·   Read {}",a.dial_failures,a.handshake_failures,a.read_errors)))
+                .child(fact(tr!("Запросы", "Requests"),tf!("Ждут данные {}   ·   Слотов открыто {}   ·   Блоков запрошено {}   ·   Отклонено {}", "Waiting {}   ·   Open slots {}   ·   Blocks requested {}   ·   Rejected {}",a.demand,a.unchoked,a.requests,a.rejected)))
                 .into_any_element()
             }
             _ => list
                 .child(fact(
-                    "Версия",
+                    tr!("Версия", "Version"),
                     match info.version {
                         Version::V1 => "BitTorrent v1",
                         Version::V2 => "BitTorrent v2",
-                        Version::Hybrid => "BitTorrent v1 + v2 (гибрид)",
+                        Version::Hybrid => {
+                            tr!("BitTorrent v1 + v2 (гибрид)", "BitTorrent v1 + v2 (hybrid)")
+                        }
                     }
                     .into(),
                 ))
-                .child(fact("Папка", s.folder.display().to_string()))
+                .child(fact(tr!("Папка", "Folder"), s.folder.display().to_string()))
                 .child(fact(
-                    "Готово",
-                    format!(
+                    tr!("Готово", "Completed"),
+                    tf!(
                         "{} из {}",
+                        "{} of {}",
                         bytes(s.progress_bytes as u64),
                         bytes(s.total_bytes as u64),
                     ),
                 ))
                 .child(fact(
-                    "Трафик",
-                    format!(
+                    tr!("Трафик", "Traffic"),
+                    tf!(
                         "↓ {}   ↑ {}   ·   Рейтинг {}",
+                        "↓ {}   ↑ {}   ·   Ratio {}",
                         bytes(s.lifetime[0]),
                         bytes(s.lifetime[1]),
                         crate::statistics::ratio(s.lifetime)
                     ),
                 ))
                 .child(fact(
-                    "Части",
+                    tr!("Части", "Pieces"),
                     format!(
                         "{} × {}   ·   {}",
                         info.pieces,
                         bytes(info.piece_size as u64),
                         if info.private {
-                            "Приватный"
+                            tr!("Приватный", "Private")
                         } else {
-                            "Публичный"
+                            tr!("Публичный", "Public")
                         }
                     ),
                 ))

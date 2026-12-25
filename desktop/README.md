@@ -3,6 +3,8 @@
 GPUI Kit 1.1 frontend for the Rust client in ../native/rust. The UI runs on the main thread.
 A Tokio worker owns the session and publishes snapshots twice per second.
 
+Desktop follows the system language (Russian or English, with English as fallback). Set `ZT_LANG=ru` or `ZT_LANG=en` before launch to override it.
+
 Run from this directory with Rust 1.101 (pinned locally via rust-toolchain.toml) and a native C/C++ toolchain.
 
 ```sh

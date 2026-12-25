@@ -25,65 +25,65 @@ pub fn view(state: &Snapshot, accent: u32) -> impl IntoElement {
         .bg(rgb(0xffffff))
         .rounded_xl()
         .p_5()
-        .child(value("Статистика".into()))
+        .child(value(tr!("Статистика", "Statistics").into()))
         .child(
             line().mt_4().children(
                 [
-                    ("Скачано", bytes(totals[0])),
-                    ("Отдано", bytes(totals[1])),
-                    ("Рейтинг", ratio(*totals)),
+                    (tr!("Скачано", "Downloaded"), bytes(totals[0])),
+                    (tr!("Отдано", "Uploaded"), bytes(totals[1])),
+                    (tr!("Рейтинг", "Ratio"), ratio(*totals)),
                 ]
                 .into_iter()
                 .map(|(label, n)| card().flex_1().child(label).child(value(n))),
             ),
         )
-        .child(
-            div()
-                .mt_2()
-                .text_color(rgb(MUTED))
-                .child("За всё время · Рейтинг равен отношению отданного к скачанному"),
-        )
+        .child(div().mt_2().text_color(rgb(MUTED)).child(tr!(
+            "За всё время · Рейтинг равен отношению отданного к скачанному",
+            "All time · Ratio is uploaded data divided by downloaded data"
+        )))
         .children(
-            [(accent, "↓ Загрузка"), (0x108469, "↑ Раздача")]
-                .into_iter()
-                .enumerate()
-                .map(|(i, (color, label))| {
-                    let peak = samples.iter().map(|v| v[i]).max().unwrap_or_default();
-                    let now = samples.last().map_or(0, |v| v[i]);
-                    card()
-                        .mt_4()
-                        .child(
-                            div()
-                                .text_color(rgb(color))
-                                .child(label)
-                                .child(value(format!("{}/с", bytes(now)))),
-                        )
-                        .child(
-                            div()
-                                .mt_3()
-                                .h(px(100.))
-                                .flex()
-                                .items_end()
-                                .justify_end()
-                                .border_b_1()
-                                .border_color(rgb(0xdce3ec))
-                                .children(samples.iter().map(|v| {
-                                    div()
-                                        .w(relative(1. / 60.))
-                                        .px(px(1.))
-                                        .h(relative(v[i] as f32 / peak.max(1) as f32))
-                                        .child(div().size_full().rounded_sm().bg(rgb(color)))
-                                })),
-                        )
-                        .child(
-                            line()
-                                .mt_2()
-                                .justify_between()
-                                .text_color(rgb(MUTED))
-                                .child("60 с назад")
-                                .child(format!("Пик {}/с", bytes(peak)))
-                                .child("Сейчас"),
-                        )
-                }),
+            [
+                (accent, tr!("↓ Загрузка", "↓ Download")),
+                (0x108469, tr!("↑ Раздача", "↑ Upload")),
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(i, (color, label))| {
+                let peak = samples.iter().map(|v| v[i]).max().unwrap_or_default();
+                let now = samples.last().map_or(0, |v| v[i]);
+                card()
+                    .mt_4()
+                    .child(div().text_color(rgb(color)).child(label).child(value(tf!(
+                        "{}/с",
+                        "{}/s",
+                        bytes(now)
+                    ))))
+                    .child(
+                        div()
+                            .mt_3()
+                            .h(px(100.))
+                            .flex()
+                            .items_end()
+                            .justify_end()
+                            .border_b_1()
+                            .border_color(rgb(0xdce3ec))
+                            .children(samples.iter().map(|v| {
+                                div()
+                                    .w(relative(1. / 60.))
+                                    .px(px(1.))
+                                    .h(relative(v[i] as f32 / peak.max(1) as f32))
+                                    .child(div().size_full().rounded_sm().bg(rgb(color)))
+                            })),
+                    )
+                    .child(
+                        line()
+                            .mt_2()
+                            .justify_between()
+                            .text_color(rgb(MUTED))
+                            .child(tr!("60 с назад", "60 s ago"))
+                            .child(tf!("Пик {}/с", "Peak {}/s", bytes(peak)))
+                            .child(tr!("Сейчас", "Now")),
+                    )
+            }),
         )
 }

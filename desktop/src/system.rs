@@ -45,7 +45,11 @@ mod mac {
             .map_err(|e| e.localizedDescription().to_string())?;
             if on && service.status() == SMAppServiceStatus::RequiresApproval {
                 SMAppService::openSystemSettingsLoginItems();
-                return Err("Подтвердите автозапуск в настройках macOS.".into());
+                return Err(tr!(
+                    "Подтвердите автозапуск в настройках macOS.",
+                    "Confirm launch at login in macOS settings."
+                )
+                .into());
             }
         }
         Ok(())
@@ -55,7 +59,9 @@ mod mac {
         let workspace = NSWorkspace::sharedWorkspace();
         let kind = UTType::typeWithFilenameExtension(&NSString::from_str("torrent"));
         if !magnet && kind.is_none() {
-            done(Err("Не найден тип .torrent".into()));
+            done(Err(
+                tr!("Не найден тип .torrent", "Unknown .torrent type").into()
+            ));
             return;
         }
         let callback = RcBlock::new(move |err: *mut NSError| {

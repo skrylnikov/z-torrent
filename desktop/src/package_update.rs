@@ -27,16 +27,25 @@ impl State {
             Self::Disabled
                 if cfg!(target_os = "linux") && std::env::var_os("APPIMAGE").is_none() =>
             {
-                "Обновление через менеджер пакетов".into()
+                tr!(
+                    "Обновление через менеджер пакетов",
+                    "Update via package manager"
+                )
+                .into()
             }
-            Self::Disabled => "Автообновления в этой сборке недоступны".into(),
-            Self::Checking => "Проверка…".into(),
-            Self::Downloading => "Скачивание обновления…".into(),
-            Self::Restart => "Перезапуск…".into(),
-            Self::Current => "Последняя версия · проверить".into(),
-            Self::Failed => "Ошибка · повторить".into(),
-            Self::Offer(info) => format!(
+            Self::Disabled => tr!(
+                "Автообновления в этой сборке недоступны",
+                "Automatic updates unavailable in this build"
+            )
+            .into(),
+            Self::Checking => tr!("Проверка…", "Checking…").into(),
+            Self::Downloading => tr!("Скачивание обновления…", "Downloading update…").into(),
+            Self::Restart => tr!("Перезапуск…", "Restarting…").into(),
+            Self::Current => tr!("Последняя версия · проверить", "Up to date · check again").into(),
+            Self::Failed => tr!("Ошибка · повторить", "Error · retry").into(),
+            Self::Offer(info) => tf!(
                 "Установить {} и перезапустить",
+                "Install {} and restart",
                 info.TargetFullRelease.Version
             ),
         }

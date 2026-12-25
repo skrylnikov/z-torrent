@@ -1,3 +1,21 @@
+macro_rules! tr {
+    ($ru:literal, $en:literal) => {
+        if crate::russian() { $ru } else { $en }
+    };
+}
+
+macro_rules! tf {
+    ($ru:literal, $en:literal $(, $arg:expr)* $(,)?) => {
+        if crate::russian() { format!($ru $(, $arg)*) } else { format!($en $(, $arg)*) }
+    };
+}
+
+tokio::task_local! { static RUSSIAN: bool; }
+
+fn russian() -> bool {
+    RUSSIAN.try_with(|ru| *ru).unwrap_or(false)
+}
+
 use std::{env, fs, path::PathBuf, sync::Arc, time::Duration};
 
 use axum::{
@@ -57,14 +75,21 @@ async fn add(
         "magnet" => {
             let uri = std::str::from_utf8(&body).unwrap_or_default().trim();
             if !uri.starts_with("magnet:?") {
-                return Err((StatusCode::BAD_REQUEST, "Нужна magnet-ссылка".into()));
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    tr!("Нужна magnet-ссылка", "Magnet link required").into(),
+                ));
             }
             timeout(Duration::from_secs(120), client.add(uri))
                 .await
                 .map_err(|_| {
                     (
                         StatusCode::GATEWAY_TIMEOUT,
-                        "Не удалось получить метаданные за 2 минуты".into(),
+                        tr!(
+                            "Не удалось получить метаданные за 2 минуты",
+                            "Metadata request timed out after 2 minutes"
+                        )
+                        .into(),
                     )
                 })?
         }
@@ -102,6 +127,18 @@ fn app(client: Arc<Client>, password: String, config: Arc<Config>) -> Router {
         .route("/api/probe", post(settings::probe))
         .layer(axum::Extension(config))
         .route("/api/torrents/{id}/{action}", post(change))
+        .route_layer(middleware::from_fn(|req: Request, next: Next| {
+            let ru = req
+                .headers()
+                .get("accept-language")
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|lang| {
+                    lang.split(['-', ',', ';'])
+                        .next()
+                        .is_some_and(|code| code.eq_ignore_ascii_case("ru"))
+                });
+            RUSSIAN.scope(ru, next.run(req))
+        }))
         .layer(DefaultBodyLimit::max(64 * 1024 * 1024))
         .route_layer(middleware::from_fn(move |req: Request, next: Next| {
             let authorized = req
@@ -239,12 +276,24 @@ mod tests {
         );
         let req = Request::get("/api/torrents").body(Body::empty()).unwrap();
         assert_eq!(router.clone().oneshot(req).await.unwrap().status(), 401);
-        assert_eq!(
-            call(&router, "/magnet", b"https://example.org")
-                .await
-                .status(),
-            400
-        );
+        for (locale, expected) in [
+            ("ru-RU", "Нужна magnet-ссылка"),
+            ("en", "Magnet link required"),
+        ] {
+            let req = Request::post("/api/torrents/magnet")
+                .header("authorization", "Bearer test")
+                .header("accept-language", locale)
+                .body(Body::from("https://example.org"))
+                .unwrap();
+            let response = router.clone().oneshot(req).await.unwrap();
+            assert_eq!(response.status(), 400);
+            assert_eq!(
+                axum::body::to_bytes(response.into_body(), 1024)
+                    .await
+                    .unwrap(),
+                expected
+            );
+        }
         let file = include_bytes!("../../packages/fixtures/fixtures/numbers.torrent");
         assert_eq!(call(&router, "/file", file).await.status(), 201);
         let id = rows(&router).await[0]["id"].as_str().unwrap().to_owned();
@@ -358,7 +407,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(result.0["files"][0][2], data.len());
-        assert_eq!(result.0["trackers"][0][1], "Ответ получен");
+        assert_eq!(
+            result.0["trackers"][0][1],
+            tr!("Ответ получен", "Response received")
+        );
         let response = router
             .clone()
             .oneshot(

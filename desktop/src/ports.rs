@@ -32,42 +32,66 @@ pub struct Network {
 impl Network {
     pub fn status(self, index: usize) -> String {
         let mode = match self.mapping[index] {
-            PortMapping::Off => "Автопроброс выключен",
-            PortMapping::Searching => "Поиск роутера…",
-            PortMapping::NatPmp => "Проброшен через NAT-PMP",
-            PortMapping::Upnp => "Проброшен через UPnP",
-            PortMapping::NoRouter => "Нет ответа NAT-PMP и UPnP",
-            PortMapping::Refused => "Не удалось создать правило UPnP",
+            PortMapping::Off => tr!("Автопроброс выключен", "Automatic forwarding off"),
+            PortMapping::Searching => tr!("Поиск роутера…", "Finding router…"),
+            PortMapping::NatPmp => tr!("Проброшен через NAT-PMP", "Forwarded via NAT-PMP"),
+            PortMapping::Upnp => tr!("Проброшен через UPnP", "Forwarded via UPnP"),
+            PortMapping::NoRouter => {
+                tr!("Нет ответа NAT-PMP и UPnP", "No NAT-PMP or UPnP response")
+            }
+            PortMapping::Refused => tr!(
+                "Не удалось создать правило UPnP",
+                "Could not create UPnP rule"
+            ),
         };
         format!("{mode}  ·  {}", self.evidence(index))
     }
 
     pub fn evidence(self, index: usize) -> String {
         if self.live[index] > 0 {
-            format!("Входящих извне сейчас — {}", self.live[index])
+            tf!(
+                "Входящих извне сейчас — {}",
+                "Active inbound connections — {}",
+                self.live[index]
+            )
         } else if self.incoming[index] {
-            "Были входящие за сеанс".into()
+            tr!("Были входящие за сеанс", "Inbound connections this session").into()
         } else if index == 0 && self.check.probe == Probe::Open {
-            "Проверка IPv4 успешна".into()
+            tr!("Проверка IPv4 успешна", "IPv4 check passed").into()
         } else {
-            "Входящих извне пока нет".into()
+            tr!("Входящих извне пока нет", "No inbound connections yet").into()
         }
     }
 
     pub fn result(self) -> Option<&'static str> {
         Some(match self.check.probe {
             Probe::Idle | Probe::Checking => return None,
-            Probe::Open => "Transmission подтвердил доступ по TCP через IPv4.",
+            Probe::Open => tr!(
+                "Transmission подтвердил доступ по TCP через IPv4.",
+                "Transmission confirmed TCP access over IPv4."
+            ),
             Probe::TunnelNotConfirmed => {
-                "Проверка через туннель не удалась. Доступ через роутер не проверен."
+                tr!(
+                    "Проверка через туннель не удалась. Доступ через роутер не проверен.",
+                    "Tunnel check failed. Router access was not tested."
+                )
             }
             Probe::NotConfirmed if self.live[0] > 0 => {
-                "Transmission не смог подключиться по IPv4. Входящие TCP-соединения с пирами активны."
+                tr!(
+                    "Transmission не смог подключиться по IPv4. Входящие TCP-соединения с пирами активны.",
+                    "Transmission could not connect over IPv4. Inbound TCP peer connections are active."
+                )
             }
             Probe::NotConfirmed => {
-                "Transmission не смог подключиться по IPv4. Проверьте маршрут и проброс TCP."
+                tr!(
+                    "Transmission не смог подключиться по IPv4. Проверьте маршрут и проброс TCP.",
+                    "Transmission could not connect over IPv4. Check routing and TCP forwarding."
+                )
             }
-            Probe::Unavailable => "Не удалось получить результат от Transmission.",
+            Probe::Unavailable => tr!(
+                "Не удалось получить результат от Transmission.",
+                "No result from Transmission."
+            ),
         })
     }
 }
@@ -183,7 +207,7 @@ impl Check {
             Probe::Idle | Probe::Checking => None,
             _ => Some(match self.ip {
                 Some(ip) => format!("{ip}:{port}"),
-                None => "Адрес не определён".into(),
+                None => tr!("Адрес не определён", "Unknown address").into(),
             }),
         }
     }
@@ -290,11 +314,11 @@ fn negative_probe_preserves_incoming_evidence() {
         live: [2, 1],
         ..Default::default()
     };
-    assert!(net.result().unwrap().contains("активны"));
-    assert!(net.status(0).contains("сейчас — 2"));
+    assert!(net.result().unwrap().contains(tr!("активны", "active")));
+    assert!(net.status(0).contains(tr!("сейчас — 2", "connections — 2")));
     net.live[0] = 0;
-    assert!(!net.result().unwrap().contains("активны"));
-    assert!(net.status(0).contains("за сеанс"));
+    assert!(!net.result().unwrap().contains(tr!("активны", "active")));
+    assert!(net.status(0).contains(tr!("за сеанс", "this session")));
     assert!(interface("interface: utun15").is_some_and(is_tunnel));
     assert!(interface("via 10.1.1.1 dev wg0").is_some_and(is_tunnel));
     assert!(!interface("interface: en0").is_some_and(is_tunnel));

@@ -41,9 +41,9 @@ fn note(label: impl Into<SharedString>) -> Div {
 }
 fn rate(value: u32) -> String {
     match value {
-        0 => "Без лимита".into(),
-        n if n >= 1024 => format!("{} МиБ/с", n / 1024),
-        n => format!("{n} КиБ/с"),
+        0 => tr!("Без лимита", "Unlimited").into(),
+        n if n >= 1024 => tf!("{} МиБ/с", "{} MiB/s", n / 1024),
+        n => tf!("{n} КиБ/с", "{n} KiB/s"),
     }
 }
 
@@ -60,12 +60,18 @@ impl Desktop {
                     || self.prefs.downloads != next.downloads
                 {
                     if self.tx.send(Command::Configure(next.clone())).is_err() {
-                        self.feedback = Some("Движок остановлен. Перезапустите приложение.".into());
+                        self.feedback = Some(
+                            tr!(
+                                "Движок остановлен. Перезапустите приложение.",
+                                "Engine stopped. Restart the app."
+                            )
+                            .into(),
+                        );
                     }
                 }
                 self.prefs = next;
             }
-            Err(e) => self.feedback = Some(format!("Не удалось сохранить: {e}")),
+            Err(e) => self.feedback = Some(tf!("Не удалось сохранить: {e}", "Could not save: {e}")),
         }
         cx.notify();
     }
@@ -74,7 +80,7 @@ impl Desktop {
             directories: true,
             files: false,
             multiple: false,
-            prompt: Some("Выбрать папку".into()),
+            prompt: Some(tr!("Выбрать папку", "Choose folder").into()),
         });
         cx.spawn(async move |view, cx| {
             let result = prompt.await;
@@ -83,7 +89,13 @@ impl Desktop {
                     Ok(Ok(Some(mut paths))) => paths.pop(),
                     Ok(Ok(None)) => None,
                     _ => {
-                        this.feedback = Some("Не удалось открыть выбор папки".into());
+                        this.feedback = Some(
+                            tr!(
+                                "Не удалось открыть выбор папки",
+                                "Could not open folder picker"
+                            )
+                            .into(),
+                        );
                         cx.notify();
                         None
                     }
@@ -147,9 +159,9 @@ impl Desktop {
                 }))
         };
         setting(if upload {
-            "Отдача"
+            tr!("Отдача", "Upload")
         } else {
-            "Загрузка"
+            tr!("Загрузка", "Download")
         })
         .child(step(-1))
         .child(div().w(px(100.)).text_center().child(rate(value)))
@@ -158,7 +170,8 @@ impl Desktop {
 
     fn register(&mut self, magnet: bool, cx: &mut Context<Self>) {
         let (tx, mut rx) = mpsc::unbounded_channel();
-        self.feedback = Some("Ожидание ответа системы…".into());
+        self.feedback =
+            Some(tr!("Ожидание ответа системы…", "Waiting for system response…").into());
         system::associate(magnet, move |result| {
             let _ = tx.send(result);
         });
@@ -167,14 +180,19 @@ impl Desktop {
                 let _ = view.update(cx, |this, cx| {
                     this.feedback = Some(match answer {
                         #[cfg(windows)]
-                        Ok(()) => "Выберите Z-Torrent в настройках Windows".into(),
+                        Ok(()) => tr!(
+                            "Выберите Z-Torrent в настройках Windows",
+                            "Select Z-Torrent in Windows settings"
+                        )
+                        .into(),
                         #[cfg(not(windows))]
-                        Ok(()) => format!(
+                        Ok(()) => tf!(
                             "Z-Torrent назначен для {}",
+                            "Z-Torrent is the default for {}",
                             if magnet {
-                                "magnet-ссылок"
+                                tr!("magnet-ссылок", "magnet links")
                             } else {
-                                "файлов .torrent"
+                                tr!("файлов .torrent", ".torrent files")
                             }
                         ),
                         Err(e) => e,
@@ -195,17 +213,23 @@ impl Desktop {
         drop(snapshot);
         use ports::Probe;
         let tcp_check = match net.check.probe {
-            Probe::Idle => "Проверить TCP извне",
-            Probe::Checking => "Проверяем…",
-            _ => "Повторить проверку TCP",
+            Probe::Idle => tr!("Проверить TCP извне", "Test external TCP"),
+            Probe::Checking => tr!("Проверяем…", "Testing…"),
+            _ => tr!("Повторить проверку TCP", "Retest TCP"),
         };
         let save_port = Button::new("save-port")
             .small()
-            .label("Сохранить")
+            .label(tr!("Сохранить", "Save"))
             .on_click(cx.listener(|this, _, _, cx| {
                 let Ok(port @ 1024..=65535) = this.port_input.read(cx).value().parse::<u16>()
                 else {
-                    this.feedback = Some("Введите порт от 1024 до 65535".into());
+                    this.feedback = Some(
+                        tr!(
+                            "Введите порт от 1024 до 65535",
+                            "Enter a port between 1024 and 65535"
+                        )
+                        .into(),
+                    );
                     cx.notify();
                     return;
                 };
@@ -223,7 +247,7 @@ impl Desktop {
             setting(label).child(
                 Button::new(label)
                     .small()
-                    .label("Назначить по умолчанию")
+                    .label(tr!("Назначить по умолчанию", "Set as default"))
                     .on_click(cx.listener(move |this, _, _, cx| this.register(magnet, cx))),
             )
         };
@@ -252,8 +276,8 @@ impl Desktop {
             .overflow_y_scroll()
             .text_size(px(13.))
             .pb_5()
-            .child(setting("Акцентный цвет").children(colors))
-            .child(section("Новые загрузки"))
+            .child(setting(tr!("Акцентный цвет", "Accent color")).children(colors))
+            .child(section(tr!("Новые загрузки", "New downloads")))
             .child(
                 line()
                     .h_10()
@@ -267,17 +291,17 @@ impl Desktop {
                     .child(
                         Button::new("pick-dir")
                             .small()
-                            .label("Изменить…")
+                            .label(tr!("Изменить…", "Change…"))
                             .on_click(cx.listener(|this, _, _, cx| this.choose_dir(cx))),
                     ),
             )
-            .child(note("Уже добавленные торренты останутся в своих папках."))
-            .child(section("Система"))
+            .child(note(tr!("Уже добавленные торренты останутся в своих папках.", "Existing torrents will stay in their current folders.")))
+            .child(section(tr!("Система", "System")))
             .child(
-                setting("Запускать при входе в систему").child(
+                setting(tr!("Запускать при входе в систему", "Launch at login")).child(
                     Switch::new("startup")
                         .small()
-                        .accessibility_label("Автозапуск")
+                        .accessibility_label(tr!("Автозапуск", "Startup"))
                         .color(rgb(p.accent))
                         .checked(self.startup)
                         .on_change(cx.listener(|this, on: &bool, _, cx| {
@@ -287,56 +311,56 @@ impl Desktop {
                         })),
                 ),
             )
-            .child(association("Magnet-ссылки", true))
-            .child(association("Файлы .torrent", false))
-            .child(section("Ограничения скорости"))
+            .child(association(tr!("Magnet-ссылки", "Magnet links"), true))
+            .child(association(tr!("Файлы .torrent", ".torrent files"), false))
+            .child(section(tr!("Ограничения скорости", "Speed limits")))
             .child(self.limit(false, cx))
             .child(self.limit(true, cx))
-            .child(section("Сеть"))
+            .child(section(tr!("Сеть", "Network")))
             .child(note(
-                "Изменения сетевых параметров вступят в силу после перезапуска.",
+                tr!("Изменения сетевых параметров вступят в силу после перезапуска.", "Network changes take effect after restart."),
             ))
-            .child(setting("Входящий порт").child(div().w(px(90.)).child(Input::new(&self.port_input).small())).child(save_port))
-            .child(self.toggle("Автопроброс через NAT-PMP или UPnP", p.auto_forward,|p,v|p.auto_forward=v,cx))
+            .child(setting(tr!("Входящий порт", "Listening port")).child(div().w(px(90.)).child(Input::new(&self.port_input).small())).child(save_port))
+            .child(self.toggle(tr!("Автопроброс через NAT-PMP или UPnP", "Automatic forwarding via NAT-PMP or UPnP"), p.auto_forward,|p,v|p.auto_forward=v,cx))
             .when(port!=0,|d| {
                 let udp=if self.active_utp{
                     format!("UDP   ·   {}",net.status(1))
-                }else{"UDP   ·   µTP выключен".to_string()};
-                d.child(setting("Сейчас").child(format!("Порт {port}")).child(probe))
-                .when(port!=p.port,|d|d.child(note("Активный порт отличается от настройки. При занятом порте проброс отключён.")))
+                }else{tr!("UDP   ·   µTP выключен", "UDP   ·   µTP disabled").to_string()};
+                d.child(setting(tr!("Сейчас", "Now")).child(tf!("Порт {port}", "Port {port}")).child(probe))
+                .when(port!=p.port,|d|d.child(note(tr!("Активный порт отличается от настройки. При занятом порте проброс отключён.", "Active port differs from settings. Forwarding is disabled when the port is busy."))))
                 .child(note(format!("TCP   ·   {}",net.status(0))))
                 .child(note(udp))
-                .children(net.check.target(port).map(|target|setting("Внешний IPv4 при проверке").child(div().font_weight(FontWeight::MEDIUM).child(target))))
-                .when(net.check.different_routes,|d|d.child(note("Маршруты до ipify и Transmission различаются. Адрес проверки может быть другим.")))
+                .children(net.check.target(port).map(|target|setting(tr!("Внешний IPv4 при проверке", "External IPv4 during test")).child(div().font_weight(FontWeight::MEDIUM).child(target))))
+                .when(net.check.different_routes,|d|d.child(note(tr!("Маршруты до ipify и Transmission различаются. Адрес проверки может быть другим.", "Routes to ipify and Transmission differ. The test address may vary."))))
                 .children(net.result().map(note))
-                .child(note("По кнопке ipify определяет внешний IPv4, а Transmission проверяет TCP-порт со своей стороны. При VPN адреса могут различаться."))
+                .child(note(tr!("По кнопке ipify определяет внешний IPv4, а Transmission проверяет TCP-порт со своей стороны. При VPN адреса могут различаться.", "During the test, ipify detects your external IPv4 and Transmission checks the TCP port remotely. Addresses may differ with a VPN.")))
             })
-            .child(self.toggle("Поиск пиров в DHT", p.dht, |p, v| p.dht = v, cx))
-            .child(self.toggle("Обмен пирами (PEX)", p.pex, |p, v| p.pex = v, cx))
+            .child(self.toggle(tr!("Поиск пиров в DHT", "DHT peer discovery"), p.dht, |p, v| p.dht = v, cx))
+            .child(self.toggle(tr!("Обмен пирами (PEX)", "Peer exchange (PEX)"), p.pex, |p, v| p.pex = v, cx))
             .child(self.toggle(
-                "Трекеры HTTP, HTTPS и UDP",
+                tr!("Трекеры HTTP, HTTPS и UDP", "HTTP, HTTPS and UDP trackers"),
                 p.trackers,
                 |p, v| p.trackers = v,
                 cx,
             ))
-            .child(self.toggle("µTP в дополнение к TCP", p.utp, |p, v| p.utp = v, cx))
+            .child(self.toggle(tr!("µTP в дополнение к TCP", "µTP alongside TCP"), p.utp, |p, v| p.utp = v, cx))
             .child(self.toggle(
-                "Загрузка с веб-сидов",
+                tr!("Загрузка с веб-сидов", "Download from web seeds"),
                 p.web_seeds,
                 |p, v| p.web_seeds = v,
                 cx,
             ))
-            .child(section("О приложении"))
+            .child(section(tr!("О приложении", "About")))
             .child(setting(concat!("Z-Torrent ", env!("CARGO_PKG_VERSION"))).child(
                 {
                 #[cfg(not(target_os="macos"))]
                 let control=self.update_control(cx);
                 #[cfg(target_os="macos")]
                 let control=if updates::available() {
-                    Button::new("check-updates").small().label("Проверить обновления")
+                    Button::new("check-updates").small().label(tr!("Проверить обновления", "Check for updates"))
                         .on_click(|_, _, _| updates::check()).into_any_element()
                 } else {
-                    note("Автообновления в этой сборке недоступны").into_any_element()
+                    note(tr!("Автообновления в этой сборке недоступны", "Automatic updates unavailable in this build")).into_any_element()
                 };control}
             ));
         div()
@@ -358,14 +382,14 @@ impl Desktop {
                             .flex_1()
                             .text_size(px(19.))
                             .font_weight(FontWeight::BOLD)
-                            .child("Настройки"),
+                            .child(tr!("Настройки", "Settings")),
                     )
                     .child(
                         Button::new("done")
                             .primary()
                             .small()
                             .rounded(px(16.))
-                            .label("Готово")
+                            .label(tr!("Готово", "Completed"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.preferences = false;
                                 cx.notify()

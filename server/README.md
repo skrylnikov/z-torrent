@@ -1,6 +1,7 @@
 # Z-Torrent Server
 
-Run the desktop Rust engine and a Russian-language web dashboard in one container.
+Run the desktop Rust engine and a bilingual web dashboard in one container.
+Choose English or Russian on the sign-in screen. The browser remembers the choice and sends it to the API via Accept-Language.
 Axum serves the API and the Vite build of React, Nano Stores and Mantine.
 The final image starts from scratch and includes the stripped server, web assets,
 required shared libraries, dynamic loader and CA certificates. It runs without a

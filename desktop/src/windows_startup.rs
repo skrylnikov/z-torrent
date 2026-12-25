@@ -36,6 +36,6 @@ pub fn init() {
     let original = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         original(info);
-        failure(&format!("Ошибка Z-Torrent\n{info}"));
+        failure(&tf!("Ошибка Z-Torrent\n{info}", "Z-Torrent error\n{info}"));
     }));
 }

@@ -1,10 +1,11 @@
 [package]
 name = "z-torrent-desktop"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 publish = false
 
 [dependencies]
+sys-locale = "0.3"
 gpui-kit = "1.1.0"
 # Keep GPUI SVGs available when a debug preview leaves the build machine.
 rust-embed = { version = "8", features = ["debug-embed"] }

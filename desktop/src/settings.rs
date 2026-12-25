@@ -63,10 +63,16 @@ impl Settings {
         }
         let settings: Self = serde_json::from_slice(&fs::read(path)?)?;
         if !RATES.contains(&settings.download) || !RATES.contains(&settings.upload) {
-            return Err(Error::msg("Некорректный лимит скорости"));
+            return Err(Error::msg(tr!(
+                "Некорректный лимит скорости",
+                "Invalid speed limit"
+            )));
         }
         if settings.port < 1024 {
-            return Err(Error::msg("Некорректный входящий порт"));
+            return Err(Error::msg(tr!(
+                "Некорректный входящий порт",
+                "Invalid listening port"
+            )));
         }
         Ok(settings)
     }
@@ -82,7 +88,10 @@ impl Settings {
         let path = path.canonicalize()?;
         let root = root.canonicalize()?;
         if !path.is_dir() || path.starts_with(&root) || root.starts_with(&path) {
-            return Err(Error::msg("Выберите папку вне каталога данных приложения"));
+            return Err(Error::msg(tr!(
+                "Выберите папку вне каталога данных приложения",
+                "Choose a folder outside the app data directory"
+            )));
         }
         if !self.roots.contains(&path) {
             self.roots.push(path.clone())
