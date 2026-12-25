@@ -269,6 +269,32 @@ impl Desktop {
                     this.save_prefs(next, cx)
                 }))
         });
+        let languages = [
+            (Language::System, tr!("Системный", "System")),
+            (Language::Ru, "Русский"),
+            (Language::En, "English"),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (language, label))| {
+            Button::new(("language", i))
+                .small()
+                .label(label)
+                .when(p.language == language, |button| button.primary())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let mut next = this.prefs.clone();
+                    next.language = language;
+                    this.save_prefs(next, cx);
+                    if this.prefs.language == language {
+                        apply_language(language);
+                        this.search.update(cx, |input, cx| {
+                            input.set_placeholder(tr!("Поиск", "Search"), window, cx)
+                        });
+                        this.message = None;
+                        cx.notify();
+                    }
+                }))
+        });
         let content = div()
             .id("options")
             .min_h_0()
@@ -276,6 +302,7 @@ impl Desktop {
             .overflow_y_scroll()
             .text_size(px(13.))
             .pb_5()
+            .child(setting(tr!("Язык", "Language")).children(languages))
             .child(setting(tr!("Акцентный цвет", "Accent color")).children(colors))
             .child(section(tr!("Новые загрузки", "New downloads")))
             .child(

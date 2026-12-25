@@ -74,7 +74,7 @@ jobs:
             (cd packages/*/$os-x64 && sha256sum -c SHA256SUMS-$os)
           done
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --draft --verify-tag --latest=false --title "Z-Torrent ${GITHUB_REF_NAME#desktop-v}" \
+            --draft --verify-tag --prerelease=false --title "Z-Torrent Desktop ${GITHUB_REF_NAME#desktop-v}" \
             --generate-notes packages/*/*/*.deb packages/*/*/*.AppImage \
             packages/*/*/*Setup.exe packages/*/*/SHA256SUMS-* \
             packages/*/*/*.nupkg packages/*/*/releases.*.json

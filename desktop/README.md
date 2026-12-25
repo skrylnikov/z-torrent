@@ -3,7 +3,7 @@
 GPUI Kit 1.1 frontend for the Rust client in ../native/rust. The UI runs on the main thread.
 A Tokio worker owns the session and publishes snapshots twice per second.
 
-Desktop follows the system language (Russian or English, with English as fallback). Set `ZT_LANG=ru` or `ZT_LANG=en` before launch to override it.
+Choose System, English or Russian in Settings → Language. The choice is saved immediately. System follows the OS language with English as fallback and honors `ZT_LANG=ru` or `ZT_LANG=en`.
 
 Run from this directory with Rust 1.101 (pinned locally via rust-toolchain.toml) and a native C/C++ toolchain.
 
@@ -141,7 +141,8 @@ unchanged. Check that the generated appcast references the intended tag.
    version tag already pushed, run the following for the corresponding version.
 
 ```sh
-gh release create desktop-v0.1.0 --verify-tag --latest=false --title 'Z-Torrent 0.1.0' --generate-notes *.zip *.dmg *.sha256
+gh release upload desktop-v0.1.0 *.zip *.dmg *.sha256
+gh release edit desktop-v0.1.0 --draft=false --prerelease=false --latest
 ```
 
 5. Verify the ZIP URL from appcast.xml downloads anonymously and matches its

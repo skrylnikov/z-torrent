@@ -9334,7 +9334,7 @@ dependencies = [
 
 [[package]]
 name = "z-torrent-desktop"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "block2 0.6.2",
  "dirs 7.0.0",

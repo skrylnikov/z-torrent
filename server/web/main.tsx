@@ -41,19 +41,20 @@ const queue = atom<{
   nodes: number | null
   port: number
 } | null>(null)
-const filters = [
-  tr('Все торренты', 'All torrents'),
-  tr('Загрузки', 'Downloads'),
-  tr('Раздачи', 'Seeding'),
-  tr('На паузе', 'Paused'),
-  tr('Статистика', 'Statistics'),
-]
 const icons = [Inbox, ArrowDown, ArrowUp, Pause, ChartNoAxesCombined]
 function category(r: Row): number {
   return r.paused ? 3 : r.finished ? 2 : 1
 }
 
 function App(): React.JSX.Element {
+  const filters = [
+    tr('Все торренты', 'All torrents'),
+    tr('Загрузки', 'Downloads'),
+    tr('Раздачи', 'Seeding'),
+    tr('На паузе', 'Paused'),
+    tr('Статистика', 'Statistics'),
+  ]
+  const currentLanguage = useStore(language)
   const data = useStore(queue)
   const [password, setPassword] = useState('')
   const [key, setKey] = useState('')
@@ -94,7 +95,7 @@ function App(): React.JSX.Element {
     const res = await fetch('/api/' + path, {
       method: body === undefined ? 'GET' : 'POST',
       headers: {
-        'Accept-Language': language,
+        'Accept-Language': language.get(),
         Authorization: 'Bearer ' + key,
         ...(path === 'settings' && body ? { 'Content-Type': 'application/json' } : {}),
       },
@@ -166,7 +167,7 @@ function App(): React.JSX.Element {
       controller.abort()
       clearTimeout(timer)
     }
-  }, [key, revision, selected, offline])
+  }, [key, revision, selected, offline, currentLanguage])
   async function act(path: string, body: BodyInit = ''): Promise<void> {
     if (path === 'magnet') setMagnets((n) => n + 1)
     setPending((n) => n + 1)
@@ -227,7 +228,10 @@ function App(): React.JSX.Element {
     return (
       <main className="login">
         <h1>Z-Torrent</h1>
-        <Button variant="subtle" onClick={changeLanguage}>
+        <Button
+          variant="subtle"
+          onClick={() => changeLanguage(currentLanguage === 'ru' ? 'en' : 'ru')}
+        >
           {tr('English', 'Русский')}
         </Button>
         <form
@@ -347,6 +351,12 @@ function App(): React.JSX.Element {
         )}
         {prefs ? (
           <Preferences
+            language={currentLanguage}
+            onLanguageChange={(next) => {
+              changeLanguage(next)
+              setError('')
+              void configLoad().catch((e) => setError(String(e)))
+            }}
             config={config}
             save={save}
             close={() => settings(false)}

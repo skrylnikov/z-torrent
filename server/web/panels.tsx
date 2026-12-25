@@ -215,28 +215,32 @@ export function Inspector({
     </section>
   )
 }
-const switches = {
-  auto_forward: tr(
-    'Автопроброс через NAT-PMP или UPnP',
-    'Automatic forwarding via NAT-PMP or UPnP'
-  ),
-  dht: tr('Поиск пиров в DHT', 'DHT peer discovery'),
-  pex: tr('Обмен пирами (PEX)', 'Peer exchange (PEX)'),
-  trackers: tr('Трекеры HTTP, HTTPS и UDP', 'HTTP, HTTPS and UDP trackers'),
-  utp: tr('µTP в дополнение к TCP', 'µTP alongside TCP'),
-  web_seeds: tr('Загрузка с веб-сидов', 'Download from web seeds'),
-}
 export function Preferences({
+  language,
+  onLanguageChange,
   config,
   save,
   probe,
   close,
 }: {
+  language: 'ru' | 'en'
+  onLanguageChange: (language: 'ru' | 'en') => void
   config: Config
   save: (p: Settings) => Promise<void>
   probe: () => Promise<string>
   close: () => void
 }): React.JSX.Element {
+  const switches = {
+    auto_forward: tr(
+      'Автопроброс через NAT-PMP или UPnP',
+      'Automatic forwarding via NAT-PMP or UPnP'
+    ),
+    dht: tr('Поиск пиров в DHT', 'DHT peer discovery'),
+    pex: tr('Обмен пирами (PEX)', 'Peer exchange (PEX)'),
+    trackers: tr('Трекеры HTTP, HTTPS и UDP', 'HTTP, HTTPS and UDP trackers'),
+    utp: tr('µTP в дополнение к TCP', 'µTP alongside TCP'),
+    web_seeds: tr('Загрузка с веб-сидов', 'Download from web seeds'),
+  }
   const [p, set] = useState(config.prefs)
   const [result, report] = useState('')
   const [saving, setSaving] = useState(false)
@@ -263,6 +267,24 @@ export function Preferences({
         </Button>
       </header>
       <section>
+        <div className="setting">
+          <label htmlFor="language">{tr('Язык', 'Language')}</label>
+          <select
+            id="language"
+            value={language}
+            onChange={(event) => {
+              report('')
+              onLanguageChange(event.target.value === 'ru' ? 'ru' : 'en')
+            }}
+          >
+            <option lang="ru" value="ru">
+              Русский
+            </option>
+            <option lang="en" value="en">
+              English
+            </option>
+          </select>
+        </div>
         <div className="setting">
           {tr('Акцентный цвет', 'Accent color')}
           <div className="colors">

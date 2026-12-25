@@ -20,9 +20,19 @@ pub fn default_dir() -> PathBuf {
         .join("Z-Torrent")
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    #[default]
+    System,
+    En,
+    Ru,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    pub language: Language,
     pub accent: u32,
     pub downloads: PathBuf,
     pub roots: Vec<PathBuf>,
@@ -40,6 +50,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            language: Language::System,
             accent: COLORS[0],
             downloads: default_dir(),
             roots: vec![],
@@ -182,5 +193,18 @@ mod tests {
         assert_eq!(client.torrents().len(), 1);
         client.close().await;
         Ok(())
+    }
+}
+
+#[test]
+fn language_preference_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("settings.json"), "{}").unwrap();
+    let mut prefs = Settings::load(dir.path()).unwrap();
+    assert!(prefs.language == Language::System);
+    for language in [Language::En, Language::Ru, Language::System] {
+        prefs.language = language;
+        prefs.save(dir.path()).unwrap();
+        assert!(Settings::load(dir.path()).unwrap().language == language);
     }
 }

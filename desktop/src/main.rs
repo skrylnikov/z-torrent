@@ -12,10 +12,20 @@ macro_rules! tf {
     };
 }
 
+use settings::Language;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static RUSSIAN: AtomicBool = AtomicBool::new(false);
+
 fn russian() -> bool {
-    static RU: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *RU.get_or_init(|| {
-        std::env::var("ZT_LANG")
+    RUSSIAN.load(Ordering::Relaxed)
+}
+
+fn apply_language(language: Language) {
+    let ru = match language {
+        Language::En => false,
+        Language::Ru => true,
+        Language::System => std::env::var("ZT_LANG")
             .ok()
             .or_else(sys_locale::get_locale)
             .is_some_and(|locale| {
@@ -23,9 +33,11 @@ fn russian() -> bool {
                     .split(['-', '_', '.'])
                     .next()
                     .is_some_and(|code| code.eq_ignore_ascii_case("ru"))
-            })
-    })
+            }),
+    };
+    RUSSIAN.store(ru, Ordering::Relaxed);
 }
+
 #[cfg(target_os = "macos")]
 mod backdrop;
 mod engine;
@@ -57,7 +69,7 @@ use tokio::sync::{mpsc, watch};
 use ztorrent_rust::Status;
 
 const MUTED: u32 = 0x596678;
-static FILTERS: std::sync::LazyLock<[&str; 5]> = std::sync::LazyLock::new(|| {
+fn filters() -> [&'static str; 5] {
     [
         tr!("Все торренты", "All torrents"),
         tr!("Загрузки", "Downloads"),
@@ -65,7 +77,7 @@ static FILTERS: std::sync::LazyLock<[&str; 5]> = std::sync::LazyLock::new(|| {
         tr!("На паузе", "Paused"),
         tr!("Статистика", "Statistics"),
     ]
-});
+}
 
 struct Desktop {
     #[cfg(not(target_os = "macos"))]
@@ -420,7 +432,7 @@ impl Render for Desktop {
                         ),
                 )
             })
-            .children(FILTERS.iter().enumerate().map(|(i, label)| {
+            .children(filters().into_iter().enumerate().map(|(i, label)| {
                 let count = state.counts.get(i).copied();
                 let selected = !self.preferences && self.filter == i;
                 line()
@@ -482,7 +494,7 @@ impl Render for Desktop {
                                         .text_size(px(13.))
                                         .flex_1()
                                         .whitespace_nowrap()
-                                        .child(*label),
+                                        .child(label),
                                 )
                                 .child(
                                     div()
@@ -629,7 +641,7 @@ impl Render for Desktop {
                     .items_center()
                     .text_size(px(19.))
                     .font_weight(FontWeight::BOLD)
-                    .child(FILTERS[self.filter]),
+                    .child(filters()[self.filter]),
             )
             .when(compact, |d| {
                 d.child(
@@ -808,6 +820,7 @@ impl Render for Desktop {
 }
 actions!(desktop, [Quit, OpenSettings]);
 fn main() {
+    apply_language(Language::System);
     #[cfg(windows)]
     windows_startup::init();
     #[cfg(not(target_os = "macos"))]
@@ -825,6 +838,7 @@ fn main() {
             )),
         ),
     };
+    apply_language(prefs.language);
     let (tx, rx) = mpsc::unbounded_channel();
     #[cfg(any(target_os = "linux", windows))]
     if system::forward(tx.clone()).unwrap_or_else(|e| {
