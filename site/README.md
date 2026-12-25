@@ -1,6 +1,7 @@
 # Z-Torrent landing page
 
 The build generates English `index.html` and Russian `ru.html`. Keep translated text and accessible labels in `ru.json` in sync with the English template. Both pages use the English Desktop and Server screenshots.
+After publishing a stable Desktop release, update the download link in `index.html` to its exact `desktop-v` tag. The repository also publishes libraries, so the latest GitHub release can be unrelated to Desktop.
 
 Build from the repository root with Node.js 24.11 or newer.
 

@@ -148,6 +148,23 @@ p {
 #guide {
   font-weight: 550;
 }
+.intro .links {
+  gap: 14px 20px;
+}
+.links .download {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 12px 18px;
+  border-radius: 8px;
+  color: white;
+  background: var(--rust);
+  text-decoration: none;
+}
+.links .download:hover {
+  background: #933317;
+  color: white;
+}
 .demo {
   gap: 12px;
 }

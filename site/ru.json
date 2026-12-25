@@ -13,7 +13,7 @@
   "We wrote the engine in Rust.": "Мы написали движок на Rust.",
   "We have to say that.": "Как тут промолчать?",
   "Download and seed torrents on your computer or server. Build a streaming app with libraries for browsers, Node.js and Rust.": "Скачивайте и раздавайте торренты на компьютере или сервере. Создавайте приложения для стриминга с библиотеками для браузеров, Node.js и Rust.",
-  "Explore clients ↓": "Выбрать клиент ↓",
+  "Download Desktop": "Скачать Desktop",
   "Start with code ↓": "Примеры кода ↓",
   "Live connections": "Активные соединения",
   "Live swarm": "Участники раздачи",
