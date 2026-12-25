@@ -41,7 +41,7 @@ fn empty(status: StatusCode) -> Response<Body> {
     res
 }
 
-fn range(value: &str, size: usize) -> Option<Range<usize>> {
+pub(super) fn range(value: &str, size: usize) -> Option<Range<usize>> {
     let (a, b) = value.strip_prefix("bytes=")?.split_once('-')?;
     let number = |s: &str| {
         s.bytes()

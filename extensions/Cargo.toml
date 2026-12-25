@@ -1,0 +1,8 @@
+[workspace]
+members = ["host", "transmission", "sdk", "queue-panel", "media-player", "disk-analyzer", "ratio-monitor", "torrent-dashboard", "auto-cleaner", "watch-folder"]
+resolver = "3"
+
+[profile.release]
+strip = true
+opt-level = "s"
+lto = "thin"

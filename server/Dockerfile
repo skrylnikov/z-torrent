@@ -9,6 +9,8 @@ RUN pnpm run build
 FROM rust:bookworm AS backend
 WORKDIR /app/server
 COPY native/rust/ ../native/rust/
+COPY extensions/automation.rs extensions/bridge.rs extensions/artwork.rs extensions/media.rs extensions/manager.rs ../extensions/
+COPY extensions/sdk/src/panel.rs extensions/sdk/src/sidebar.rs ../extensions/sdk/src/
 COPY desktop/src/ports.rs desktop/src/diagnostics.rs ../desktop/src/
 COPY server/Cargo.* ./
 COPY server/src/ src/

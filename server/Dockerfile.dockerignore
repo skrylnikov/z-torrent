@@ -12,3 +12,10 @@ server/web/.env*
 
 !desktop/src/ports.rs
 !desktop/src/diagnostics.rs
+!extensions/bridge.rs
+!extensions/manager.rs
+!extensions/sdk/src/panel.rs
+!extensions/media.rs
+!extensions/artwork.rs
+!extensions/sdk/src/sidebar.rs
+!extensions/automation.rs

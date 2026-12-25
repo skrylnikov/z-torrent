@@ -1,0 +1,7 @@
+{
+  "id": "dev.ztorrent.transmission",
+  "abi": 1,
+  "route": "/transmission/rpc",
+  "transport": "transmission",
+  "permissions": ["torrents.read", "torrents.write", "files.delete"]
+}

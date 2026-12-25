@@ -1,0 +1,20 @@
+{
+  "id": "dev.ztorrent.ratio",
+  "abi": 1,
+  "route": "/ratio",
+  "transport": "json",
+  "permissions": [
+    "torrents.read"
+  ],
+  "panel": true,
+  "sidebar": [
+    {
+      "id": "ratio",
+      "title": {
+        "en": "Ratio Monitor",
+        "ru": "Рейтинг отдачи"
+      },
+      "icon": "trending_up"
+    }
+  ]
+}

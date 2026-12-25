@@ -8,6 +8,7 @@ on:
       - desktop/src/ports.rs
       - desktop/src/diagnostics.rs
       - native/rust/**
+      - extensions/**
       - packages/fixtures/fixtures/numbers*
       - packages/fixtures/fixtures/numbers/**
   push:

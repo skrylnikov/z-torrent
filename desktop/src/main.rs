@@ -39,11 +39,18 @@ fn apply_language(language: Language) {
 }
 
 #[cfg(target_os = "macos")]
+mod audio;
+mod automation;
+#[cfg(target_os = "macos")]
 mod backdrop;
 mod engine;
+mod icons;
 mod inspector;
+mod library;
 #[cfg(not(target_os = "macos"))]
 mod package_update;
+#[cfg(target_os = "macos")]
+mod player;
 mod ports;
 mod preferences;
 mod settings;
@@ -94,6 +101,25 @@ struct Desktop {
     filter: usize,
     collapsed: bool,
     port_input: Entity<InputState>,
+    extension_port: Option<(String, Entity<InputState>)>,
+    slot: Option<engine::Slot>,
+    section_panel: Option<engine::Panel>,
+    cards: Vec<library::Card>,
+    library_page: (usize, bool),
+    library_scroll: ScrollHandle,
+    #[cfg(target_os = "macos")]
+    video: Option<player::Video>,
+    #[cfg(target_os = "macos")]
+    audio: Option<audio::Audio>,
+    #[cfg(target_os = "macos")]
+    audio_timer: bool,
+    extension_busy: bool,
+    extension_loading: Option<String>,
+    extension_details: Option<String>,
+    cleaner: Option<automation::Editor>,
+    extension_page: (usize, bool),
+    extension_tracks: Vec<(usize, String, &'static str)>,
+    extension_view: Option<(String, engine::Panel)>,
     search: Entity<InputState>,
     message: Option<String>,
 }
@@ -192,6 +218,8 @@ impl Desktop {
         };
         let (label, tint) = if s.error.is_some() {
             (tr!("Ошибка", "Error"), 0xc34136)
+        } else if s.queued {
+            (tr!("В очереди", "Queued"), MUTED)
         } else if s.paused {
             (tr!("На паузе", "Paused"), MUTED)
         } else if s.upload_bps > 0 && s.finished {
@@ -378,6 +406,50 @@ impl Render for Desktop {
         let compact = expanded < 0.5;
         let inset = px(12.5 - 0.5 * expanded);
         let state = self.state.borrow().clone();
+        #[cfg(target_os = "macos")]
+        if let Some(video) = &self.video {
+            if state
+                .extensions
+                .packages
+                .iter()
+                .any(|p| p.running && p.id == video.package)
+            {
+                return div()
+                    .size_full()
+                    .bg(rgb(0x101114))
+                    .text_color(rgb(0xffffff))
+                    .child(
+                        line()
+                            .h(px(60.))
+                            .pl(px(90.))
+                            .pr_4()
+                            .w_full()
+                            .child(
+                                Button::new("back-video")
+                                    .label(tr!("‹ Назад", "‹ Back"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.video = None;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .flex_1()
+                                    .truncate()
+                                    .child(video.title.clone()),
+                            ),
+                    );
+            }
+            self.video = None;
+        }
+        let slots = &state.extensions.sidebar;
+        if self.slot.as_ref().is_some_and(|s| !slots.contains(s)) {
+            self.slot = None;
+            self.section_panel = None;
+            self.cards.clear();
+            self.filter = 0;
+        }
         let search = || {
             div()
                 .bg(rgba(0xffffff99))
@@ -434,7 +506,7 @@ impl Render for Desktop {
             })
             .children(filters().into_iter().enumerate().map(|(i, label)| {
                 let count = state.counts.get(i).copied();
-                let selected = !self.preferences && self.filter == i;
+                let selected = !self.preferences && self.slot.is_none() && self.filter == i;
                 line()
                     .id(("filter", i))
                     .when(self.collapsed, |d| {
@@ -470,7 +542,7 @@ impl Render for Desktop {
                             }),
                         ))
                     })
-                    .when(i != 4, |d| {
+                    .when(i < 4, |d| {
                         d.child(icon(
                             [
                                 IconName::Inbox,
@@ -505,12 +577,54 @@ impl Render for Desktop {
                         )
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {
+                        this.slot = None;
+                        this.cards.clear();
+                        this.section_panel = None;
                         this.preferences = false;
                         this.filter = i;
                         cx.notify()
                     }))
             }))
-            .child(div().flex_1())
+            .child(
+                div()
+                    .id("extension-slots")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .children(slots.iter().cloned().enumerate().map(|(i, slot)| {
+                        let selected = !self.preferences && self.slot.as_ref() == Some(&slot);
+                        let title = slot.title().to_string();
+                        let hint = title.clone();
+                        line()
+                            .id(("section", i))
+                            .px(inset)
+                            .h(px(40. - 6. * expanded))
+                            .gap_2()
+                            .rounded_lg()
+                            .cursor_pointer()
+                            .tooltip(move |w, c| Tooltip::new(hint.clone()).build(w, c))
+                            .when(selected, |d| d.bg(rgba((self.prefs.accent << 8) | 0x32)))
+                            .hover(|d| d.bg(rgba(0x18233821)))
+                            .child(
+                                Icon::new(slot.glyph())
+                                    .with_size(px(17.))
+                                    .text_color(rgb(self.prefs.accent)),
+                            )
+                            .when(labels > 0., |d| {
+                                d.child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .opacity(labels)
+                                        .child(title),
+                                )
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.open_section(slot.clone(), 0, cx)
+                            }))
+                    })),
+            )
             .child(
                 line()
                     .id("preferences")
@@ -570,6 +684,28 @@ impl Render for Desktop {
                         cx.listener(|this, _, _, cx| cx.open_with_system(&this.prefs.downloads)),
                     ),
             );
+        #[cfg(target_os = "macos")]
+        if self.audio.as_ref().is_some_and(|a| {
+            !state
+                .extensions
+                .packages
+                .iter()
+                .any(|p| p.running && p.id == a.package)
+        }) {
+            self.audio = None;
+        }
+        let wrap = |frame: Div| {
+            #[cfg(target_os = "macos")]
+            if let Some(a) = &self.audio {
+                return div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .child(frame.h_auto().min_h_0().flex_1())
+                    .child(a.bar(cx));
+            }
+            frame
+        };
         let frame = div()
             .size_full()
             .flex()
@@ -584,10 +720,13 @@ impl Render for Desktop {
             })
             .child(sidebar);
         if self.preferences {
-            return frame.child(self.preferences_view(cx));
+            return wrap(frame.child(self.preferences_view(cx)));
+        }
+        if let Some(slot) = &self.slot {
+            return wrap(frame.child(self.section_view(slot, window, cx)));
         }
         if self.filter == 4 {
-            return frame.child(statistics::view(&state, self.prefs.accent));
+            return wrap(frame.child(statistics::view(&state, self.prefs.accent)));
         }
         let rows = &state.rows;
         let query = self.search.read(cx).value().trim().to_lowercase();
@@ -815,7 +954,7 @@ impl Render for Desktop {
             .child(queue)
             .children(inspector)
             .child(footer);
-        frame.child(pane)
+        wrap(frame.child(pane))
     }
 }
 actions!(desktop, [Quit, OpenSettings]);
@@ -856,7 +995,7 @@ fn main() {
             updates.send_modify(|s| s.error = Some(e.to_string()));
         }
     }));
-    let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
+    let app = gpui_kit::application().with_assets(icons::AppAssets);
     let incoming = tx.clone();
     app.on_open_urls(move |urls| {
         for url in urls {
@@ -943,7 +1082,8 @@ fn main() {
                     .detach();
                     let mut changes = state.clone();
                     cx.spawn(async move |view, cx| {
-                        let watched = |s: &Snapshot| (s.counts, s.network, s.port);
+                        let watched =
+                            |s: &Snapshot| (s.counts, s.network, s.port, s.extensions.clone());
                         let mut counts = watched(&changes.borrow());
                         while changes.changed().await.is_ok() {
                             let next = watched(&changes.borrow_and_update());
@@ -968,6 +1108,25 @@ fn main() {
                         state,
                         active_utp: prefs.utp,
                         port_input,
+                        slot: None,
+                        section_panel: None,
+                        cards: vec![],
+                        library_page: (0, false),
+                        library_scroll: ScrollHandle::new(),
+                        #[cfg(target_os = "macos")]
+                        video: None,
+                        #[cfg(target_os = "macos")]
+                        audio: None,
+                        #[cfg(target_os = "macos")]
+                        audio_timer: false,
+                        extension_busy: false,
+                        extension_loading: None,
+                        extension_details: None,
+                        cleaner: None,
+                        extension_tracks: Vec::new(),
+                        extension_page: (0, false),
+                        extension_view: None,
+                        extension_port: None,
                         prefs,
                         root,
                         tab: 0,

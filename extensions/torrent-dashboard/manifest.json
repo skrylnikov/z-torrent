@@ -1,0 +1,20 @@
+{
+  "id": "dev.ztorrent.dashboard",
+  "abi": 1,
+  "route": "/dashboard",
+  "transport": "json",
+  "permissions": [
+    "torrents.read"
+  ],
+  "panel": true,
+  "sidebar": [
+    {
+      "id": "dashboard",
+      "title": {
+        "en": "Torrent Dashboard",
+        "ru": "Обзор торрентов"
+      },
+      "icon": "layout_dashboard"
+    }
+  ]
+}

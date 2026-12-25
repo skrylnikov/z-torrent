@@ -16,6 +16,7 @@ mod nat_pmp;
 mod network;
 mod peer;
 mod pex;
+mod policy;
 mod ports;
 #[cfg(feature = "bench")]
 mod prehash;
@@ -72,6 +73,7 @@ pub(super) struct Native {
     torrents: Mutex<HashMap<usize, Arc<Torrent>>>,
     mutations: tokio::sync::Mutex<()>,
     next_id: AtomicUsize,
+    download_slots: AtomicUsize,
     listen: SocketAddr,
     announce: u16,
     public_incoming: AtomicUsize,
@@ -99,6 +101,14 @@ pub(super) struct Native {
 
 #[derive(Default, serde::Serialize, Deserialize)]
 struct Options {
+    #[serde(default)]
+    policy: policy::Policy,
+    #[serde(skip)]
+    reserved_id: Option<usize>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    labels: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    subfolder: Option<String>,
     peers: Vec<SocketAddr>,
     selected: Option<HashSet<usize>>,
     #[serde(default)]
@@ -136,6 +146,15 @@ impl Native {
     }
 
     pub async fn stop(&self) {
+        let _guard = self.mutations.lock().await;
+        let jobs: Vec<_> = self.torrents.lock().values().cloned().collect();
+        for t in jobs {
+            let limited = t.progress.lock().policy.limits != policy::SeedLimits::default();
+            if limited && let Err(e) = self.save(&t, false) {
+                eprintln!("saving seed limits: {e}")
+            }
+        }
+        drop(_guard);
         #[cfg(feature = "sqlite")]
         if let Err(e) = self.sample(true) {
             eprintln!("saving transfer statistics: {e}")
@@ -318,6 +337,7 @@ impl Native {
             torrents: Mutex::default(),
             mutations: tokio::sync::Mutex::new(()),
             next_id: AtomicUsize::new(0),
+            download_slots: AtomicUsize::new(cfg.download_slots.unwrap_or_default()),
             cancel,
             listen,
             public_incoming: AtomicUsize::new(0),
@@ -413,6 +433,7 @@ impl Native {
         for listener in listeners {
             tokio::spawn(client.clone().listen(listener));
         }
+        client.monitor();
         guard.disarm();
         Ok(client)
     }
@@ -456,17 +477,22 @@ impl Native {
             fs::rename(path.with_extension("part"), path.with_extension("torrent"))?;
         }
         let p = t.progress.lock();
+        let base = if p.subfolder.is_some() {
+            l.base.parent().context("missing category parent")?
+        } else {
+            &l.base
+        };
         let opts = Options {
+            policy: p.policy.clone(),
+            reserved_id: None,
+            labels: p.labels.clone(),
+            subfolder: p.subfolder.clone(),
             peers: manual.to_vec(),
             selected: p.selected.clone(),
             spans: p.spans.clone(),
             strategy: p.strategy(),
-            paused: p.active.is_none(),
-            base: l
-                .base
-                .strip_prefix(&self.root)
-                .unwrap_or(&l.base)
-                .to_owned(),
+            paused: p.active.is_none() && !p.policy.queued,
+            base: base.strip_prefix(&self.root).unwrap_or(base).to_owned(),
         };
         drop(p);
         #[cfg(feature = "sqlite")]
@@ -499,7 +525,11 @@ impl Native {
             );
             &self.root
         };
-        let layout = Layout::parse(&raw, &self.root.join(&opts.base))?;
+        let mut destination = self.root.join(&opts.base);
+        if let Some(subfolder) = &opts.subfolder {
+            destination.push(storage::component(subfolder.as_bytes())?);
+        }
+        let layout = Layout::parse(&raw, &destination)?;
         {
             let torrents = self.torrents.lock();
             if let Some(t) = torrents
@@ -539,7 +569,9 @@ impl Native {
             Some(chunks) => Store::custom(layout, chunks),
             None => Store::open(storage_root, layout, overwrite)?,
         };
-        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let id = opts
+            .reserved_id
+            .unwrap_or_else(|| self.next_id.fetch_add(1, Ordering::Relaxed));
         let mut torrent = Torrent::new(
             id,
             raw,
@@ -551,6 +583,10 @@ impl Native {
         )?;
         torrent.previous = previous.unwrap_or_default();
         let p = torrent.progress.get_mut();
+        p.policy = opts.policy;
+        p.policy.uploaded = previous.unwrap_or_default()[1];
+        p.labels = opts.labels;
+        p.subfolder = opts.subfolder;
         p.picker.ahead.limit = self.read_ahead;
         if !opts.spans.is_empty() {
             ensure!(
@@ -570,10 +606,10 @@ impl Native {
             torrent.track_files()?;
         }
         #[cfg(feature = "sqlite")]
-        if let Some(db) = &self.database {
-            if previous.is_some() {
-                torrent.resume_bits = db.lock().resume(&torrent)?;
-            }
+        if let Some(db) = &self.database
+            && previous.is_some()
+        {
+            torrent.resume_bits = db.lock().resume(&torrent)?;
         }
         if !self.uses_database()
             && let Some(dir) = &self.state
@@ -595,14 +631,22 @@ impl Native {
         }
         let t = Arc::new(torrent);
         if !opts.paused {
-            t.progress.lock().active = Some(t.removed.child_token());
+            if self.download_slots.load(Ordering::Relaxed) > 0 {
+                t.progress.lock().policy.queued = true;
+            } else {
+                t.progress.lock().active = Some(t.removed.child_token());
+            }
         }
         if previous.is_none() {
             self.save(&t, true)?;
         }
         self.torrents.lock().insert(id, t.clone());
         self.events.push(id,"added",json!({"hash":t.store.layout.hash.as_string(),"finished":t.progress.lock().finished(),"paused":opts.paused}));
-        self.launch(&t);
+        if t.progress.lock().policy.queued {
+            self.schedule(false)?;
+        } else {
+            self.launch(&t);
+        }
         Ok(t)
     }
 
@@ -614,7 +658,50 @@ impl Native {
             .context("unknown torrent")
     }
 
-    async fn register(self: &Arc<Self>, cmd: Command, data: &[u8]) -> Result<Arc<Torrent>> {
+    async fn unregister(self: &Arc<Self>, id: usize, delete: bool) -> Result<()> {
+        let _guard = self.mutations.lock().await;
+        let t = self.torrent(id)?;
+        let files = if delete {
+            t.store.payload_paths()?
+        } else {
+            Vec::new()
+        };
+        {
+            let mut jobs = self.torrents.lock();
+            #[cfg(feature = "sqlite")]
+            if let Some(db) = &self.database {
+                db.lock().remove(&t)?;
+            }
+            if !self.uses_database()
+                && let Some(dir) = &self.state
+            {
+                let path = dir.join(t.store.layout.hash.as_string());
+                fs::remove_file(path.with_extension("ztstate"))?;
+                let _ = fs::remove_file(path.with_extension("ztresume"));
+                let _ = fs::remove_file(path.with_extension("torrent"));
+            }
+            jobs.remove(&id);
+        }
+        self.events.push(id, "removed", json!({}));
+        // Wait for ongoing positional writes before the same paths can be reused.
+        let _drain = t.writes.write();
+        t.removed.cancel();
+        self.memory.forget(id);
+        t.notify_state_change();
+        for path in files {
+            fs::remove_file(path)?;
+        }
+        drop(_drain);
+        self.schedule(false)
+    }
+
+    async fn register(
+        self: &Arc<Self>,
+        cmd: Command,
+        data: &[u8],
+        labels: Vec<String>,
+        subfolder: Option<String>,
+    ) -> Result<Arc<Torrent>> {
         match cmd {
             Command::Add {
                 strategy,
@@ -648,6 +735,8 @@ impl Native {
                 );
                 let raw = webseed::merge(raw, url_list.unwrap_or_default())?;
                 let options = Options {
+                    labels,
+                    subfolder,
                     base,
                     peers,
                     strategy: strategy.unwrap_or_default(),
@@ -802,7 +891,7 @@ impl Native {
             }
             Command::Add { .. } | Command::Seed { .. } => {
                 let seed = matches!(cmd, Command::Seed { .. });
-                let t = self.register(cmd, data).await?;
+                let t = self.register(cmd, data, Vec::new(), None).await?;
                 let mut result = t.summary(false);
                 if seed {
                     result["magnet"] = json!(t.store.layout.magnet()?);
@@ -837,30 +926,7 @@ impl Native {
                 upload_bps,
             } => self.limits(download_bps, upload_bps)?,
             Command::Remove { id } => {
-                let _guard = self.mutations.lock().await;
-                let t = self.torrent(id)?;
-                {
-                    let mut jobs = self.torrents.lock();
-                    #[cfg(feature = "sqlite")]
-                    if let Some(db) = &self.database {
-                        db.lock().remove(&t)?;
-                    }
-                    if !self.uses_database()
-                        && let Some(dir) = &self.state
-                    {
-                        let path = dir.join(t.store.layout.hash.as_string());
-                        fs::remove_file(path.with_extension("ztstate"))?;
-                        let _ = fs::remove_file(path.with_extension("ztresume"));
-                        let _ = fs::remove_file(path.with_extension("torrent"));
-                    }
-                    jobs.remove(&id);
-                }
-                self.events.push(id, "removed", json!({}));
-                // Wait for ongoing positional writes before the same paths can be reused.
-                let _drain = t.writes.write();
-                t.removed.cancel();
-                self.memory.forget(id);
-                t.notify_state_change();
+                self.unregister(id, false).await?;
                 json!({})
             }
             Command::Pause { id } | Command::Resume { id } => {
@@ -869,10 +935,15 @@ impl Native {
                 let resume = matches!(cmd, Command::Resume { .. });
                 {
                     let mut p = t.progress.lock();
+                    p.policy.queued = false;
                     if resume {
                         ensure!(p.active.is_none(), "already running");
                         p.error = None;
-                        p.active = Some(t.removed.child_token());
+                        if self.download_slots.load(Ordering::Relaxed) == 0 {
+                            p.active = Some(t.removed.child_token());
+                        } else {
+                            p.policy.queued = true;
+                        }
                     } else if let Some(token) = p.active.take() {
                         token.cancel();
                     }
@@ -884,6 +955,7 @@ impl Native {
                     self.launch(&t);
                 }
                 self.save(&t, false)?;
+                self.schedule(false)?;
                 json!({})
             }
             Command::Critical {

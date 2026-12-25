@@ -95,6 +95,7 @@ impl Settings {
     }
 }
 pub struct Config {
+    pub extensions: Arc<tokio::sync::Mutex<extensions::manager::Manager>>,
     pub root: PathBuf,
     pub current: Mutex<Settings>,
     pub running: Settings,
@@ -103,6 +104,9 @@ pub struct Config {
 impl Config {
     pub fn new(client: &Arc<Client>, root: PathBuf, p: Settings) -> Self {
         Self {
+            extensions: Arc::new(tokio::sync::Mutex::new(extensions::manager::Manager::new(
+                &root,
+            ))),
             root,
             current: Mutex::new(p.clone()),
             forwarding: ports::Forwarding::start(client, p.auto_forward, p.utp),

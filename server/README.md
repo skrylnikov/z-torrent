@@ -130,3 +130,9 @@ The API accepts an Authorization header with a Bearer token equal to the passwor
 GET /api/torrents returns the queue. POST raw bytes to /api/torrents/file or
 a magnet URI to /api/torrents/magnet. POST to /api/torrents/{id}/{action}
 with pause, resume or remove.
+
+## Extensions
+
+Open **Settings → Extensions** to install Transmission or import a local
+`.zext`. See [Extension Host setup](../extensions/README.md) for runtime
+assets, permissions and Sonarr/Radarr configuration.

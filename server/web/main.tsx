@@ -30,6 +30,16 @@ import { atom } from 'nanostores'
 import { useState, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 
+import {
+  Extensions,
+  SectionView,
+  sectionIcons,
+  slotKey,
+  slotTitle,
+  type Slot,
+  Player,
+  type Playback,
+} from './extensions.js'
 import { changeLanguage, language, tr } from './language.js'
 import { bytes, Statistics, Inspector, Preferences, status } from './panels.js'
 import type { Row, Info, Config, Settings as Prefs } from './panels.js'
@@ -47,6 +57,7 @@ function category(r: Row): number {
 }
 
 function App(): React.JSX.Element {
+  const [slots, setSlots] = useState<Slot[]>([])
   const filters = [
     tr('Все торренты', 'All torrents'),
     tr('Загрузки', 'Downloads'),
@@ -62,7 +73,8 @@ function App(): React.JSX.Element {
   const [offline, setOffline] = useState(false)
   const [magnets, setMagnets] = useState(0)
   const [pending, setPending] = useState(0)
-  const [filter, setFilter] = useState(0)
+  const [filter, setFilter] = useState<number | string>(0)
+  const activeSlot = slots.find((slot) => slotKey(slot) === filter)
   const [search, setSearch] = useState('')
   const [uri, setUri] = useState('')
   const [adding, setAdding] = useState(false)
@@ -75,7 +87,11 @@ function App(): React.JSX.Element {
   const [prefs, settings] = useState(false)
   const [folder, openFolder] = useState(false)
   const [config, configure] = useState<Config | null>(null)
+  const [playing, play] = useState<Playback>()
   function logout(): void {
+    play(undefined)
+    setSlots([])
+    setFilter(0)
     queue.set(null)
     setKey('')
     setPassword('')
@@ -146,6 +162,13 @@ function App(): React.JSX.Element {
         if (signal.aborted) return
         if (!queue.get() || offline) await configLoad()
         if (signal.aborted) return
+        if (value.sidebar != null) {
+          const next: Slot[] = value.sidebar
+          setSlots(next)
+          setFilter((old) =>
+            typeof old === 'string' && !next.some((slot) => slotKey(slot) === old) ? 0 : old
+          )
+        }
         queue.set(value)
         setOffline(false)
         if (selected && value.rows.some((r: Row) => r.id === selected)) {
@@ -188,7 +211,8 @@ function App(): React.JSX.Element {
     function onPaste(event: ClipboardEvent): void {
       if (
         !data ||
-        filter === 4 ||
+        typeof filter === 'string' ||
+        filter >= 4 ||
         prefs ||
         adding ||
         remove ||
@@ -300,7 +324,7 @@ function App(): React.JSX.Element {
           return (
             <button
               key={i}
-              title={i === 4 ? name : name + ' · ' + count}
+              title={i >= 4 ? name : name + ' · ' + count}
               className={!prefs && filter === i ? 'active' : ''}
               onClick={() => {
                 setFilter(i)
@@ -312,9 +336,29 @@ function App(): React.JSX.Element {
               {!compact && (
                 <>
                   {name}
-                  {i !== 4 && <span>{count}</span>}
+                  {i < 4 && <span>{count}</span>}
                 </>
               )}
+            </button>
+          )
+        })}
+        {slots.map((slot) => {
+          const name = slotTitle(slot)
+          const Icon = sectionIcons[slot.section.icon]
+          const key = slotKey(slot)
+          return (
+            <button
+              key={key}
+              title={name}
+              className={!prefs && filter === key ? 'active' : ''}
+              onClick={() => {
+                setFilter(key)
+                settings(false)
+                if (innerWidth < 650) collapse(true)
+              }}
+            >
+              <Icon />
+              {!compact && name}
             </button>
           )
         })}
@@ -351,6 +395,13 @@ function App(): React.JSX.Element {
         )}
         {prefs ? (
           <Preferences
+            extensions={
+              <Extensions
+                request={request}
+                play={play}
+                stop={(id) => play((old) => (old?.id === id ? undefined : old))}
+              />
+            }
             language={currentLanguage}
             onLanguageChange={(next) => {
               changeLanguage(next)
@@ -361,6 +412,19 @@ function App(): React.JSX.Element {
             save={save}
             close={() => settings(false)}
             probe={async () => (await (await request('probe', '')).json()).join(' · ')}
+          />
+        ) : activeSlot ? (
+          <SectionView
+            updatePlaylist={play}
+            key={slotKey(activeSlot) + currentLanguage}
+            slot={activeSlot}
+            request={request}
+            play={play}
+            title={slotTitle(activeSlot)}
+            compact={compact}
+            toggle={() => collapse(!compact)}
+            query={search}
+            searchBox={compact ? searchBox : null}
           />
         ) : filter === 4 ? (
           <Statistics totals={data.statistics[0]} samples={data.statistics[1]} />
@@ -377,7 +441,7 @@ function App(): React.JSX.Element {
               >
                 {compact ? <PanelLeftOpen /> : <PanelLeftClose />}
               </button>
-              <h1>{filters[filter]}</h1>
+              <h1>{filters[typeof filter === 'number' ? filter : 0]}</h1>
               {compact && searchBox}
               <button title={tr('Magnet из буфера', 'Paste magnet')} onClick={() => void paste()}>
                 <Copy />
@@ -601,6 +665,13 @@ function App(): React.JSX.Element {
           {tr('Убрать', 'Remove')}
         </Button>
       </Modal>
+      {playing && (
+        <Player
+          key={playing.tracks[playing.index].url}
+          session={playing}
+          close={() => play(undefined)}
+        />
+      )}
     </main>
   )
 }

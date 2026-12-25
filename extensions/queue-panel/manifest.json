@@ -1,0 +1,20 @@
+{
+  "id": "dev.ztorrent.queue",
+  "abi": 1,
+  "route": "/queue",
+  "transport": "json",
+  "permissions": [
+    "torrents.read"
+  ],
+  "panel": true,
+  "sidebar": [
+    {
+      "id": "queue",
+      "title": {
+        "en": "Download queue",
+        "ru": "Очередь загрузок"
+      },
+      "icon": "list"
+    }
+  ]
+}

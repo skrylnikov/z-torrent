@@ -1,0 +1,21 @@
+{
+  "id": "dev.ztorrent.disk",
+  "abi": 1,
+  "route": "/disk",
+  "transport": "json",
+  "permissions": [
+    "torrents.read"
+  ],
+  "panel": true,
+  "sidebar": [
+    {
+      "id": "disk",
+      "title": {
+        "en": "Disk Analyzer",
+        "ru": "Анализ диска"
+      },
+      "icon": "chart_pie"
+    }
+  ],
+  "file_types": true
+}

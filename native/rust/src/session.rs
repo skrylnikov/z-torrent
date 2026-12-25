@@ -245,6 +245,7 @@ struct Config {
     nat_pmp_gateway: Option<std::net::SocketAddrV4>,
     peer_limit: Option<usize>,
     upload_slots: Option<usize>,
+    download_slots: Option<usize>,
     workers: Option<usize>,
     download_bps: Option<NonZeroU32>,
     upload_bps: Option<NonZeroU32>,
@@ -476,8 +477,8 @@ impl Client {
             "memory and fast_resume options require native engine"
         );
         ensure!(
-            !use_rqbit || cfg.upload_slots.is_none(),
-            "upload_slots requires native engine"
+            !use_rqbit || (cfg.upload_slots.is_none() && cfg.download_slots.is_none()),
+            "upload_slots and download_slots require native engine"
         );
         ensure!(
             !use_rqbit || cfg.ut_pex.is_none(),

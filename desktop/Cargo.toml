@@ -1,10 +1,17 @@
 [package]
 name = "z-torrent-desktop"
-version = "0.2.2"
+version = "0.3.0"
 edition = "2024"
 publish = false
 
 [dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+id3 = "1"
+axum = { version = "0.8", default-features = false, features = ["http1","tokio"] }
+async-stream = "0.3"
+getrandom = "0.4"
+sha2 = "0.11"
+base64 = "0.23"
 sys-locale = "0.3"
 gpui-kit = "1.1.0"
 # Keep GPUI SVGs available when a debug preview leaves the build machine.
@@ -14,7 +21,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 url = "2"
-tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "process", "io-util"] }
 ztorrent-rust = { path = "../native/rust", features = ["sqlite"] }
 
 [profile.dev]
@@ -28,6 +35,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("qnx"))'
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
+objc2-core-media = { version = "0.3", default-features = false, features = ["CMTime", "objc2"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSGraphics", "NSResponder", "NSView", "NSVisualEffectView", "NSWindow", "NSWorkspace", "block2", "objc2-uniform-type-identifiers"] }
 raw-window-handle = "0.6"
 block2 = "0.6"

@@ -1,0 +1,31 @@
+{
+  "id": "dev.ztorrent.media",
+  "abi": 1,
+  "route": "/media",
+  "transport": "json",
+  "permissions": [
+    "torrents.read"
+  ],
+  "panel": true,
+  "media": true,
+  "sidebar": [
+    {
+      "id": "movies",
+      "title": {
+        "en": "Movies",
+        "ru": "Фильмы"
+      },
+      "icon": "film",
+      "view": "video"
+    },
+    {
+      "id": "music",
+      "title": {
+        "en": "Music",
+        "ru": "Музыка"
+      },
+      "icon": "music",
+      "view": "audio"
+    }
+  ]
+}

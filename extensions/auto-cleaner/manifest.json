@@ -1,0 +1,21 @@
+{
+  "id": "dev.ztorrent.cleaner",
+  "abi": 1,
+  "route": "/cleaner",
+  "transport": "json",
+  "permissions": [
+    "torrents.read"
+  ],
+  "panel": true,
+  "sidebar": [
+    {
+      "id": "cleaner",
+      "title": {
+        "en": "Auto Cleaner",
+        "ru": "Автоочистка"
+      },
+      "icon": "brush_cleaning"
+    }
+  ],
+  "automation": "cleaner"
+}

@@ -15,6 +15,7 @@ export type Row = {
   seeds: number
   lifetime: [number, number]
   uploaded: number
+  queued: boolean
   paused: boolean
   finished: boolean
   error: string | null
@@ -56,6 +57,7 @@ export function bytes(n: number): string {
 }
 export function status(r: Row): string {
   if (r.error) return tr('Ошибка', 'Error')
+  if (r.queued) return tr('В очереди', 'Queued')
   if (r.paused) return tr('На паузе', 'Paused')
   if (r.finished) {
     if (r.up) return tr('Раздаётся', 'Seeding')
@@ -216,6 +218,7 @@ export function Inspector({
   )
 }
 export function Preferences({
+  extensions,
   language,
   onLanguageChange,
   config,
@@ -223,6 +226,7 @@ export function Preferences({
   probe,
   close,
 }: {
+  extensions: React.JSX.Element
   language: 'ru' | 'en'
   onLanguageChange: (language: 'ru' | 'en') => void
   config: Config
@@ -302,6 +306,7 @@ export function Preferences({
             )}
           </div>
         </div>
+        {extensions}
         <h2>{tr('Новые загрузки', 'New downloads')}</h2>
         <label>
           {config.dir}/

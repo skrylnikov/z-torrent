@@ -170,3 +170,9 @@ HLSL source and compiles each shader once using D3DCompile on Windows.
 Run `python3 windows-preview.py --package` to check the HLSL source and D3DCompile import
 before packaging. Include the renderer Apache license with the archive.
 On Windows check %LOCALAPPDATA%\\z-torrent\\startup.log for “Window opened”.
+
+## Extensions
+
+Open **Settings → Extensions** to install Transmission or import a local
+`.zext`. See [Extension Host setup](../extensions/README.md) for runtime
+assets, permissions and Sonarr/Radarr configuration.

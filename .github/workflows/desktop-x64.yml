@@ -7,6 +7,7 @@ on:
     paths:
       - 'desktop/**'
       - 'native/rust/**'
+      - extensions/**
       - '.github/workflows/desktop-x64.yml'
 
 permissions:

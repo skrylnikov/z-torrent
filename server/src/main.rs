@@ -1,3 +1,5 @@
+#[path = "../../extensions/bridge.rs"]
+mod extensions;
 macro_rules! tr {
     ($ru:literal, $en:literal) => {
         if crate::russian() { $ru } else { $en }
@@ -44,7 +46,10 @@ use settings::{Config, Settings};
 type Session = State<Arc<Client>>;
 type Failure = (StatusCode, String);
 
-async fn list(State(client): Session) -> Json<Value> {
+async fn list(
+    State(client): Session,
+    axum::Extension(config): axum::Extension<Arc<Config>>,
+) -> Json<Value> {
     let rows: Vec<_> = client
         .torrents()
         .into_iter()
@@ -56,12 +61,17 @@ async fn list(State(client): Session) -> Json<Value> {
                 "name": s.name, "size": s.total_bytes,
                 "done": s.progress_bytes, "down": s.download_bps, "up": s.upload_bps,
                 "peers": s.peers, "seeds": s.seeds, "uploaded": s.uploaded_bytes,"lifetime":s.lifetime,
-                "paused": s.paused, "finished": s.finished, "error": s.error
+                "paused": s.paused, "queued":s.queued, "finished": s.finished, "error": s.error
             }))
         })
         .collect();
+    let sidebar = config
+        .extensions
+        .try_lock()
+        .ok()
+        .map(|manager| manager.sidebar());
     Json(
-        json!({"statistics":client.statistics(),"rows":rows,"nodes":client.dht_nodes(),"port":client.local_addr().port()}),
+        json!({"sidebar":sidebar,"statistics":client.statistics(),"rows":rows,"nodes":client.dht_nodes(),"port":client.local_addr().port()}),
     )
 }
 
@@ -114,6 +124,56 @@ async fn change(
     Ok(StatusCode::NO_CONTENT)
 }
 
+async fn extension_list(
+    axum::Extension(config): axum::Extension<Arc<Config>>,
+) -> Json<extensions::manager::View> {
+    Json(config.extensions.lock().await.view())
+}
+
+async fn extension_action(
+    State(client): Session,
+    axum::Extension(config): axum::Extension<Arc<Config>>,
+    body: Bytes,
+) -> Result<Json<Value>, Failure> {
+    let action = serde_json::from_slice(&body).map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            "Invalid extension action".to_string(),
+        )
+    })?;
+    manage(&client, &config, action).await
+}
+
+async fn extension_upload(
+    State(client): Session,
+    axum::Extension(config): axum::Extension<Arc<Config>>,
+    body: Bytes,
+) -> Result<Json<Value>, Failure> {
+    manage(
+        &client,
+        &config,
+        extensions::manager::Action::Import(body.to_vec()),
+    )
+    .await
+}
+
+async fn manage(
+    client: &Arc<Client>,
+    config: &Config,
+    action: extensions::manager::Action,
+) -> Result<Json<Value>, Failure> {
+    let mut manager = config.extensions.lock().await;
+    let reply = manager
+        .apply(client, action)
+        .await
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    let state = manager.view();
+    drop(manager);
+    Ok(Json(
+        json!({"state":state,"password":reply.password,"panel":reply.panel,"tracks":reply.tracks,"page":reply.page,"more":reply.more}),
+    ))
+}
+
 fn app(client: Arc<Client>, password: String, config: Arc<Config>) -> Router {
     let token = format!("Bearer {password}");
     Router::new()
@@ -124,8 +184,15 @@ fn app(client: Arc<Client>, password: String, config: Arc<Config>) -> Router {
             get(settings::get_settings).post(settings::save),
         )
         .route("/api/torrents/{id}/files/{index}", get(inspect::download))
+        .route(
+            "/api/extensions",
+            get(extension_list).post(extension_action),
+        )
+        .route(
+            "/api/extensions/package",
+            post(extension_upload).layer(DefaultBodyLimit::max(10 << 20)),
+        )
         .route("/api/probe", post(settings::probe))
-        .layer(axum::Extension(config))
         .route("/api/torrents/{id}/{action}", post(change))
         .route_layer(middleware::from_fn(|req: Request, next: Next| {
             let ru = req
@@ -156,8 +223,45 @@ fn app(client: Arc<Client>, password: String, config: Arc<Config>) -> Router {
                 Ok(response)
             }
         }))
+        .route("/media/{token}", get(playback))
+        .route("/media/{token}/cover", get(artwork))
+        .layer(axum::Extension(config))
         .fallback_service(ServeDir::new("web/dist"))
         .with_state(client)
+}
+
+async fn artwork(
+    axum::Extension(config): axum::Extension<Arc<Config>>,
+    Path(token): Path<String>,
+) -> Result<Response, StatusCode> {
+    let source = config
+        .extensions
+        .lock()
+        .await
+        .player
+        .artwork(&token)
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let bytes = source.load().await.ok_or(StatusCode::NOT_FOUND)?;
+    Ok(Response::builder()
+        .header("content-type", "image/jpeg")
+        .header("cache-control", "private, no-store")
+        .header("cross-origin-resource-policy", "same-origin")
+        .body(axum::body::Body::from(bytes))
+        .unwrap())
+}
+
+async fn playback(
+    axum::Extension(config): axum::Extension<Arc<Config>>,
+    Path(token): Path<String>,
+    method: axum::http::Method,
+    headers: axum::http::HeaderMap,
+) -> Result<Response, StatusCode> {
+    config
+        .extensions
+        .lock()
+        .await
+        .player
+        .serve(&token, method, headers)
 }
 
 async fn shutdown() {
@@ -197,6 +301,7 @@ async fn main() -> anyhow::Result<()> {
         .collect::<Result<Vec<_>, _>>()?;
     let client = Arc::new(
         Client::builder()
+            .download_slots(extensions::download_slots())
             .listen(([0, 0, 0, 0], p.port).into())
             .utp(p.utp)
             .dht(p.dht)
@@ -211,10 +316,18 @@ async fn main() -> anyhow::Result<()> {
     );
     p.apply(&root, &client)?;
     let config = Arc::new(Config::new(&client, root, p));
+    config.extensions.lock().await.restore(&client).await;
+    let background = tokio::spawn(extensions::manager::Manager::background(
+        config.extensions.clone(),
+        client.clone(),
+    ));
     println!("Z-Torrent listening on {}", listener.local_addr()?);
     let result = axum::serve(listener, app(client.clone(), password, config.clone()))
         .with_graceful_shutdown(shutdown())
         .await;
+    background.abort();
+    let _ = background.await;
+    config.extensions.lock().await.shutdown().await;
     if let Some(c) = Arc::into_inner(config) {
         c.forwarding.shutdown().await;
     }

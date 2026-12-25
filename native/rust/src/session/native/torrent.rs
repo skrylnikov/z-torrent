@@ -19,6 +19,9 @@ pub(super) struct Traffic {
 }
 
 pub(super) struct Progress {
+    pub policy: policy::Policy,
+    pub labels: Vec<String>,
+    pub subfolder: Option<String>,
     pub selected: Option<HashSet<usize>>,
     pub verified: Vec<bool>,
     pub bits: Vec<u8>,
@@ -160,6 +163,9 @@ impl Torrent {
         let l = &store.layout;
         let n = l.count();
         let mut p = Progress {
+            policy: policy::Policy::default(),
+            labels: Vec::new(),
+            subfolder: None,
             selected: None,
             verified: vec![false; n],
             bits: vec![0; n.div_ceil(8)],
@@ -252,6 +258,8 @@ impl Torrent {
         let l = &self.store.layout;
         let state = if p.error.is_some() {
             "error"
+        } else if p.policy.queued {
+            "queued"
         } else if p.active.is_none() {
             "paused"
         } else {

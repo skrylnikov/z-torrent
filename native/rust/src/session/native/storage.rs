@@ -357,6 +357,46 @@ pub(super) struct Store {
 }
 
 impl Store {
+    // Preflight every entry before unregistering the job. Never walk or remove directories.
+    pub(super) fn payload_paths(&self) -> Result<Vec<PathBuf>> {
+        ensure!(
+            self.chunks.is_none() && self.layout.files.len() == self.files.len(),
+            "expected disk storage"
+        );
+        self.layout
+            .files
+            .iter()
+            .zip(&self.files)
+            .map(|(entry, open)| {
+                let path = self.layout.folder.join(&entry.path);
+                let parent = path.parent().context("missing payload parent")?;
+                ensure!(
+                    parent.canonicalize()? == parent,
+                    "redirected payload parent"
+                );
+                let current = OpenOptions::new()
+                    .read(true)
+                    .custom_flags(OPEN_FLAGS)
+                    .open(&path)?;
+                #[cfg(unix)]
+                {
+                    let (a, b) = (open.metadata()?, current.metadata()?);
+                    ensure!(
+                        b.is_file() && a.dev() == b.dev() && a.ino() == b.ino(),
+                        "payload was replaced"
+                    );
+                }
+                #[cfg(windows)]
+                {
+                    let (a, b, _) = super::windows::info(open)?;
+                    let (c, d, _) = super::windows::info(&current)?;
+                    ensure!((a, b) == (c, d), "payload was replaced");
+                }
+                Ok(path)
+            })
+            .collect()
+    }
+
     pub fn custom(layout: Layout, chunks: chunks::Chunks) -> Self {
         Self {
             layout,

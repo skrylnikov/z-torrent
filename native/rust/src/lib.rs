@@ -46,6 +46,7 @@ mod direct;
 pub use anyhow::Error;
 pub use session::Version;
 pub use session::native::api::{
-    Activity, AddOptions, Client, ClientBuilder, Connection, FileInfo, PortMapping, Status,
-    Torrent, TorrentInfo, TorrentSource, TrackerFailure, TrackerState,
+    Activity, AddOptions, Client, ClientBuilder, Connection, FileInfo, MagnetLookup, PortMapping,
+    ResolvedMagnet, SeedLimits, Status, Torrent, TorrentInfo, TorrentSource, TrackerFailure,
+    TrackerState, file_byte_range,
 };

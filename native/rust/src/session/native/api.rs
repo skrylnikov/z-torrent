@@ -26,6 +26,12 @@ impl ClientBuilder {
         self
     }
 
+    /// Maximum concurrent payload downloads. Zero leaves concurrency unrestricted.
+    pub fn download_slots(mut self, slots: usize) -> Self {
+        self.0.download_slots = Some(slots);
+        self
+    }
+
     /// Allow restoring downloads in these previously chosen canonical directories.
     pub fn download_roots(mut self, paths: Vec<PathBuf>) -> Self {
         self.0.download_roots = paths;
@@ -208,6 +214,11 @@ impl Client {
         ClientBuilder::default()
     }
 
+    /// Current destination for new downloads.
+    pub fn download_directory(&self) -> PathBuf {
+        self.0.root.join(&*self.0.download_dir.lock())
+    }
+
     /// Select a directory for subsequent downloads without moving existing files.
     pub fn set_download_dir(&self, path: impl AsRef<Path>) -> Result<()> {
         let path = path.as_ref().canonicalize()?;
@@ -270,6 +281,19 @@ impl Client {
         source: impl Into<TorrentSource<'a>>,
         options: AddOptions,
     ) -> Result<Torrent> {
+        self.add_labeled(source, options, Vec::new(), None).await
+    }
+
+    /// Set initial labels as part of registration. Existing jobs keep their labels.
+    /// An optional single folder name is relative to the configured download directory.
+    pub async fn add_labeled<'a>(
+        &self,
+        source: impl Into<TorrentSource<'a>>,
+        options: AddOptions,
+        labels: Vec<String>,
+        subfolder: Option<String>,
+    ) -> Result<Torrent> {
+        validate_labels(&labels)?;
         let (magnet, raw) = match source.into() {
             TorrentSource::Magnet(uri) => (Some(uri.to_owned()), &[][..]),
             TorrentSource::Metainfo(raw) => {
@@ -289,7 +313,7 @@ impl Client {
             strategy: None,
             url_list: None,
         };
-        Ok(self.handle(self.0.register(cmd, raw).await?.id))
+        Ok(self.handle(self.0.register(cmd, raw, labels, subfolder).await?.id))
     }
 
     /// Read a .torrent file from disk and start a download.
@@ -322,7 +346,7 @@ impl Client {
             piece_length: None,
             url_list: None,
         };
-        Ok(self.handle(self.0.register(cmd, &[]).await?.id))
+        Ok(self.handle(self.0.register(cmd, &[], Vec::new(), None).await?.id))
     }
 
     /// Cancel transfers, checkpoint persistent state and stop port mapping.
@@ -386,6 +410,8 @@ pub struct Status {
     pub seeds: usize,
     /// All selected pieces have been verified.
     pub finished: bool,
+    /// Transfer is waiting for a download slot.
+    pub queued: bool,
     /// Transfer is paused.
     pub paused: bool,
 }
@@ -459,7 +485,52 @@ pub struct Activity {
     pub connections: Vec<Connection>,
 }
 
+fn validate_labels(labels: &[String]) -> Result<()> {
+    ensure!(
+        labels.len() <= 64
+            && labels.iter().all(|label| !label.trim().is_empty()
+                && label.len() <= 256
+                && !label.chars().any(char::is_control)),
+        "invalid torrent labels"
+    );
+    Ok(())
+}
+
 impl Torrent {
+    /// Categories persisted alongside the torrent's selection and pause state.
+    pub fn labels(&self) -> Result<Vec<String>> {
+        Ok(self.job()?.progress.lock().labels.clone())
+    }
+
+    /// Replace all labels, rolling back if the session cannot save them.
+    pub async fn set_labels(&self, labels: Vec<String>) -> Result<()> {
+        validate_labels(&labels)?;
+        let session = self.session()?;
+        let _guard = session.mutations.lock().await;
+        let job = session.torrent(self.id)?;
+        let previous = std::mem::replace(&mut job.progress.lock().labels, labels);
+        if let Err(error) = session.save(&job, false) {
+            job.progress.lock().labels = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    /// Numeric identifier valid for this session only.
+    pub fn session_id(&self) -> usize {
+        self.id
+    }
+
+    /// Download directory before any multi-file torrent subdirectory.
+    pub fn download_directory(&self) -> Result<PathBuf> {
+        Ok(self.job()?.store.layout.base.clone())
+    }
+
+    /// Number of payload entries without copying the complete file list.
+    pub fn file_count(&self) -> Result<usize> {
+        Ok(self.job()?.store.layout.files.len())
+    }
+
     /// Return the info hash without copying the file and tracker lists.
     pub fn info_hash(&self) -> Result<String> {
         Ok(self.job()?.store.layout.hash.as_string())
@@ -594,7 +665,8 @@ impl Torrent {
                 })
                 .count(),
             finished: p.finished(),
-            paused: p.active.is_none(),
+            queued: p.policy.queued,
+            paused: p.active.is_none() && !p.policy.queued,
         })
     }
 
@@ -708,4 +780,147 @@ impl Torrent {
     pub async fn remove(&self) -> Result<()> {
         self.control(Command::Remove { id: self.id }).await
     }
+}
+
+pub use super::policy::SeedLimits;
+
+/// Metadata lookup reserved in this session but not yet writing payload files.
+pub struct MagnetLookup {
+    id: usize,
+    hash: String,
+    name: String,
+    uri: String,
+    session: Weak<Native>,
+    options: super::Options,
+}
+
+/// Resolved metainfo waiting for the caller's final selection and queue settings.
+pub struct ResolvedMagnet(MagnetLookup, Vec<u8>);
+
+impl MagnetLookup {
+    /// Reserved ID, stable across metadata resolution.
+    pub fn session_id(&self) -> usize {
+        self.id
+    }
+    /// Parsed info hash.
+    pub fn info_hash(&self) -> &str {
+        &self.hash
+    }
+    /// Display name or hash when no name was supplied.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Resolve metadata without holding the session mutation lock.
+    pub async fn resolve(mut self) -> Result<ResolvedMagnet> {
+        let session = self.session.upgrade().context("session closed")?;
+        let (raw, peer, files) = session.resolve(&self.uri, &[]).await?;
+        self.options.peers = peer.into_iter().collect();
+        self.options.selected = files.map(|v| v.into_iter().collect());
+        Ok(ResolvedMagnet(self, raw))
+    }
+}
+
+impl ResolvedMagnet {
+    /// Register the resolved torrent using the ID reserved before lookup.
+    pub async fn register(
+        self,
+        paused: bool,
+        labels: Vec<String>,
+        limits: SeedLimits,
+        rank: i64,
+    ) -> Result<Torrent> {
+        validate_labels(&labels)?;
+        limits.validate()?;
+        let Self(lookup, raw) = self;
+        let session = lookup.session.upgrade().context("session closed")?;
+        let mut opts = lookup.options;
+        opts.labels = labels;
+        opts.paused = paused;
+        opts.policy.limits = limits;
+        opts.policy.rank = rank;
+        let job = session.add(raw, opts, false, false, None).await?;
+        Ok(Torrent {
+            id: job.id,
+            session: lookup.session,
+        })
+    }
+}
+
+impl Client {
+    /// Validate a magnet, capture the destination and reserve a stable session ID.
+    pub fn prepare_magnet(&self, uri: String, subfolder: Option<String>) -> Result<MagnetLookup> {
+        ensure!(uri.starts_with("magnet:?"), "expected magnet URI");
+        let m = super::Magnet::parse(&uri)?;
+        let hash = m
+            .as_id20()
+            .or_else(|| m.as_id32().map(super::v2::swarm))
+            .context("missing info hash")?
+            .as_string();
+        let id = self.0.next_id.fetch_add(1, Ordering::Relaxed);
+        Ok(MagnetLookup {
+            id,
+            name: m.name.unwrap_or_else(|| hash.clone()),
+            hash,
+            uri,
+            session: Arc::downgrade(&self.0),
+            options: super::Options {
+                base: self.0.download_dir.lock().clone(),
+                subfolder,
+                reserved_id: Some(id),
+                ..Default::default()
+            },
+        })
+    }
+
+    /// Maximum concurrent downloads. Zero leaves concurrency unrestricted.
+    pub async fn set_download_slots(&self, slots: usize) -> Result<()> {
+        let _guard = self.0.mutations.lock().await;
+        self.0.download_slots.store(slots, Ordering::Relaxed);
+        self.0.schedule(false)
+    }
+}
+
+impl Torrent {
+    /// Return the seeding limits, active seed seconds, queue rank and waiting state.
+    pub fn transfer_policy(&self) -> Result<(SeedLimits, u64, i64, bool)> {
+        let t = self.job()?;
+        let p = t.progress.lock();
+        Ok((
+            p.policy.limits,
+            p.policy.seeded,
+            p.policy.rank,
+            p.policy.queued,
+        ))
+    }
+
+    /// Change the persisted seeding policy and download queue order.
+    pub async fn set_transfer_policy(&self, limits: SeedLimits, rank: i64) -> Result<()> {
+        limits.validate()?;
+        let session = self.session()?;
+        let _guard = session.mutations.lock().await;
+        let t = session.torrent(self.id)?;
+        let old = {
+            let mut p = t.progress.lock();
+            let old = p.policy.clone();
+            p.policy.limits = limits;
+            p.policy.rank = rank;
+            old
+        };
+        if let Err(e) = session.save(&t, false) {
+            t.progress.lock().policy = old;
+            return Err(e);
+        }
+        session.schedule(false)
+    }
+
+    /// Unregister and unlink the verified payload paths, leaving unrelated files intact.
+    pub async fn remove_with_files(&self) -> Result<()> {
+        self.session()?.unregister(self.id, true).await
+    }
+}
+
+/// Resolve a single HTTP byte range into an exclusive span within a file.
+pub fn file_byte_range(header: &str, size: usize) -> Option<std::ops::Range<usize>> {
+    super::http::range(header, size)
 }

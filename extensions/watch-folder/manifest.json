@@ -1,0 +1,21 @@
+{
+  "id": "dev.ztorrent.watch",
+  "abi": 1,
+  "route": "/watch",
+  "transport": "json",
+  "permissions": [
+    "torrents.read"
+  ],
+  "panel": true,
+  "sidebar": [
+    {
+      "id": "watch",
+      "title": {
+        "en": "Watch Folder",
+        "ru": "Папка импорта"
+      },
+      "icon": "folder_input"
+    }
+  ],
+  "automation": "watch"
+}

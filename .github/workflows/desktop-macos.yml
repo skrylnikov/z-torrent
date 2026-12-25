@@ -5,12 +5,14 @@ on:
     paths:
       - 'desktop/**'
       - 'native/rust/**'
+      - extensions/**
       - '.github/workflows/desktop-macos.yml'
   workflow_dispatch:
   pull_request:
     paths:
       - 'desktop/**'
       - 'native/rust/**'
+      - extensions/**
       - '.github/workflows/desktop-macos.yml'
 
 permissions:
