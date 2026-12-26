@@ -1,6 +1,6 @@
 [package]
 name = "z-torrent-desktop"
-version = "0.3.3"
+version = "0.3.4"
 edition = "2024"
 publish = false
 
@@ -29,6 +29,7 @@ tempfile = "3"
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("qnx"))'] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+rustix = { version = "1", features = ["process"] }
 objc2 = "0.6"
 objc2-core-media = { version = "0.3", default-features = false, features = ["CMTime", "objc2"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSGraphics", "NSResponder", "NSView", "NSVisualEffectView", "NSWindow", "NSWorkspace", "block2", "objc2-uniform-type-identifiers"] }

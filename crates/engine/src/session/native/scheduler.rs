@@ -154,6 +154,10 @@ pub(super) struct Picker {
 }
 
 impl Picker {
+    pub fn in_flight(&self, index: usize) -> bool {
+        self.flights.contains_key(&index)
+    }
+
     pub fn new(count: usize, strategy: Strategy) -> Self {
         Self {
             flights: HashMap::new(),

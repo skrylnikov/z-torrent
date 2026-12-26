@@ -13,8 +13,13 @@ loads a new process. HTTP integrations such as Transmission keep a dedicated
 process and a configurable loopback port per enabled integration.
 
 Use a current host with support for `--panel`. A bundled host can serve panels
-alongside an older installed RPC runtime. Desktop streams media through a
-shared OS-assigned loopback port. AVI playback may also open a temporary
+alongside an older installed RPC runtime. Without a bundled host, the manager
+recognizes the legacy RPC password error on panel startup and downloads a
+checksum-verified panel host from the pinned release. It saves the new host
+selection after a valid response and leaves the RPC host in place.
+
+Desktop streams media through a
+shared OS-assigned loopback port. AVI and MKV playback may also open a temporary
 loopback stream for transcoding.
 
 1. While disabled, choose a free port and grant download management for Sonarr
@@ -98,9 +103,12 @@ only. Each batch is ordered alphabetically. Playback advances through loaded mus
   seeking, skipping, collapsing and closing.
 - macOS and Web keep music controls at the bottom of the main window.
   macOS embeds AVKit in the main window. Back stops playback and returns to the library.
-  AVI requires ffmpeg and ffprobe under /opt/homebrew/bin or /usr/local/bin.
-  A private loopback HLS stream converts requested six-second segments to H.264
-  and stereo AAC in memory. Closing the player shuts down the stream.
+  AVI and MKV require ffmpeg and ffprobe under /opt/homebrew/bin or /usr/local/bin.
+  A private loopback HLS stream converts requested two-second segments to H.264
+  and stereo AAC in memory. A seek more than a minute away cancels conversion
+  of distant segments. The title bar shows the requested segment and elapsed
+  wait time during a seek, including when AVKit pauses playback. Retry rebuilds
+  the stream at the pending segment or the last reported playback position. Closing the player shuts down the stream.
 - Windows and Linux open the selected stream in the default browser.
 - Decoding depends on installed system or browser codecs. The catalog recognizes AVI, MP4, M4V, MOV, WebM, MKV, MP3, M4A,
   FLAC, OGG, Opus, WAV and AAC.
@@ -141,7 +149,7 @@ python3 -B extensions/media_smoke.py
 # With a built Web UI and Playwright Chromium, measure click to first frame,
 # seek to 16 s and waiting events outside startup and seek on a local web seed.
 python3 -B extensions/media_smoke.py --chromium
-# macOS only, tests embedded MP4 and AVI playback, seeking, teardown and music
+# macOS only, tests embedded MP4, MKV and AVI and MKV playback, seeking, teardown and music
 (cd apps/desktop && cargo build --locked --example media_smoke)
 python3 -B extensions/media_smoke.py --avkit
 ```

@@ -36,6 +36,8 @@ impl SlotDisplay for engine::Slot {
 
 #[derive(Clone)]
 pub struct Card {
+    #[cfg(target_os = "macos")]
+    pub session_id: usize,
     pub mime: &'static str,
     pub label: String,
     pub detail: String,
@@ -50,7 +52,7 @@ impl Desktop {
         package: String,
         title: String,
         url: &str,
-        avi: bool,
+        mime: &str,
         window: &Window,
         cx: &mut Context<Self>,
     ) {
@@ -63,26 +65,35 @@ impl Desktop {
         };
         // SAFETY: the window lends its NSView for this main-thread event.
         let parent = unsafe { raw.ns_view.cast::<objc2_app_kit::NSView>().as_ref() };
-        match crate::player::Video::attach(parent, package, title, url, avi) {
+        match crate::player::Video::attach(parent, package, title, url, mime) {
             Ok(video) => {
                 self.audio = None;
+                let session = Arc::downgrade(&video.session);
                 self.video = Some(video);
                 let url = url.to_owned();
                 let executor = cx.background_executor().clone();
                 cx.spawn(async move |view, cx| {
-                    for _ in 0..120 {
+                    let mut reported = false;
+                    while session.upgrade().is_some() {
                         executor.timer(std::time::Duration::from_millis(500)).await;
                         if !view
-                            .update(cx, |this, _| {
-                                let Some(video) = this.video.as_ref().filter(|v| v.source == url)
+                            .update(cx, |this, cx| {
+                                let Some(video) =
+                                    this.video.as_mut().filter(|_| session.upgrade().is_some())
                                 else {
                                     return false;
                                 };
-                                let Some(seconds) = video.duration() else {
-                                    return true;
-                                };
-                                let _ = this.tx.send(Command::MediaDuration(url.clone(), seconds));
-                                false
+                                let state = video.poll();
+                                if state != video.state {
+                                    video.state = state;
+                                    cx.notify();
+                                }
+                                if !reported && let Some(seconds) = video.duration() {
+                                    let _ =
+                                        this.tx.send(Command::MediaDuration(url.clone(), seconds));
+                                    reported = true;
+                                }
+                                true
                             })
                             .unwrap_or(false)
                         {
@@ -112,7 +123,7 @@ impl Desktop {
                 slot.package.clone(),
                 current.label.clone(),
                 &current.url.clone(),
-                current.mime == "video/x-msvideo",
+                current.mime,
                 _window,
                 cx,
             );

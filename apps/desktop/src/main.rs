@@ -176,6 +176,8 @@ mod shell;
 mod sidebar;
 actions!(desktop, [Quit, OpenSettings]);
 fn main() {
+    #[cfg(target_os = "macos")]
+    system::raise_file_limit();
     apply_language(Language::System);
     #[cfg(windows)]
     windows_startup::init();

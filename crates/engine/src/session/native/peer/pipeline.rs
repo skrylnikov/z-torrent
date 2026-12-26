@@ -142,6 +142,7 @@ pub(in crate::session::native) type Verified = Vec<usize>;
 #[derive(Default)]
 pub(super) struct Pipeline {
     pieces: Vec<Download>,
+    seen_demand: usize,
     pub(super) draining: bool,
     pub(super) pending: usize,
     window: scheduler::Window,
@@ -203,15 +204,34 @@ impl Pipeline {
             max_pieces = 2;
         }
         while self.pending < self.window.target() {
-            if self
+            let needs_piece = self
                 .pieces
                 .last()
-                .is_none_or(|p| p.requested == p.len.div_ceil(BLOCK))
+                .is_none_or(|p| p.requested == p.len.div_ceil(BLOCK));
+            // Check once per blocked playback read, not once per block. Keep
+            // the partial download and outstanding replies while serving the seek.
+            let interrupt = if !needs_piece
+                && self.pieces.len() == 1
+                && !self.draining
+                && self.checks.is_empty()
             {
-                if self.draining || self.pieces.len() >= max_pieces {
+                let demand = t.playback_demands.load(Relaxed);
+                if demand != self.seen_demand {
+                    self.seen_demand = demand;
+                    Some(t.progress.lock())
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            let interrupt =
+                interrupt.filter(|p| p.pending_read(|i| fast.available(bits, i, choked)));
+            if needs_piece || interrupt.is_some() {
+                if self.draining || (needs_piece && self.pieces.len() >= max_pieces) {
                     break;
                 }
-                let mut progress = t.progress.lock();
+                let mut progress = interrupt.unwrap_or_else(|| t.progress.lock());
                 self.window.playback = progress.picker.ahead.rate().is_some();
                 if let Some(i) = fast.suggested
                     && fast.available(bits, i, choked)
@@ -226,6 +246,9 @@ impl Pipeline {
                     |i| fast.available(bits, i, choked),
                     &mut self.retry,
                 ) else {
+                    if !needs_piece {
+                        continue;
+                    }
                     break;
                 };
                 let len = l.len(lease.i);

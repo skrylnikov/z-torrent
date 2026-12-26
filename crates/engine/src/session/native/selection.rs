@@ -198,6 +198,14 @@ impl Ahead {
         Some((w.range.start..stop, until))
     }
 
+    // A slow piece may take longer than the idle read-ahead TTL. ReadPriority
+    // clears this window on cancellation and a completed read refreshes it.
+    pub fn wait_for_media(&mut self) {
+        if let Some(window) = &mut self.window {
+            window.expires = Instant::now() + Duration::from_secs(60);
+        }
+    }
+
     pub fn range(&self) -> Option<Range<usize>> {
         self.window
             .as_ref()

@@ -20,6 +20,32 @@ impl Render for Desktop {
                 .iter()
                 .any(|p| p.running && p.id == video.package)
             {
+                let mut detail = video.title.clone();
+                if matches!(
+                    video.state,
+                    player::State::Seeking(..)
+                        | player::State::Buffering(_)
+                        | player::State::Failed
+                ) && let Some(card) = self.cards.iter().find(|c| c.url == video.source)
+                    && let Some((_, torrent, _)) =
+                        state.rows.iter().find(|r| r.0 == card.session_id)
+                    && !torrent.finished
+                {
+                    detail = if torrent.paused {
+                        tr!("Торрент на паузе", "Torrent paused").into()
+                    } else if torrent.queued {
+                        tr!("Торрент в очереди", "Torrent queued").into()
+                    } else if torrent.error.is_some() {
+                        tr!("Ошибка загрузки торрента", "Torrent download failed").into()
+                    } else {
+                        tf!(
+                            "Торрент ↓ {}/с · Подключений {}",
+                            "Torrent ↓ {}/s · Peers {}",
+                            bytes(torrent.download_bps),
+                            torrent.peers
+                        )
+                    };
+                }
                 return div()
                     .size_full()
                     .bg(rgb(0x101114))
@@ -38,13 +64,43 @@ impl Render for Desktop {
                                         cx.notify();
                                     })),
                             )
+                            .child(div().flex_none().text_sm().child(match video.state {
+                                player::State::Failed => {
+                                    tr!("Ошибка воспроизведения", "Playback failed").to_owned()
+                                }
+                                player::State::Buffering(s) => format!(
+                                    "{} · {}:{:02}",
+                                    tr!("Буферизация", "Buffering"),
+                                    s / 60,
+                                    s % 60
+                                ),
+                                player::State::Seeking(t, s) => format!(
+                                    "{} {:02}:{:02}:{:02} · {}:{:02}",
+                                    tr!("Загрузка с", "Loading from"),
+                                    t / 3600,
+                                    t / 60 % 60,
+                                    t % 60,
+                                    s / 60,
+                                    s % 60
+                                ),
+                                player::State::Paused => tr!("Пауза", "Paused").to_owned(),
+                                player::State::Ready => {
+                                    tr!("Воспроизведение", "Playing").to_owned()
+                                }
+                            }))
                             .child(
-                                div()
-                                    .min_w_0()
-                                    .flex_1()
-                                    .truncate()
-                                    .child(video.title.clone()),
-                            ),
+                                Button::new("retry-video")
+                                    .label(tr!("Повторить", "Retry"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if let Some(video) = &mut this.video
+                                            && video.retry().is_err()
+                                        {
+                                            video.state = player::State::Failed;
+                                        }
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(div().min_w_0().flex_1().truncate().child(detail)),
                     );
             }
             self.video = None;

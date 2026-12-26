@@ -361,3 +361,75 @@ async fn shared_shutdown_retries_failed_checkpoint_and_closes_all_handles() -> R
     restored.shutdown().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn seek_interrupts_a_large_background_piece() -> Result<(), Error> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpStream;
+
+    let dir = Sandbox::new();
+    let client = dir.client("seek").build().await?;
+    let mut meta =
+        b"d4:infod6:lengthi16777216e4:name5:movie12:piece lengthi4194304e6:pieces80:".to_vec();
+    use sha1::{Digest, Sha1};
+    meta.extend(Sha1::digest(vec![0; 4 << 20]).repeat(4));
+    meta.extend(b"ee");
+    let copy = client.add(meta.as_slice()).await?;
+    let mut socket = TcpStream::connect(client.local_addr()).await?;
+    let mut hello = b"\x13BitTorrent protocol".to_vec();
+    hello.extend([0; 8]);
+    let hash = copy.info_hash()?;
+    for i in (0..40).step_by(2) {
+        hello.push(u8::from_str_radix(&hash[i..i + 2], 16)?);
+    }
+    hello.extend([7; 20]);
+    hello.extend([0, 0, 0, 2, 5, 0xf0, 0, 0, 0, 1, 1]);
+    socket.write_all(&hello).await?;
+    timeout(Duration::from_secs(5), socket.read_exact(&mut [0; 68])).await??;
+    async fn request(peer: &mut TcpStream) -> Result<Vec<u8>, Error> {
+        loop {
+            let size = peer.read_u32().await? as usize;
+            assert!(size <= 1024);
+            let mut msg = vec![0; size];
+            peer.read_exact(&mut msg).await?;
+            if msg.first() == Some(&6) {
+                return Ok(msg);
+            }
+        }
+    }
+    let mut requests = Vec::new();
+    for _ in 0..16 {
+        requests.push(timeout(Duration::from_secs(3), request(&mut socket)).await??);
+    }
+    let old = u32::from_be_bytes(requests[0][1..5].try_into()?);
+    let target = (old + 2) % 4;
+    let mut playback = copy.playback(0)?;
+    let mut read = std::pin::pin!(playback.read(u64::from(target) << 22, 1, 1_000_000));
+    assert!(timeout(Duration::from_millis(20), &mut read).await.is_err());
+    // Release half a window. The peer still owes most of the original 4 MiB.
+    for req in &requests[..8] {
+        socket.write_u32(9 + 16384).await?;
+        socket.write_u8(7).await?;
+        socket.write_all(&req[1..9]).await?;
+        socket.write_all(&[0; 16384]).await?;
+    }
+    assert_eq!(copy.status()?.progress_bytes, 0);
+    timeout(Duration::from_secs(5), async {
+        for _ in 0..256 {
+            let req = request(&mut socket).await?;
+            assert_eq!(&req[1..5], &target.to_be_bytes());
+            socket.write_u32(9 + 16384).await?;
+            socket.write_u8(7).await?;
+            socket.write_all(&req[1..9]).await?;
+            socket.write_all(&[0; 16384]).await?;
+        }
+        let resumed = request(&mut socket).await?;
+        assert_eq!(&resumed[1..5], &old.to_be_bytes());
+        assert_eq!(&resumed[5..9], &(16_u32 * 16384).to_be_bytes());
+        assert_eq!(read.await?, vec![0]);
+        Ok::<_, Error>(())
+    })
+    .await??;
+    client.close().await;
+    Ok(())
+}

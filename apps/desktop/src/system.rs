@@ -25,6 +25,60 @@ mod mac {
     use objc2_service_management::{SMAppService, SMAppServiceStatus};
     use objc2_uniform_type_identifiers::UTType;
 
+    // Finder launches can inherit only 256 descriptors. The engine keeps a handle
+    // per payload file, in addition to peer sockets and media worker pipes.
+    pub fn raise_file_limit() {
+        use rustix::process::{Resource::Nofile, getrlimit, setrlimit};
+
+        let mut limit = getrlimit(Nofile);
+        let Some(current) = limit.current else { return };
+        let mut target = limit.maximum.unwrap_or(8192).min(8192);
+        while target > current {
+            limit.current = Some(target);
+            match setrlimit(Nofile, limit) {
+                Ok(()) => return,
+                // Darwin may enforce a lower per-process ceiling than the hard limit.
+                Err(e) if e == rustix::io::Errno::INVAL => target /= 2,
+                Err(e) => {
+                    eprintln!("Could not raise file descriptor limit from {current}: {e}");
+                    return;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn finder_file_limit() {
+        use rustix::process::{Resource::Nofile, getrlimit, setrlimit};
+        // Isolate process-wide limits from concurrent tests.
+        if std::env::var_os("ZT_TEST_FD_CHILD").is_none() {
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "system::mac::finder_file_limit"])
+                .env("ZT_TEST_FD_CHILD", "1")
+                .status()
+                .unwrap();
+            assert!(status.success());
+            return;
+        }
+        let mut limit = getrlimit(Nofile);
+        limit.current = Some(256);
+        setrlimit(Nofile, limit).unwrap();
+        let file = tempfile::tempfile().unwrap();
+        let open_batch = || {
+            (0..512)
+                .map(|_| file.try_clone())
+                .collect::<std::io::Result<Vec<_>>>()
+        };
+        assert_eq!(
+            open_batch().unwrap_err().raw_os_error(),
+            Some(rustix::io::Errno::MFILE.raw_os_error())
+        );
+        raise_file_limit();
+        assert_eq!(getrlimit(Nofile).maximum, limit.maximum);
+        let handles = open_batch().unwrap();
+        assert_eq!(handles.len(), 512);
+    }
+
     pub fn startup() -> bool {
         // Called from the main thread of the bundled app.
         unsafe {

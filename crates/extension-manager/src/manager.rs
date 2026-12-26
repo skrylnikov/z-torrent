@@ -40,6 +40,8 @@ pub struct Reply {
 #[derive(Serialize, Deserialize, Clone, Default)]
 struct Installed {
     runtime: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    panel_runtime: Option<String>,
     packages: BTreeMap<String, Package>,
 }
 #[derive(Serialize, Deserialize, Clone)]
@@ -291,30 +293,9 @@ impl Manager {
                 if input.len() > super::MAX {
                     return Err(Error::msg("Panel input too large"));
                 }
-                // Manager serializes requests. Never reuse a pipe after cancellation or timeout.
-                let mut worker = match self.worker.take() {
-                    Some(worker) if worker.digest == p.digest => worker,
-                    _ => {
-                        let path = self.package_path(p)?;
-                        verify(&path, &p.digest)?;
-                        let child = self
-                            .runtime_for(true)?
-                            .arg("--panel")
-                            .env("ZT_EXTENSION_PACKAGE", path)
-                            .stdin(Stdio::piped())
-                            .stdout(Stdio::piped())
-                            .spawn()?;
-                        PanelWorker {
-                            digest: p.digest.clone(),
-                            child,
-                        }
-                    }
-                };
-                let panel = timeout(Duration::from_secs(3), worker.request(&input)).await??;
-                self.worker = Some(worker);
-                if !panel.valid() {
-                    return Err(Error::msg("Invalid panel"));
-                }
+                let panel = self
+                    .request_panel(p.digest.clone(), self.package_path(p)?, &input)
+                    .await?;
                 return Ok(Reply {
                     page,
                     more,
@@ -409,7 +390,11 @@ impl Manager {
                     return Err(Error::msg("Remove extensions first"));
                 }
                 if next.runtime.take().is_some() {
+                    let panel = next.panel_runtime.take();
                     self.commit(next)?;
+                    if panel.is_some() && self.panel_host().try_exists()? {
+                        fs::remove_file(self.panel_host())?;
+                    }
                     fs::remove_file(self.dir.join(HOST))?
                 }
             }

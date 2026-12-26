@@ -114,7 +114,7 @@ def check(browser=None, avkit=False, chromium=False):
                         '-c:v', 'mjpeg', '-id3v2_version', '3', '-disposition:v', 'attached_pic', mp3],
                        check=True)
 
-        def add_media(path):
+        def add_media(path, *, wait=True):
             payload = path.read_bytes()
             seed.files['/' + path.name] = payload
             info = {'name': path.name, 'length': len(payload), 'private': 1,
@@ -122,6 +122,8 @@ def check(browser=None, avkit=False, chromium=False):
                                                            for i in range(0, len(payload), n))}
             request(address, '/api/torrents/file', 201, auth, encode({
                 'info': info, 'url-list': f'http://127.0.0.1:{seed.server_port}/{path.name}'}))
+            if not wait:
+                return
             wait_for(lambda: any(row['name'] == path.name and row['finished']
                                  for row in json.loads(request(address, '/api/torrents', 200, auth)[1])['rows']), 15)
 
@@ -141,14 +143,25 @@ def check(browser=None, avkit=False, chromium=False):
                             'anullsrc=r=48000:cl=5.1', '-shortest', '-c:v', 'mpeg4', '-vtag', 'XVID',
                             '-c:a', 'ac3', avi], check=True)
             add_media(avi)
+            mkv = folder / 'movie.mkv'
+            subprocess.run(['ffmpeg', '-loglevel', 'error', '-stream_loop', '8', '-i', video,
+                            '-f', 'lavfi', '-i',
+                            'anullsrc=r=48000:cl=5.1', '-shortest', '-c:v', 'copy',
+                            '-c:a', 'ac3', mkv], check=True)
+            add_media(mkv, wait=False)
             videos = command('panel', language='en', kind='video')['tracks']
             legacy = next(t for t in videos if t['mime'] == 'video/x-msvideo')
-            for stream in [legacy, track, *tracks]:
+            matroska = next(t for t in videos if t['mime'] == 'video/x-matroska')
+            rows = json.loads(request(address, '/api/torrents', 200, auth)[1])['rows']
+            assert any(row['name'] == mkv.name and not row['finished'] for row in rows)
+            for stream in [matroska, legacy, track, *tracks]:
                 subprocess.run([root / 'target/debug/examples/media_smoke'],
                                env=dict(os.environ, ZT_TEST_STREAM='http://' + address + stream['url'],
                                         **({'ZT_TEST_AUDIO': '1'} if stream in tracks else {}),
-                                        **({'ZT_TEST_AVI': '1'} if stream == legacy else {})),
-                               check=True, timeout=35)
+                                        ZT_TEST_MIME=stream['mime'],
+                                        **({'ZT_TEST_DURATION': '180', 'ZT_TEST_RETRY': '1'}
+                                           if stream == matroska else {})),
+                               check=True, timeout=55)
         if browser:
             browser(address, token)
         elif not avkit:

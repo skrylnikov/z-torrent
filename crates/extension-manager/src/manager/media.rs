@@ -128,6 +128,8 @@ pub fn metadata(files: &[File]) -> Value {
 
 #[derive(Serialize)]
 pub struct Track {
+    #[serde(skip)]
+    pub session_id: usize,
     pub has_cover: bool,
     pub row: usize,
     pub url: String,
@@ -216,6 +218,7 @@ impl Player {
                     .clone()
             });
             tracks.push(Track {
+                session_id: file.torrent.session_id(),
                 has_cover: artwork.is_some(),
                 row,
                 url: format!("/media/{token}"),

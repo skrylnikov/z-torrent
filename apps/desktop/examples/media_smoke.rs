@@ -49,9 +49,10 @@ fn main() {
         );
         window.setReleasedWhenClosed(false);
         let parent = window.contentView().unwrap();
-        let avi = std::env::var_os("ZT_TEST_AVI").is_some();
-        let video =
-            player::Video::attach(&parent, "test".into(), "Movie".into(), &url, avi).unwrap();
+        let mime = std::env::var("ZT_TEST_MIME").unwrap_or_else(|_| "video/mp4".into());
+        let bridged = matches!(mime.as_str(), "video/x-msvideo" | "video/x-matroska");
+        let mut video =
+            player::Video::attach(&parent, "test".into(), "Movie".into(), &url, &mime).unwrap();
         assert_eq!(video.source, url);
         assert_eq!(video.package, "test");
         assert_eq!(video.title, "Movie");
@@ -60,25 +61,77 @@ fn main() {
         let player: objc2::rc::Retained<AnyObject> = msg_send![&*view, player];
         let _: () = msg_send![&*player,setVolume:0.0f32];
         window.makeKeyAndOrderFront(None);
-        let target = if avi { 12. } else { 10. };
+        let session = std::sync::Arc::downgrade(&video.session);
+        if std::env::var_os("ZT_TEST_RETRY").is_some() {
+            video.retry().unwrap();
+        }
+        let expected = std::env::var("ZT_TEST_DURATION").map_or(20., |s| s.parse::<f64>().unwrap());
+        let target = if expected > 60. {
+            std::env::var("ZT_TEST_SEEK").map_or(expected / 2., |s| s.parse().unwrap())
+        } else if bridged {
+            12.
+        } else {
+            10.
+        };
+        let start = std::time::Instant::now();
+        let mut seek_start = start;
         let mut sought = false;
-        for _ in 0..250 {
+        let mut observed_seek = false;
+        for _ in 0..450 {
             NSRunLoop::currentRunLoop().runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.1));
+            let state = video.poll();
+            if let player::State::Seeking(t, _) = state {
+                observed_seek |= (t as f64 - target).abs() <= 6.;
+            }
+            if state != video.state {
+                println!(
+                    "AVKit {state:?}, sought={sought}, elapsed={:?}",
+                    start.elapsed()
+                );
+                video.state = state;
+            }
+            assert_ne!(video.state, player::State::Failed, "AVPlayerItem failed");
             let status: isize = msg_send![&*player, timeControlStatus];
             let at: objc2_core_media::CMTime = msg_send![&*player, currentTime];
             let ready: bool = msg_send![&*view, isReadyForDisplay];
-            if status == 2 && ready && at.seconds() > if avi { 6.5 } else { 0.2 } {
+            if status == 2 && ready && at.seconds() > if bridged { 6.5 } else { 0.2 } {
                 if !sought {
+                    seek_start = std::time::Instant::now();
+                    if expected > 60. {
+                        let _: () = msg_send![&*player, pause];
+                        assert_eq!(video.poll(), player::State::Paused);
+                    }
                     let _: () = msg_send![&*player,seekToTime:objc2_core_media::CMTime::with_seconds(target,600)];
+                    if expected > 60. {
+                        for _ in 0..15 {
+                            NSRunLoop::currentRunLoop()
+                                .runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.1));
+                            video.state = video.poll();
+                            if let player::State::Seeking(t, _) = video.state {
+                                observed_seek |= (t as f64 - target).abs() <= 6.;
+                                println!("Paused seek {:?}", video.state);
+                                break;
+                            }
+                        }
+                        let _: () = msg_send![&*player, play];
+                    }
                     sought = true;
                 } else if at.seconds() > target + 0.25 {
-                    assert!((video.duration().unwrap() - 20.).abs() < 1.);
+                    if expected > 60. && bridged {
+                        assert!(observed_seek, "no segment wait observed");
+                    }
+                    assert_eq!(video.state, player::State::Ready);
+                    assert!((video.duration().unwrap() - expected).abs() < 1.);
                     drop(video);
+                    assert!(session.upgrade().is_none());
                     assert!(view.superview().is_none());
                     let rate: f32 = msg_send![&*player, rate];
                     assert_eq!(rate, 0.);
                     window.close();
-                    println!("Embedded AVKit playback, seek and teardown passed");
+                    println!(
+                        "Embedded AVKit playback, seek and teardown passed in {:?}",
+                        seek_start.elapsed()
+                    );
                     return;
                 }
             }

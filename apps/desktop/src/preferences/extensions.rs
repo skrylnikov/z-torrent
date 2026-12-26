@@ -96,6 +96,8 @@ impl Desktop {
                                     .detach();
                                 }
                                 this.cards.push(library::Card {
+                                    #[cfg(target_os = "macos")]
+                                    session_id: t.session_id,
                                     label: row.label.clone(),
                                     detail: row.value.clone(),
                                     url: t.url,
@@ -465,7 +467,7 @@ impl Desktop {
                                             package.clone(),
                                             title.clone(),
                                             &url,
-                                            _mime == "video/x-msvideo",
+                                            _mime,
                                             _window,
                                             cx,
                                         );

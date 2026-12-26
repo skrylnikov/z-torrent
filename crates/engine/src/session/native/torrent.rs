@@ -73,6 +73,7 @@ pub(super) struct Torrent {
     pub changed: Notify,
     pub piece_ready: Notify,
     pub work: Notify,
+    pub playback_demands: AtomicUsize,
     pub pex: pex::Swarm,
     pub contested: Notify,
     pub reports: Mutex<HashMap<url::Url, api::TrackerState>>,
@@ -86,6 +87,14 @@ pub(super) struct Torrent {
 }
 
 impl Progress {
+    pub fn pending_read(&self, available: impl Fn(usize) -> bool) -> bool {
+        self.picker.reads.iter().rev().cloned().any(|mut range| {
+            range.any(|i| {
+                self.wanted[i] && !self.verified[i] && !self.picker.in_flight(i) && available(i)
+            })
+        })
+    }
+
     pub fn suggest(&mut self, i: usize) {
         self.picker.suggest(i);
     }
@@ -210,6 +219,7 @@ impl Torrent {
             changed: Notify::new(),
             piece_ready: Notify::new(),
             work: Notify::new(),
+            playback_demands: AtomicUsize::new(0),
             pex: pex::Swarm::default(),
             contested: Notify::new(),
             reports: Default::default(),
@@ -503,6 +513,10 @@ impl Torrent {
                         if !sequential && p.picker.ahead.playback_bps.is_none() {
                             p.picker.constrained = None;
                         }
+                    }
+                    if media.is_some() && !complete {
+                        p.picker.ahead.wait_for_media();
+                        self.playback_demands.fetch_add(1, Relaxed);
                     }
                     if sequential && let Some((down, _)) = p.picker.constrained {
                         refill = p.picker.ahead.refill(down.max(self.meter.rates().0));

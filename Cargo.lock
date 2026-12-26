@@ -9467,7 +9467,7 @@ dependencies = [
 
 [[package]]
 name = "z-torrent-desktop"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "axum",
  "block2 0.6.2",
@@ -9485,6 +9485,7 @@ dependencies = [
  "raw-window-handle",
  "reqwest 0.13.5",
  "rust-embed",
+ "rustix",
  "serde",
  "serde_json",
  "sys-locale",
@@ -9502,7 +9503,7 @@ dependencies = [
 
 [[package]]
 name = "z-torrent-server"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "anyhow",
  "async-stream",

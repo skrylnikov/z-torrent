@@ -1,6 +1,6 @@
 //! Playback views belong to the main AppKit window.
-#[path = "avi.rs"]
-mod avi;
+#[path = "hls.rs"]
+mod hls;
 use objc2::{
     msg_send,
     rc::{Allocated, Retained},
@@ -8,7 +8,7 @@ use objc2::{
 };
 use objc2_app_kit::{NSAutoresizingMaskOptions, NSView};
 use objc2_foundation::{NSArray, NSString, NSURL};
-use std::io;
+use std::{io, time::Instant};
 
 #[link(name = "AVKit", kind = "framework")]
 unsafe extern "C" {}
@@ -21,10 +21,108 @@ pub struct Video {
     pub title: String,
     pub source: String,
     view: Retained<NSView>,
-    _bridge: Option<avi::Bridge>,
+    bridge: Option<hls::Bridge>,
+    mime: String,
+    pub state: State,
+    pub session: std::sync::Arc<()>,
+    waiting: Instant,
+    last_position: f64,
+    last_progress: Instant,
+    resume: Option<f64>,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum State {
+    Ready,
+    Paused,
+    Buffering(u64),
+    Seeking(usize, u64),
+    Failed,
 }
 
 impl Video {
+    fn player(&self) -> Retained<AnyObject> {
+        // SAFETY: the view retains the player until Drop on the AppKit thread.
+        unsafe { msg_send![&*self.view, player] }
+    }
+
+    pub fn poll(&mut self) -> State {
+        let player = self.player();
+        // SAFETY: AVPlayer and its current item are only accessed on the AppKit thread.
+        unsafe {
+            let item: Option<Retained<AnyObject>> = msg_send![&*player, currentItem];
+            let Some(item) = item else {
+                return State::Failed;
+            };
+            let status: isize = msg_send![&*item, status];
+            if status == 2 {
+                return State::Failed;
+            }
+            if status == 1
+                && let Some(target) = self.resume.take()
+            {
+                let _: () = msg_send![&*player,seekToTime:CMTime::with_seconds(target,600)];
+                let _: () = msg_send![&*player, play];
+            }
+            let control: isize = msg_send![&*player, timeControlStatus];
+            let at: CMTime = msg_send![&*player, currentTime];
+            let position = at.seconds();
+            if control != 2 || position != self.last_position {
+                self.last_progress = Instant::now();
+            }
+            if position.is_finite() {
+                self.last_position = position;
+            }
+            if let Some(target) = self.bridge.as_ref().and_then(hls::Bridge::pending_seek) {
+                if !matches!(self.state, State::Seeking(t, _) if t == target) {
+                    self.waiting = Instant::now();
+                }
+                return State::Seeking(target, self.waiting.elapsed().as_secs());
+            }
+            // AVPlayer can report playing while its clock is stalled after a seek.
+            if status == 0 || control == 1 || self.last_progress.elapsed().as_secs() >= 1 {
+                if !matches!(self.state, State::Buffering(_) | State::Seeking(_, _)) {
+                    self.waiting = Instant::now();
+                }
+                State::Buffering(self.waiting.elapsed().as_secs())
+            } else if control == 0 {
+                State::Paused
+            } else {
+                State::Ready
+            }
+        }
+    }
+
+    pub fn retry(&mut self) -> io::Result<()> {
+        let bridge = hls::Bridge::for_media(&self.source, &self.mime)?;
+        let source = bridge
+            .as_ref()
+            .map_or(self.source.as_str(), |b| b.url.as_str());
+        let url = NSURL::URLWithString(&NSString::from_str(source))
+            .ok_or_else(|| io::Error::other("Invalid stream URL"))?;
+        let player = self.player();
+        // SAFETY: replace the failed item on its owning AppKit thread.
+        unsafe {
+            let item: Retained<AnyObject> =
+                msg_send![objc2::class!(AVPlayerItem), playerItemWithURL:&*url];
+            if bridge.is_some() {
+                let _: () = msg_send![&*item, setPreferredForwardBufferDuration:12.0f64];
+            }
+            let _: () = msg_send![&*player, replaceCurrentItemWithPlayerItem:&*item];
+            let _: () = msg_send![&*player, play];
+        }
+        self.bridge = bridge;
+        self.resume = match self.state {
+            State::Seeking(target, _) => Some(target as f64),
+            _ => self
+                .resume
+                .or_else(|| (self.last_position > 0.).then_some(self.last_position)),
+        };
+        self.waiting = Instant::now();
+        self.state = State::Buffering(0);
+        Ok(())
+    }
+
     pub fn duration(&self) -> Option<f64> {
         // SAFETY: the AVPlayerView and its player are accessed on the AppKit thread.
         unsafe {
@@ -41,10 +139,10 @@ impl Video {
         package: String,
         title: String,
         url: &str,
-        avi: bool,
+        mime: &str,
     ) -> io::Result<Self> {
         let original = url.to_owned();
-        let bridge = avi.then(|| avi::Bridge::new(url.to_owned())).transpose()?;
+        let bridge = hls::Bridge::for_media(url, mime)?;
         let source = bridge.as_ref().map_or(url, |b| b.url.as_str());
         let url = NSURL::URLWithString(&NSString::from_str(source))
             .ok_or_else(|| io::Error::other("Invalid stream URL"))?;
@@ -59,6 +157,10 @@ impl Video {
             let view: Retained<NSView> = msg_send![instance,initWithFrame:frame];
             let player: Retained<AnyObject> =
                 msg_send![objc2::class!(AVPlayer),playerWithURL:&*url];
+            if bridge.is_some() {
+                let item: Retained<AnyObject> = msg_send![&*player, currentItem];
+                let _: () = msg_send![&*item, setPreferredForwardBufferDuration:12.0f64];
+            }
             let _: () = msg_send![&*view,setPlayer:&*player];
             view.setAutoresizingMask(
                 NSAutoresizingMaskOptions::ViewWidthSizable
@@ -71,7 +173,14 @@ impl Video {
                 title,
                 source: original,
                 view,
-                _bridge: bridge,
+                bridge,
+                mime: mime.into(),
+                state: State::Buffering(0),
+                session: Default::default(),
+                waiting: Instant::now(),
+                last_progress: Instant::now(),
+                last_position: 0.,
+                resume: None,
             })
         }
     }
