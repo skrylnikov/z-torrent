@@ -1,6 +1,11 @@
 {
   "$schema": "https://turbo.build/schema.json",
-  "globalDependencies": ["tsconfig.json", "tsconfig.package.json", "types/**/*.d.ts", ".node-version"],
+  "globalDependencies": [
+    "tsconfig.json",
+    "tsconfig.package.json",
+    "types/**/*.d.ts",
+    ".node-version"
+  ],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
@@ -20,6 +25,7 @@
       "outputs": []
     },
     "typecheck": {
+      "dependsOn": ["build"],
       "outputs": []
     },
     "size": {

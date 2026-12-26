@@ -1,5 +1,6 @@
 import debugFactory from 'debug'
 import { EventEmitter } from 'eventemitter3'
+
 import type { FileWire, TorrentWire } from './types.js'
 
 const debug = debugFactory('@z-torrent/core:file-iterator')
@@ -14,6 +15,7 @@ export class FileIterator extends EventEmitter implements AsyncIterator<Uint8Arr
   readonly #pieceLength: number
   readonly #startPiece: number
   readonly #endPiece: number
+  #window: [number, number][] = []
   #piece: number
   #offset: number
   #missing: number
@@ -23,6 +25,7 @@ export class FileIterator extends EventEmitter implements AsyncIterator<Uint8Arr
   constructor(file: FileWire, { start, end }: FileIteratorOptions) {
     super()
 
+    if (!file._torrent) throw new Error('File is destroyed')
     this.#torrent = file._torrent
 
     this.#pieceLength = file._torrent.pieceLength
@@ -36,8 +39,33 @@ export class FileIterator extends EventEmitter implements AsyncIterator<Uint8Arr
     this.#missing = end - start + 1
     this.#criticalLength = Math.min(((1024 * 1024) / this.#pieceLength) | 0, 2)
 
-    this.#torrent.selectStreamPieces(this.#startPiece, this.#endPiece)
+    this.#selectWindow()
     this.destroyed = false
+  }
+
+  #clearWindow(): void {
+    for (const [from, to] of this.#window) this.#torrent.deselectStreamPieces(from, to)
+    this.#window.length = 0
+  }
+
+  #selectWindow(): void {
+    const rate = this.#torrent.playbackBps
+    const end = (seconds: number): number =>
+      rate
+        ? Math.min(
+            this.#endPiece,
+            this.#piece + Math.ceil((this.#offset + rate * seconds) / this.#pieceLength) - 1
+          )
+        : this.#endPiece
+    const near = end(10)
+    const far = end(60)
+    this.#clearWindow()
+    this.#window.push([this.#piece, near])
+    this.#torrent.selectStreamPieces(this.#piece, near, !!rate)
+    if (far > near) {
+      this.#window.push([near + 1, far])
+      this.#torrent.selectStreamPieces(near + 1, far)
+    }
   }
 
   [Symbol.asyncIterator](): AsyncIterator<Uint8Array> {
@@ -100,6 +128,7 @@ export class FileIterator extends EventEmitter implements AsyncIterator<Uint8Arr
         })
       }
 
+      if (this.#torrent.playbackBps && this.#piece !== this.#startPiece) this.#selectWindow()
       const length = Math.min(this.#missing, this.#pieceLength - this.#offset)
 
       pump(this.#piece++, { length, offset: this.#offset })
@@ -121,7 +150,7 @@ export class FileIterator extends EventEmitter implements AsyncIterator<Uint8Arr
     if (this.destroyed) return
     this.destroyed = true
     if (!this.#torrent.destroyed) {
-      this.#torrent.deselectStreamPieces(this.#startPiece, this.#endPiece)
+      this.#clearWindow()
     }
     this.emit('return')
     cb?.(err)

@@ -15,7 +15,7 @@ export const LOCAL_CLIENT_OPTIONS = {
  * `pnpm test` (default): только быстрые тесты без хрупкой UDP/DHT/трекер-сокетной математики.
  * `Z_TORRENT_LIVE=1 pnpm run test-live` — полный набор localhost-интеграции.
  */
-export const LIVE_NETWORK = process.env.Z_TORRENT_LIVE === '1'
+export const LIVE_NETWORK = process.env['Z_TORRENT_LIVE'] === '1'
 
 /** Обычный `pnpm test`: seed/hash крупных фикстур, duplicate, bitfield и т.д. */
 export const SEED_HEAVY_TIMEOUT_MS = 5_000
@@ -43,4 +43,32 @@ export function getDownloadPath(infix: string, infoHash: string): string {
     tmpPath = path.join(typeof os.tmpdir === 'function' ? os.tmpdir() : '/')
   }
   return path.join(tmpPath, 'z-torrent', 'test', infix, infoHash)
+}
+
+export function listeningPort(
+  server: { address(): string | { port: number } | null } | null
+): number {
+  const address = server?.address()
+  if (!address || typeof address === 'string')
+    throw new Error('Expected a listening network server')
+  return address.port
+}
+
+interface EventSource {
+  once(event: string, handler: (...args: unknown[]) => void): unknown
+  off(event: string, handler: (...args: unknown[]) => void): unknown
+}
+export function waitForEvent(source: EventSource, event: string): Promise<unknown[]> {
+  return new Promise((resolve, reject) => {
+    const onError = (error: unknown): void => {
+      source.off(event, onEvent)
+      reject(error)
+    }
+    const onEvent = (...args: unknown[]): void => {
+      source.off('error', onError)
+      resolve(args)
+    }
+    source.once('error', onError)
+    source.once(event, onEvent)
+  })
 }

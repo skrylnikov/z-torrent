@@ -5,12 +5,20 @@ on:
   pull_request:
     paths:
       - 'native/**'
+      - 'tests/native/**'
+      - 'benchmarks/native/**'
+      - 'bindings/**'
+      - 'crates/engine/**'
       - 'packages/node/**'
       - '.github/workflows/native-packages.yml'
   push:
     branches: [main]
     paths:
       - 'native/**'
+      - 'tests/native/**'
+      - 'benchmarks/native/**'
+      - 'bindings/**'
+      - 'crates/engine/**'
       - 'packages/node/**'
       - '.github/workflows/native-packages.yml'
 
@@ -31,7 +39,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec turbo build --filter=@z-torrent/node
-      - run: node --test native/npm/platform.test.cjs
+      - run: node --test bindings/node/platform.test.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: node-adapter
@@ -79,8 +87,9 @@ jobs:
         if: "!endsWith(matrix.target, '-musl')"
         run: |
           rustup default 1.95.0
-          bash native/npm/build.sh "$TARGET"
-          python3 native/npm/smoke.py
+          export RUSTUP_TOOLCHAIN=1.95.0
+          bash bindings/node/build.sh "$TARGET"
+          python3 bindings/node/smoke.py
       - name: Verify the same archive with Node 26 and pnpm
         if: "!endsWith(matrix.target, '-musl')"
         uses: actions/setup-node@v4
@@ -89,16 +98,16 @@ jobs:
       - uses: pnpm/action-setup@v4
         if: "!endsWith(matrix.target, '-musl')"
       - if: "!endsWith(matrix.target, '-musl')"
-        run: python3 native/npm/smoke.py --manager pnpm
+        run: python3 bindings/node/smoke.py --manager pnpm
       - name: Build on Alpine and test with Node 24 and 26
         if: endsWith(matrix.target, '-musl')
         run: |
           mkdir -p native/dist/npm
-          docker build -f native/npm/alpine.Dockerfile -t zt-alpine native/npm
-          docker run --rm -v "$PWD:/work" -e CARGO_BUILD_JOBS zt-alpine bash native/npm/build.sh "$TARGET"
+          docker build -f bindings/node/alpine.Dockerfile -t zt-alpine bindings/node
+          docker run --rm -v "$PWD:/work" -e CARGO_BUILD_JOBS -e RUSTUP_TOOLCHAIN=1.95.0 zt-alpine bash bindings/node/build.sh "$TARGET"
           for version in 24 26; do
             docker run --rm -v "$PWD:/work:ro" -w /work "node:$version-alpine3.23" \
-              sh -ec 'apk add --no-cache python3 && python3 native/npm/smoke.py'
+              sh -ec 'apk add --no-cache python3 && python3 bindings/node/smoke.py'
           done
       - name: Checksum verified archives
         run: cd native/dist/npm && shasum -a 256 *.tgz > SHA256SUMS

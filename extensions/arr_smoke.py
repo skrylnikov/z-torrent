@@ -198,7 +198,7 @@ def run(folder, stack):
     env = {k: v for k, v in os.environ.items() if not k.startswith('ZT_')}
     env.update(ZT_BIND=f'127.0.0.1:{port()}', ZT_DATA=str(folder / 'state'),
                ZT_PASSWORD=secrets.token_hex(18))
-    server = sp.Popen([root / 'server/target/debug/z-torrent-server'], env=env)
+    server = sp.Popen([root / 'target/debug/z-torrent-server'], env=env)
     stack.callback(stop, server)
     auth = {'Authorization': 'Bearer ' + env['ZT_PASSWORD']}
     endpoint = '/api/extensions'

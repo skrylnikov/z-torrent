@@ -1,6 +1,6 @@
 import { EventEmitter } from 'eventemitter3'
 import { chunkStoreRead } from 'chunk-store-iterator'
-import { resolveTorrentFileMime } from '@z-torrent/utils/streaming-mime'
+import { resolveTorrentFileMime } from '../utils/streaming-mime.js'
 import mime from 'mime/lite.js'
 import { encodeFilePath } from './file-url.js'
 import { FileIterator } from './file-iterator.js'
@@ -19,12 +19,11 @@ export interface FileMetadata {
 }
 
 export class File extends EventEmitter implements FileWire {
-  _torrent: TorrentForFile
+  _torrent: TorrentForFile | null
   private _destroyed: boolean
   private _iterators: Set<FileIterator>
-  private readonly _startPiece: number
-  private readonly _endPiece: number
-  private readonly _client: unknown
+  readonly _startPiece: number
+  readonly _endPiece: number
 
   name: string
   path: string
@@ -60,12 +59,10 @@ export class File extends EventEmitter implements FileWire {
       this.done = true
       this.emit('done')
     }
-
-    this._client = torrent.client
   }
 
   get downloaded(): number {
-    if (this._destroyed || !this._torrent.bitfield) return 0
+    if (this._destroyed || !this._torrent?.bitfield) return 0
 
     const { pieces, bitfield, pieceLength, lastPieceLength } = this._torrent
     const { _startPiece: start, _endPiece: end } = this
@@ -78,7 +75,7 @@ export class File extends EventEmitter implements FileWire {
       if (bitfield.get(pieceIndex)) {
         return len
       } else {
-        return len - (pieces[pieceIndex] as any).missing
+        return len - (pieces[pieceIndex]?.missing ?? len)
       }
     }
 
@@ -108,12 +105,12 @@ export class File extends EventEmitter implements FileWire {
 
   select(priority?: number): void {
     if (this.length === 0) return
-    this._torrent.select(this._startPiece, this._endPiece, priority)
+    this._torrent?.select(this._startPiece, this._endPiece, priority)
   }
 
   deselect(): void {
     if (this.length === 0) return
-    this._torrent.deselect(this._startPiece, this._endPiece)
+    this._torrent?.deselect(this._startPiece, this._endPiece)
   }
 
   [Symbol.asyncIterator](opts?: FileStreamOptions): AsyncIterable<Uint8Array> {
@@ -125,7 +122,7 @@ export class File extends EventEmitter implements FileWire {
     const end = Math.min(opts?.end ?? this.length - 1, this.length - 1)
 
     if (this.done) {
-      return chunkStoreRead(this._torrent.store as Parameters<typeof chunkStoreRead>[0], {
+      return chunkStoreRead(this._torrent?.store as Parameters<typeof chunkStoreRead>[0], {
         offset: start + this.offset,
         length: end - start + 1,
       }) as AsyncIterable<Uint8Array>
@@ -172,22 +169,22 @@ export class File extends EventEmitter implements FileWire {
       },
       async pull(controller) {
         if (!iterator) return
-        const { value, done } = await iterator.next()
-        if (done) {
+        const next = await iterator.next()
+        if (next.done) {
           controller.close()
         } else {
-          controller.enqueue(value)
+          controller.enqueue(next.value)
         }
       },
-      cancel() {
-        iterator?.return?.()
+      async cancel(): Promise<void> {
+        await iterator?.return?.()
       },
     })
   }
 
   get streamURL(): string {
-    const hs = this._torrent.client.httpServer
-    if (!hs) throw new Error('No server created')
+    const hs = this._torrent?.client.httpServer
+    if (!this._torrent || !hs) throw new Error('No server created')
     const path = encodeFilePath(this.path)
     return `${hs.pathname}/${this._torrent.infoHash}/${path}`
   }
@@ -204,7 +201,7 @@ export class File extends EventEmitter implements FileWire {
 
   _destroy(): void {
     this._destroyed = true
-    this._torrent = null as any
+    this._torrent = null
 
     for (const iterator of this._iterators) {
       iterator.destroy()

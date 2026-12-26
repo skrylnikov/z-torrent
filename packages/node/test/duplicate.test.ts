@@ -1,4 +1,3 @@
-// @ts-expect-error - no types available
 import { fixtures } from '@z-torrent/fixtures'
 import { test, expect } from 'vitest'
 import { ZTorrent } from '../dist/index.js'
@@ -35,7 +34,7 @@ test(
           client.add(torrent1.infoHash, {}, (t) => {
             expect(t).toBe(torrent1)
             expect(client.torrents.length).toBe(1)
-            client.destroy((err) => {
+            client.destroy((err?: Error | null) => {
               if (err) reject(err)
               expect(client.torrents.length).toBe(0)
               resolve()
@@ -78,7 +77,7 @@ test(
           client.add(fixtures.leaves.torrentPath, {}, (t) => {
             expect(t).toBe(torrent1)
             expect(client.torrents.length).toBe(1)
-            client.destroy((err) => {
+            client.destroy((err?: Error | null) => {
               if (err) reject(err)
               expect(client.torrents.length).toBe(0)
               resolve()
@@ -125,7 +124,7 @@ test(
             client.add(torrent1.infoHash, {}, (t2) => {
               expect(t2).toBe(torrent1)
               expect(client.torrents.length).toBe(1)
-              client.destroy((err) => {
+              client.destroy((err?: Error | null) => {
                 if (err) reject(err)
                 expect(client.torrents.length).toBe(0)
                 resolve()
@@ -173,7 +172,7 @@ test(
             client.add(fixtures.leaves.torrentPath, {}, (t2) => {
               expect(t2).toBe(torrent1)
               expect(client.torrents.length).toBe(1)
-              client.destroy((err) => {
+              client.destroy((err?: Error | null) => {
                 if (err) reject(err)
                 expect(client.torrents.length).toBe(0)
                 resolve()
@@ -214,16 +213,20 @@ test(
         (torrent1) => {
           expect(client.torrents.length).toBe(1)
 
-          client.remove(torrent1.infoHash, () => {
-            const t2 = client.add(torrent1.infoHash)
-            client.remove(t2, () => {
-              client.destroy((err) => {
-                if (err) reject(err)
-                expect(client.torrents.length).toBe(0)
-                resolve()
-              })
+          client
+            .remove(torrent1.infoHash, () => {
+              const t2 = client.add(torrent1.infoHash)
+              client
+                .remove(t2, () => {
+                  client.destroy((err?: Error | null) => {
+                    if (err) reject(err)
+                    expect(client.torrents.length).toBe(0)
+                    resolve()
+                  })
+                })
+                .catch(reject)
             })
-          })
+            .catch(reject)
         }
       )
     })

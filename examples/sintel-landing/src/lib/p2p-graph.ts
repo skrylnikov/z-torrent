@@ -5,7 +5,7 @@
 import * as d3 from 'd3'
 import prettierBytes from 'prettier-bytes'
 
-export interface P2PGraphNode {
+export interface P2PGraphNode extends d3.SimulationNodeDatum {
   id: string
   name: string
   me?: boolean
@@ -26,7 +26,7 @@ export interface P2PGraphAPI {
   updatePeer: (id: string, data: P2PPeerUpdate) => void
 }
 
-type LinkEnd = string | (P2PGraphNode & d3.SimulationNodeDatum)
+type LinkEnd = string | P2PGraphNode
 
 type LinkDatum = { source: LinkEnd; target: LinkEnd }
 
@@ -50,7 +50,7 @@ function nodeColor(d: P2PGraphNode): string {
   return NODE_PEER
 }
 
-function peerTooltipText(d: P2PGraphNode & d3.SimulationNodeDatum): string {
+function peerTooltipText(d: P2PGraphNode): string {
   if (d.me) return ''
   const lines = [d.name]
   const down = d.downloaded ?? 0
@@ -65,7 +65,7 @@ export function createP2PGraph(selector: string): P2PGraphAPI {
     throw new Error(`P2PGraph: element not found: ${selector}`)
   }
 
-  const nodes: (P2PGraphNode & d3.SimulationNodeDatum)[] = []
+  const nodes: P2PGraphNode[] = []
   const links: LinkDatum[] = []
 
   const width = () => root.offsetWidth
@@ -152,16 +152,16 @@ export function createP2PGraph(selector: string): P2PGraphAPI {
       .call(
         d3
           .drag<SVGGElement, P2PGraphNode>()
-          .on('start', (event, d) => {
+          .on('start', (event: d3.D3DragEvent<SVGGElement, P2PGraphNode, P2PGraphNode>, d) => {
             if (!event.active) simulation.alphaTarget(0.3).restart()
             d.fx = d.x
             d.fy = d.y
           })
-          .on('drag', (event, d) => {
+          .on('drag', (event: d3.D3DragEvent<SVGGElement, P2PGraphNode, P2PGraphNode>, d) => {
             d.fx = event.x
             d.fy = event.y
           })
-          .on('end', (event, d) => {
+          .on('end', (event: d3.D3DragEvent<SVGGElement, P2PGraphNode, P2PGraphNode>, d) => {
             if (!event.active) simulation.alphaTarget(0)
             d.fx = null
             d.fy = null
@@ -175,7 +175,7 @@ export function createP2PGraph(selector: string): P2PGraphAPI {
       .each(function (d) {
         d3.select(this).append('title').text(peerTooltipText(d))
       })
-      .on('mouseover', function (event, d) {
+      .on('mouseover', function () {
         d3.select(this).attr('fill', NODE_HOVER)
       })
       .on('mouseout', function (event, d) {
@@ -265,6 +265,7 @@ export function createP2PGraph(selector: string): P2PGraphAPI {
       nodes.splice(idx, 1)
       for (let i = links.length - 1; i >= 0; i--) {
         const l = links[i]
+        if (!l) continue
         if (linkId(l.source) === id || linkId(l.target) === id) links.splice(i, 1)
       }
       render()

@@ -1,12 +1,7 @@
 /* global FileList */
 import path from 'path'
+import type { Readable } from 'node:stream'
 
-import {
-  createTorrent,
-  parseInput,
-  type CreateTorrentOptions,
-  type FileItem,
-} from '@z-torrent/create'
 import parallel from 'run-parallel'
 import { concat } from 'uint8-util'
 import SimplePeerLite from '@thaunknown/simple-peer/lite.js'
@@ -18,21 +13,33 @@ import {
   type ZTorrentCoreOpts,
   type TorrentOpts,
 } from '@z-torrent/core'
+
+import {
+  createTorrent,
+  parseInput,
+  type CreateTorrentOptions,
+  type FileItem,
+} from './create/index.js'
 import type { TorrentClient } from './shared-client.js'
 import { NativeClient, type NativeOptions } from './native-client.js'
 import { createNodePlatformAdapter } from './platform.js'
+import { NodeServer, type NodeServerOptions } from './lib/server.js'
 import { ConnPool } from './lib/conn-pool.js'
-
-import VERSION from '../version.cjs'
+import VERSION from './version.js'
 
 export { FileIterator, Torrent, Peer, RarityMap, WebConn, ServerBase, File } from '@z-torrent/core'
 
-export type ZTorrentNodeOpts = Omit<ZTorrentCoreOpts, 'platform'>
+export type ZTorrentNodeOpts = Omit<ZTorrentCoreOpts, 'platform'> & {
+  /** Local address for the incoming TCP listener. */
+  tcpHost?: string
+}
+
+type SeedItem = string | Blob | Buffer | Readable
 
 export type SeedOpts = TorrentOpts &
   CreateTorrentOptions & {
     /** Filled while seeding; elements match `FileItem.getStream` from parseInput */
-    streams?: Array<FileItem['getStream']>
+    streams?: Array<NonNullable<FileItem['getStream']>>
   }
 
 type ParseInputInput = Parameters<typeof parseInput>[0]
@@ -44,24 +51,27 @@ export class ZTorrent extends ZTorrentCore {
   static readonly VERSION: string = VERSION
 
   constructor(opts: ZTorrentNodeOpts = {}) {
-    const platform = createNodePlatformAdapter()
+    const platform = createNodePlatformAdapter(opts.tcpHost)
     super({
       ...opts,
       platform,
     })
   }
 
+  override createServer(options: NodeServerOptions = {}): NodeServer {
+    const server = super.createServer(options)
+    if (!(server instanceof NodeServer)) throw new Error('Expected Node HTTP server')
+    return server
+  }
+
+  seed(input: SeedItem | FileList | SeedItem[], onseed?: (torrent: Torrent) => void): Torrent
   seed(
-    input: string | File | FileList | Buffer | Array<string | File | Buffer>,
-    onseed?: (torrent: Torrent) => void
-  ): Torrent
-  seed(
-    input: string | File | FileList | Buffer | Array<string | File | Buffer>,
+    input: SeedItem | FileList | SeedItem[],
     opts: SeedOpts,
     onseed?: (torrent: Torrent) => void
   ): Torrent
   seed(
-    input: string | File | FileList | Buffer | Array<string | File | Buffer>,
+    input: SeedItem | FileList | SeedItem[],
     optsOrOnseed?: SeedOpts | ((torrent: Torrent) => void),
     onseed?: (torrent: Torrent) => void
   ): Torrent {
@@ -88,7 +98,8 @@ export class ZTorrent extends ZTorrentCore {
       const tasks: Array<(cb: (err?: Error | null) => void) => void> = [
         (cb) => {
           if (isFilePath || opts.preloadedStore) return cb()
-          torrent.load(opts.streams, cb)
+          if (!opts.streams) return cb(new Error('Missing seed streams'))
+          torrent.load(opts.streams).then(() => cb(), cb)
         },
       ]
       if (this.dht && !torrent.private) {
@@ -107,13 +118,13 @@ export class ZTorrent extends ZTorrentCore {
 
     const torrent = this.add(null, opts, onTorrent)
 
-    let items: Array<string | File | Buffer>
+    let items: SeedItem[]
     if (isFileList(input)) {
       items = Array.from(input as FileList)
     } else if (Array.isArray(input)) {
       items = input
     } else {
-      items = [input as string | File | Buffer]
+      items = [input as SeedItem]
     }
 
     parallel(
@@ -128,7 +139,8 @@ export class ZTorrent extends ZTorrentCore {
             return cb(err as Error)
           }
           const buf = concat(chunks)
-          ;(buf as { name?: string }).name = (item as { name?: string }).name
+          const name = (item as { name?: string }).name
+          if (name !== undefined) Object.assign(buf, { name })
           cb(undefined, buf)
         } else {
           cb(undefined, item)
@@ -143,7 +155,11 @@ export class ZTorrent extends ZTorrentCore {
           if (parseErr) return torrent.destroyWithError(parseErr)
           if (!files) return torrent.destroyWithError(new Error('parseInput returned no files'))
 
-          const streams = files.map((f) => f.getStream)
+          const streams: NonNullable<FileItem['getStream']>[] = []
+          for (const file of files) {
+            if (!file.getStream) return torrent.destroyWithError(new Error('Missing file stream'))
+            streams.push(file.getStream)
+          }
           opts.streams = streams
 
           createTorrent(inputResult as ParseInputInput, opts, async (createErr, torrentBuf) => {
@@ -201,7 +217,7 @@ export function createClient(options?: ClientOptions & { engine?: 'js' }): ZTorr
 export function createClient(options: ClientOptions): TorrentClient
 export function createClient(options: ClientOptions = {}): TorrentClient {
   const { engine = 'js', native, ...opts } = options
-  if (engine === 'rust') return new NativeClient({ ...opts, native })
+  if (engine === 'rust') return new NativeClient(native ? { ...opts, native } : opts)
   if (engine !== 'js') throw new Error('Unknown torrent engine')
   return new ZTorrent(opts)
 }

@@ -1,0 +1,12 @@
+[workspace]
+resolver = "3"
+members = ["apps/desktop", "apps/server", "crates/app-core", "crates/extension-manager"]
+exclude = ["crates/engine", "extensions"]
+
+[workspace.dependencies]
+ztorrent-rust = { path = "crates/engine" }
+ztorrent-app-core = { path = "crates/app-core" }
+ztorrent-extension-manager = { path = "crates/extension-manager" }
+
+[profile.dev]
+debug = 0

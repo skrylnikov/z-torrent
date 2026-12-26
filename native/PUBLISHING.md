@@ -4,7 +4,7 @@ Verify registry ownership and versions before each release. The native matrix pr
 
 ## Node.js
 
-The JS package declares `@z-torrent/native` as an optional peer. Applications using Rust install both packages. The [loader](npm/loader/package.json) resolves an exact-version platform package from its own [optional dependencies](https://docs.npmjs.com/cli/v11/configuring-npm/package-json/#optionaldependencies). Explicit paths take precedence. There is no postinstall download.
+The JS package declares `@z-torrent/native` as an optional peer. Applications using Rust install both packages. The [loader](../bindings/node/loader/package.json) resolves an exact-version platform package from its own [optional dependencies](https://docs.npmjs.com/cli/v11/configuring-npm/package-json/#optionaldependencies). Explicit paths take precedence. There is no postinstall download.
 
 ```js
 import { createClient } from '@z-torrent/node/native'
@@ -22,10 +22,10 @@ For local builds, first build `@z-torrent/node`, then follow the [native prerequ
 
 ```sh
 make -C native node
-node --test native/npm/platform.test.cjs
-python3 native/npm/pack.py
-python3 native/npm/smoke.py
-python3 native/npm/smoke.py --manager pnpm
+node --test bindings/node/platform.test.cjs
+python3 bindings/node/pack.py
+python3 bindings/node/smoke.py
+python3 bindings/node/smoke.py --manager pnpm
 ```
 
 The packer writes a loader and a single platform tarball to `native/dist/npm`. The test serves those archives through a temporary loopback registry and uses the built Node adapter with JS-only dependencies removed. It verifies platform installation, a byte-for-byte TCP transfer and the error when optional packages are omitted. Test the complete Node package against a staging registry before a public release.
@@ -34,12 +34,12 @@ For distribution, pin toolchains and dependencies, inventory third-party license
 
 ## Rust and C
 
-The [Rust crate](rust/README.md) ships the safe Tokio API and the managed C ABI in a single package. The default build produces an rlib and cdylib without libdatachannel. The optional `webrtc` feature compiles the bundled C++ adapter into Cargo's build directory and enables the direct C functions. The Makefile enables this feature for the full ABI. Legacy rqbit support is opt-in.
+The [Rust crate](../crates/engine/README.md) ships the safe Tokio API and the managed C ABI in a single package. The default build produces an rlib and cdylib without libdatachannel. The optional `webrtc` feature compiles the bundled C++ adapter into Cargo's build directory and enables the direct C functions. The Makefile enables this feature for the full ABI. Legacy rqbit support is opt-in.
 
 Check the default package from the repository root with Python 3.11+ and Cargo. The script runs `cargo package`, copies the verified sources outside the checkout and executes the public API tests as a separate consumer. It reuses the Cargo build cache.
 
 ```sh
-python3 native/test/rust-package.py
+python3 tests/native/rust-package.py
 ```
 
 The manifest targets crates.io. Before publishing, run [cargo publish --dry-run](https://doc.rust-lang.org/cargo/reference/publishing.html) from a clean checkout. Test optional features on each supported platform with the appropriate native dependencies.

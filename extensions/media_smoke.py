@@ -49,8 +49,8 @@ def check(browser=None, avkit=False):
         prefs = dict(port=port(), dht=False, trackers=False, utp=False, pex=False, web_seeds=True,
                      auto_forward=False, download=0, upload=0, folder='', accent='#0876e2')
         (folder / 'settings.json').write_text(json.dumps(prefs))
-        server = subprocess.Popen([root / 'server/target/debug/z-torrent-server'], env=env,
-                                  cwd=root / 'server')
+        server = subprocess.Popen([root / 'target/debug/z-torrent-server'], env=env,
+                                  cwd=root / 'apps/server')
         stack.callback(stop, server)
         api = '/api/extensions'
         wait_for(lambda: request(address, api, 200, auth), 10)
@@ -133,7 +133,7 @@ def check(browser=None, avkit=False):
             videos = command('panel', language='en', kind='video')['tracks']
             legacy = next(t for t in videos if t['mime'] == 'video/x-msvideo')
             for stream in [legacy, track, *tracks]:
-                subprocess.run([root / 'desktop/target/debug/examples/media_smoke'],
+                subprocess.run([root / 'target/debug/examples/media_smoke'],
                                env=dict(os.environ, ZT_TEST_STREAM='http://' + address + stream['url'],
                                         **({'ZT_TEST_AUDIO': '1'} if stream in tracks else {}),
                                         **({'ZT_TEST_AVI': '1'} if stream == legacy else {})),

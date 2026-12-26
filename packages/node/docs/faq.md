@@ -4,7 +4,7 @@
 
 ## Which engine should I choose?
 
-The browser uses JavaScript and WebRTC. On Node.js choose JS for custom wire extensions or store constructors. For native transfers install `@z-torrent/node` and `@z-torrent/native` and use `createClient({ engine: 'rust' })`. [The engine guide](../README.md#native-behavior) covers persistent storage and WebRTC. See the [benchmark results](../../../native/bench/README.md#release-comparison) for local throughput and CPU cost.
+The browser uses JavaScript and WebRTC. On Node.js choose JS for custom wire extensions or store constructors. For native transfers install `@z-torrent/node` and `@z-torrent/native` and use `createClient({ engine: 'rust' })`. [The engine guide](../README.md#native-behavior) covers persistent storage and WebRTC. See the [benchmark results](../../../benchmarks/native/README.md#release-comparison) for local throughput and CPU cost.
 
 ## Can I embed the library without Node.js?
 
@@ -238,7 +238,7 @@ changes to the tracker protocol. Therefore, a browser-based WebTorrent client or
 
 The protocol changes we made will be published as a
 [BEP](http://www.bittorrent.org/beps/bep_0001.html). Until a spec is written, you
-can view the source code of [@z-torrent/tracker][bittorrent-tracker] in this repo.
+can view the source code of [@z-torrent/node/tracker][bittorrent-tracker] in this repo.
 
 Once peers are connected, the wire protocol used to communicate is exactly the same
 as in normal BitTorrent. This should make it easy for existing popular torrent
@@ -252,7 +252,7 @@ clients like Transmission, and uTorrent to add support for WebTorrent. **Vuze**
 [tcp]: https://en.wikipedia.org/wiki/Transmission_Control_Protocol
 [utp]: https://en.wikipedia.org/wiki/Micro_Transport_Protocol
 [webrtc]: https://en.wikipedia.org/wiki/WebRTC
-[bittorrent-tracker]: https://github.com/skrylnikov/z-torrent/tree/main/packages/tracker
+[bittorrent-tracker]: https://github.com/skrylnikov/z-torrent/tree/main/packages/node/docs/tracker
 [vuze-support]: https://wiki.vuze.com/w/WebTorrent
 
 ## How do I get started?

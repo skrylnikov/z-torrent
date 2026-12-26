@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest'
-import { parse } from '@z-torrent/parse'
+import { parse } from '@z-torrent/core/parse'
 import { readFileSync } from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
@@ -7,7 +7,7 @@ import { fileURLToPath } from 'url'
 import { buildV2ExpectedPieceRoots, v2NumPieces } from '../src/lib/v2-piece-roots.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const v2TorrentPath = path.join(__dirname, '../../parse/test/fixtures/bittorrent-v2-test.torrent')
+const v2TorrentPath = path.join(__dirname, './parse/fixtures/bittorrent-v2-test.torrent')
 
 test('v2 fixture: expected merkle piece roots count matches layout', async () => {
   const buf = readFileSync(v2TorrentPath)

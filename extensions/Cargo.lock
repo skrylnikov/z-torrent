@@ -16,7 +16,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "auto-cleaner"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde_json",
  "ztorrent-extension-sdk",
@@ -130,7 +130,7 @@ dependencies = [
 
 [[package]]
 name = "disk-analyzer"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde_json",
  "ztorrent-extension-sdk",
@@ -362,7 +362,7 @@ checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
 
 [[package]]
 name = "media-player"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde_json",
  "ztorrent-extension-sdk",
@@ -435,7 +435,7 @@ dependencies = [
 
 [[package]]
 name = "queue-panel"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde_json",
  "ztorrent-extension-sdk",
@@ -493,7 +493,7 @@ dependencies = [
 
 [[package]]
 name = "ratio-monitor"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde_json",
  "ztorrent-extension-sdk",
@@ -688,7 +688,7 @@ dependencies = [
 
 [[package]]
 name = "torrent-dashboard"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde_json",
  "ztorrent-extension-sdk",
@@ -741,7 +741,7 @@ checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
 
 [[package]]
 name = "transmission"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde_json",
  "ztorrent-extension-sdk",
@@ -870,7 +870,7 @@ dependencies = [
 
 [[package]]
 name = "watch-folder"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde_json",
  "ztorrent-extension-sdk",
@@ -969,7 +969,7 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "ztorrent-extension-host"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -984,7 +984,7 @@ dependencies = [
 
 [[package]]
 name = "ztorrent-extension-sdk"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",

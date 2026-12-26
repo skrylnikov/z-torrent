@@ -1,5 +1,2 @@
 dist/
-.blood/
-__pycache__/
 .deps/
-rust/target/

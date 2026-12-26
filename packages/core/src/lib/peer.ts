@@ -1,11 +1,10 @@
 import { EventEmitter } from 'eventemitter3'
 import { Transform } from 'streamx'
-
-import { pipeline } from './streamx-pipeline.js'
 import arrayRemove from 'unordered-array-remove'
 import debugFactory from 'debug'
-import type { ThrottleGroup } from 'speed-limiter'
-import Wire from '@z-torrent/protocol'
+
+import { pipeline } from './streamx-pipeline.js'
+import Wire from '../protocol/index.js'
 import type { TorrentWire } from './types.js'
 import type { DHTInstance } from '../interfaces.js'
 
@@ -30,7 +29,28 @@ const SOURCE_UT_PEX = 'ut_pex'
 const debug = debugFactory('@z-torrent/core:peer')
 
 type PeerType = 'tcpIncoming' | 'tcpOutgoing' | 'utpIncoming' | 'utpOutgoing' | 'webrtc' | 'webSeed'
-type PeerSource = 'manual' | 'tracker' | 'dht' | 'lsd' | 'ut_pex'
+export interface PeerConnection {
+  remoteAddress?: string | undefined
+  remotePort?: number | undefined
+  writableCorked?: number
+  cork?(): void
+  uncork?(): void
+  once(event: 'connect' | 'close' | 'end' | 'finish', listener: () => void): void
+  once(event: 'error', listener: (error: Error) => void): void
+  on(event: 'error', listener: (error: Error) => void): void
+  removeListener(event: 'connect' | 'close', listener: () => void): void
+  removeListener(event: 'error', listener: (error: Error) => void): void
+  unpipe?(): void
+  destroy(): void
+}
+
+export interface WebPeerConnection extends PeerConnection {
+  id: string
+  connected?: boolean
+  pc?: RTCPeerConnection
+}
+
+export type PeerSource = 'manual' | 'tracker' | 'dht' | 'lsd' | 'ut_pex'
 
 export interface ThrottleGroups {
   down: { throttle: () => Transform }
@@ -54,7 +74,7 @@ export interface PeerSwarm extends TorrentWire {
   infoHashV2Hash?: string
   private?: boolean
   client: { peerId: string; secure?: boolean; dht?: DHTInstance | null }
-  handleWire(wire: unknown, addr?: string): void
+  handleWire(wire: Wire, addr?: string): void
   removePeer(id: string): void
 }
 
@@ -62,7 +82,7 @@ export class Peer extends EventEmitter {
   id: string
   type: PeerType
   addr: string | null
-  conn: any
+  conn: PeerConnection | Wire | null
   swarm: PeerSwarm | null
   wire: Wire | null
   source: PeerSource | null
@@ -128,6 +148,7 @@ export class Peer extends EventEmitter {
     clearTimeout(this.connectTimeout!)
 
     const conn = this.conn
+    if (!conn) return
     conn.once('end', () => {
       this.destroy()
     })
@@ -137,12 +158,12 @@ export class Peer extends EventEmitter {
     conn.once('finish', () => {
       this.destroy()
     })
-    conn.once('error', (err: Error) => {
-      this.destroy(err)
-    })
+    const onError = (err: unknown): void =>
+      this.destroy(err instanceof Error ? err : new Error(String(err)))
+    conn.once('error', onError)
 
     const secure = this.swarm?.client.secure ?? this.secure
-    const wire = (this.wire = new Wire(this.type as any, this.retries, secure) as any)
+    const wire = (this.wire = new Wire(this.type, this.retries, secure))
 
     wire.once('end', () => {
       this.destroy()
@@ -164,7 +185,7 @@ export class Peer extends EventEmitter {
       this.onPe2()
     })
     wire.once('pe3', (infoHashHash: string) => {
-      void this.onPe3(infoHashHash)
+      this.onPe3(infoHashHash)
     })
     wire.once('pe4', () => {
       this.onPe4()
@@ -231,41 +252,43 @@ export class Peer extends EventEmitter {
   }
 
   clearPipes(): void {
-    this.conn.unpipe()
-    ;(this.wire as unknown as { unpipe(): void }).unpipe()
+    this.conn?.unpipe?.()
+    this.wire?.unpipe?.()
   }
 
   setThrottlePipes(): void {
-    const self = this
     const socket =
-      this.type === TYPE_TCP_INCOMING || this.type === TYPE_TCP_OUTGOING ? this.conn : null
-    const flush = (): void => socket.uncork()
+      (this.type === TYPE_TCP_INCOMING || this.type === TYPE_TCP_OUTGOING) &&
+      !(this.conn instanceof Wire)
+        ? this.conn
+        : null
+    const flush = (): void => socket?.uncork?.()
     pipeline(
       this.conn,
       this.throttleGroups!.down.throttle(),
       new Transform({
-        transform(
+        transform: (
           chunk: Uint8Array,
           callback: (err: Error | null, data: Uint8Array) => void
-        ): void {
-          self.emit('download', chunk.length)
-          if (self.destroyed) return
+        ): void => {
+          this.emit('download', chunk.length)
+          if (this.destroyed) return
           callback(null, chunk)
         },
       }),
       this.wire,
       this.throttleGroups!.up.throttle(),
       new Transform({
-        transform(
+        transform: (
           chunk: Uint8Array,
           callback: (err: Error | null, data: Uint8Array) => void
-        ): void {
-          self.emit('upload', chunk.length)
-          if (self.destroyed) return
+        ): void => {
+          this.emit('upload', chunk.length)
+          if (this.destroyed) return
           if (socket?.writableCorked !== 0) return callback(null, chunk)
 
           // Let streamx forward the header and payload before flushing the TCP write.
-          socket.cork()
+          socket.cork?.()
           try {
             callback(null, chunk)
           } finally {
@@ -300,9 +323,10 @@ export class Peer extends EventEmitter {
     this.retries = 0
 
     let addr = this.addr
-    if (!addr && this.conn.remoteAddress && this.conn.remotePort) {
+    if (!addr && this.conn?.remoteAddress && this.conn.remotePort) {
       addr = `${this.conn.remoteAddress}:${this.conn.remotePort}`
     }
+    if (!this.wire) return
     this.swarm.handleWire(this.wire, addr ?? undefined)
 
     if (!this.swarm || this.swarm.destroyed) return
@@ -332,7 +356,7 @@ export class Peer extends EventEmitter {
     this.connectTimeout = setTimeout(() => {
       this.destroy(new Error('connect timeout'))
     }, connectTimeoutValues[this.type])
-    if ((this.connectTimeout as any)?.unref) (this.connectTimeout as any).unref()
+    this.connectTimeout?.unref?.()
   }
 
   startHandshakeTimeout(): void {
@@ -340,7 +364,7 @@ export class Peer extends EventEmitter {
     this.handshakeTimeout = setTimeout(() => {
       this.destroy(new Error('handshake timeout'))
     }, this._handshakeTimeout ?? HANDSHAKE_TIMEOUT)
-    if ((this.handshakeTimeout as any)?.unref) (this.handshakeTimeout as any).unref()
+    this.handshakeTimeout?.unref?.()
   }
 
   destroy(err?: Error): void {
@@ -381,14 +405,14 @@ export class Peer extends EventEmitter {
   static TYPE_WEBRTC = TYPE_WEBRTC
   static TYPE_WEBSEED = TYPE_WEBSEED
 
-  static SOURCE_MANUAL = SOURCE_MANUAL
-  static SOURCE_TRACKER = SOURCE_TRACKER
-  static SOURCE_DHT = SOURCE_DHT
-  static SOURCE_LSD = SOURCE_LSD
-  static SOURCE_UT_PEX = SOURCE_UT_PEX
+  static readonly SOURCE_MANUAL = SOURCE_MANUAL
+  static readonly SOURCE_TRACKER = SOURCE_TRACKER
+  static readonly SOURCE_DHT = SOURCE_DHT
+  static readonly SOURCE_LSD = SOURCE_LSD
+  static readonly SOURCE_UT_PEX = SOURCE_UT_PEX
 
   static createWebRTCPeer(
-    conn: any,
+    conn: WebPeerConnection,
     swarm: PeerSwarm,
     throttleGroups: ThrottleGroups,
     source: PeerSource | null = null,
@@ -400,12 +424,12 @@ export class Peer extends EventEmitter {
     peer.throttleGroups = throttleGroups
     peer.source = source
 
-    if (peer.conn.connected) {
+    if (conn.connected) {
       peer.onConnect()
     } else {
       const cleanup = () => {
-        peer.conn.removeListener('connect', onConnect)
-        peer.conn.removeListener('error', onError)
+        conn.removeListener('connect', onConnect)
+        conn.removeListener('error', onError)
       }
       const onConnect = () => {
         cleanup()
@@ -415,11 +439,11 @@ export class Peer extends EventEmitter {
         cleanup()
         peer.destroy(err)
       }
-      peer.conn.once('connect', onConnect)
-      peer.conn.once('error', onError)
+      conn.once('connect', onConnect)
+      conn.once('error', onError)
 
-      if (peer.conn.pc) {
-        const pc = peer.conn.pc
+      if (conn.pc) {
+        const pc = conn.pc
         pc.addEventListener('iceconnectionstatechange', () => {
           if (peer.destroyed) return
           const state = pc.iceConnectionState
@@ -441,7 +465,7 @@ export class Peer extends EventEmitter {
   }
 
   static createTCPIncomingPeer(
-    conn: any,
+    conn: PeerConnection,
     throttleGroups: ThrottleGroups,
     opts: PeerOptions = {}
   ): Peer {
@@ -449,7 +473,7 @@ export class Peer extends EventEmitter {
   }
 
   static createUTPIncomingPeer(
-    conn: any,
+    conn: PeerConnection,
     throttleGroups: ThrottleGroups,
     opts: PeerOptions = {}
   ): Peer {
@@ -477,7 +501,7 @@ export class Peer extends EventEmitter {
   }
 
   static _createIncomingPeer(
-    conn: any,
+    conn: PeerConnection,
     type: PeerType,
     throttleGroups: ThrottleGroups,
     opts: PeerOptions = {}
@@ -511,7 +535,7 @@ export class Peer extends EventEmitter {
   }
 
   static createWebSeedPeer(
-    conn: any,
+    conn: Wire,
     id: string,
     swarm: PeerSwarm,
     throttleGroups: ThrottleGroups,

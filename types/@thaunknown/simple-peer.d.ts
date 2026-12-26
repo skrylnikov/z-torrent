@@ -30,7 +30,7 @@ declare module "@thaunknown/simple-peer/lite.js" {
 
     constructor(opts?: PeerOptions);
 
-    signal(data: string | RTCSessionDescriptionInit | RTCIceCandidateInit): void;
+    signal(data: string | RTCSessionDescriptionInit | { type?: "candidate"; candidate: RTCIceCandidateInit }): void;
     addStream(stream: MediaStream): void;
     removeStream(stream: MediaStream): void;
     addTrack(track: MediaStreamTrack, stream: MediaStream): RTCRtpSender;

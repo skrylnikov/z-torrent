@@ -1,0 +1,51 @@
+[
+  {
+    "id": "dev.ztorrent.transmission",
+    "title": "Transmission RPC",
+    "ru": "Sonarr · Radarr · Lidarr",
+    "en": "Sonarr · Radarr · Lidarr",
+    "package": "transmission"
+  },
+  {
+    "id": "dev.ztorrent.media",
+    "title": "Media Player",
+    "ru": "Музыка и видео из торрентов",
+    "en": "Play torrent audio and video",
+    "package": "media-player"
+  },
+  {
+    "id": "dev.ztorrent.disk",
+    "title": "Disk Analyzer",
+    "ru": "Объём данных по типам файлов и торрентам",
+    "en": "Storage by file type and torrent",
+    "package": "disk-analyzer"
+  },
+  {
+    "id": "dev.ztorrent.ratio",
+    "title": "Ratio Monitor",
+    "ru": "Рейтинг отдачи и трафик",
+    "en": "Share ratios and traffic",
+    "package": "ratio-monitor"
+  },
+  {
+    "id": "dev.ztorrent.dashboard",
+    "title": "Torrent Dashboard",
+    "ru": "Состояние и скорость загрузок",
+    "en": "Transfer activity and speeds",
+    "package": "torrent-dashboard"
+  },
+  {
+    "id": "dev.ztorrent.cleaner",
+    "title": "Auto Cleaner",
+    "ru": "Правила очистки завершённых раздач",
+    "en": "Completed torrent cleanup rules",
+    "package": "auto-cleaner"
+  },
+  {
+    "id": "dev.ztorrent.watch",
+    "title": "Watch Folder",
+    "ru": "Автоимпорт файлов .torrent",
+    "en": "Import .torrent files automatically",
+    "package": "watch-folder"
+  }
+]

@@ -1,0 +1,186 @@
+{
+  "transport": "TCP over OpenSSH reverse forward",
+  "bytes": 8388625,
+  "sha256": "622341a1290bd72a9b93f2a1a87ff5aff0f731103958010de1026ab5aac6b15c",
+  "samples": [
+    {
+      "seconds": 1.1957756750052795,
+      "first_ms": 179.94021397316828,
+      "mode": "tcp",
+      "round": 1,
+      "mbps": 56.121730356911385
+    },
+    {
+      "seconds": 1.1395007719984278,
+      "first_ms": 216.92605299176648,
+      "received_bytes": 8388625,
+      "memory": {
+        "active_bytes": 0,
+        "buffer_limit": 67108864,
+        "cache_bytes": 65536,
+        "cache_limit": 8388608,
+        "evictions": 0,
+        "hits": 0,
+        "idle_bytes": 2359313,
+        "misses": 1,
+        "peak_active_bytes": 2359296,
+        "waits": 0
+      },
+      "mode": "piece-256",
+      "round": 1,
+      "mbps": 58.893334387396614
+    },
+    {
+      "seconds": 1.6940473039867356,
+      "first_ms": 1069.7486089775339,
+      "received_bytes": 8388625,
+      "memory": {
+        "active_bytes": 0,
+        "buffer_limit": 67108864,
+        "cache_bytes": 65536,
+        "cache_limit": 8388608,
+        "evictions": 0,
+        "hits": 0,
+        "idle_bytes": 8388608,
+        "misses": 1,
+        "peak_active_bytes": 8388608,
+        "waits": 0
+      },
+      "mode": "piece-4096",
+      "round": 1,
+      "mbps": 39.61459626426433
+    },
+    {
+      "seconds": 1.0853193850489333,
+      "first_ms": 219.63527204934508,
+      "received_bytes": 8388625,
+      "memory": {
+        "active_bytes": 0,
+        "buffer_limit": 67108864,
+        "cache_bytes": 65536,
+        "cache_limit": 8388608,
+        "evictions": 0,
+        "hits": 0,
+        "idle_bytes": 2359313,
+        "misses": 1,
+        "peak_active_bytes": 2359296,
+        "waits": 0
+      },
+      "mode": "piece-256",
+      "round": 2,
+      "mbps": 61.833411366714216
+    },
+    {
+      "seconds": 1.6482931060018018,
+      "first_ms": 1108.0000450019725,
+      "received_bytes": 8388625,
+      "memory": {
+        "active_bytes": 0,
+        "buffer_limit": 67108864,
+        "cache_bytes": 65536,
+        "cache_limit": 8388608,
+        "evictions": 0,
+        "hits": 0,
+        "idle_bytes": 8388608,
+        "misses": 1,
+        "peak_active_bytes": 8388608,
+        "waits": 0
+      },
+      "mode": "piece-4096",
+      "round": 2,
+      "mbps": 40.71423932772709
+    },
+    {
+      "seconds": 1.1788477770169266,
+      "first_ms": 99.64956401381642,
+      "mode": "tcp",
+      "round": 2,
+      "mbps": 56.92762145238062
+    },
+    {
+      "seconds": 1.5083451679674909,
+      "first_ms": 784.3620039639063,
+      "received_bytes": 8388625,
+      "memory": {
+        "active_bytes": 0,
+        "buffer_limit": 67108864,
+        "cache_bytes": 65536,
+        "cache_limit": 8388608,
+        "evictions": 0,
+        "hits": 0,
+        "idle_bytes": 8388608,
+        "misses": 1,
+        "peak_active_bytes": 8388608,
+        "waits": 0
+      },
+      "mode": "piece-4096",
+      "round": 3,
+      "mbps": 44.491805606027164
+    },
+    {
+      "seconds": 1.2033325239899568,
+      "first_ms": 95.41891800472513,
+      "mode": "tcp",
+      "round": 3,
+      "mbps": 55.76928958712338
+    },
+    {
+      "seconds": 1.2663362260209396,
+      "first_ms": 219.8562240228057,
+      "received_bytes": 8388625,
+      "memory": {
+        "active_bytes": 0,
+        "buffer_limit": 67108864,
+        "cache_bytes": 65536,
+        "cache_limit": 8388608,
+        "evictions": 0,
+        "hits": 0,
+        "idle_bytes": 2359313,
+        "misses": 1,
+        "peak_active_bytes": 2359296,
+        "waits": 0
+      },
+      "mode": "piece-256",
+      "round": 3,
+      "mbps": 52.994614401002146
+    }
+  ],
+  "rtt_ms": [
+    [
+      89.48541601421311,
+      45.64663296332583,
+      45.28173402650282,
+      45.737494016066194,
+      45.23451504064724,
+      45.57571100303903,
+      45.64984003081918,
+      45.65147403627634,
+      45.606158033479005,
+      46.925819013267756
+    ],
+    [
+      128.51258198497817,
+      44.684451015200466,
+      45.59835302643478,
+      45.52524798782542,
+      44.625371985603124,
+      44.667768001090735,
+      44.65582699049264,
+      45.23484600940719,
+      45.03790399758145,
+      45.251647010445595
+    ],
+    [
+      98.0979930027388,
+      49.893944000359625,
+      45.960798976011574,
+      47.21719096414745,
+      47.345451021101326,
+      46.491039043758065,
+      47.28077899198979,
+      46.05608701240271,
+      46.783634985331446,
+      47.001189028378576
+    ]
+  ]
+}

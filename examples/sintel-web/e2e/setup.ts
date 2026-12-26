@@ -42,17 +42,17 @@ const ROOT = resolve(__dirname, '..', '..', '..')
 const LOGS_DIR = resolve(__dirname, '.logs')
 const STATE_FILE = resolve(__dirname, '.state.json')
 
-const TRACKER_PORT = parseInt(process.env.ZT_TRACKER_PORT ?? '9000', 10)
-const SEED_API_PORT = parseInt(process.env.ZT_SEED_API_PORT ?? '3001', 10)
-const PORTAL_PORT = parseInt(process.env.ZT_PORTAL_PORT ?? '5173', 10)
-const API_KEY = process.env.ZT_API_KEY ?? 'zt_e2e_test'
+const TRACKER_PORT = parseInt(process.env['ZT_TRACKER_PORT'] ?? '9000', 10)
+const SEED_API_PORT = parseInt(process.env['ZT_SEED_API_PORT'] ?? '3001', 10)
+const PORTAL_PORT = parseInt(process.env['ZT_PORTAL_PORT'] ?? '5173', 10)
+const API_KEY = process.env['ZT_API_KEY'] ?? 'zt_e2e_test'
 
 const SINTEL_WEB_DIR = resolve(ROOT, 'examples/sintel-web')
 const SINTEL_DIST_DIR = resolve(SINTEL_WEB_DIR, 'dist')
-const TRACKER_BIN = resolve(ROOT, 'packages/tracker/dist/bin/cmd.js')
-const SEED_ENTRY = resolve(ROOT, 'examples/seed-server/dist/index.js')
-const PUBLISH_DIST = resolve(ROOT, 'packages/publish/dist/index.js')
-const PORTAL_DIR = resolve(ROOT, 'examples/web-portal')
+const TRACKER_BIN = resolve(ROOT, 'packages/node/dist/bin/tracker.js')
+const SEED_ENTRY = resolve(ROOT, 'apps/seed-server/dist/index.js')
+const PUBLISH_DIST = resolve(ROOT, 'tools/publish/dist/index.js')
+const PORTAL_DIR = resolve(ROOT, 'apps/web-portal')
 
 const spawnedPids: number[] = []
 
@@ -184,11 +184,10 @@ async function main(): Promise<void> {
   }
 
   log(`[1/7] Starting WSS tracker on port ${TRACKER_PORT}...`)
-  const trackerPid = spawnDetached(
-    'tracker',
-    `node "${TRACKER_BIN}" --ws --port ${TRACKER_PORT}`,
-    { cwd: ROOT, env: {} }
-  )
+  const trackerPid = spawnDetached('tracker', `node "${TRACKER_BIN}" --ws --port ${TRACKER_PORT}`, {
+    cwd: ROOT,
+    env: {},
+  })
   if (!(await waitFor(`http://localhost:${TRACKER_PORT}/stats`, 15_000))) {
     throw new Error('Tracker did not become ready')
   }
@@ -269,8 +268,10 @@ async function main(): Promise<void> {
   // seed-server to find and verify the already-present bytes. (Pre-seeding flat
   // at `downloads/<infoHash>/` leaves WebTorrent waiting for a download that
   // never starts — peers stay 0.)
-  const torrentBuf = new Uint8Array(readFileSync(torrentPath))
-  const torrentName = new TextDecoder().decode(bencode.decode(torrentBuf).info.name)
+  const torrentBuf = readFileSync(torrentPath)
+  const torrentName = new TextDecoder().decode(
+    (bencode.decode(torrentBuf) as { info: { name: Uint8Array } }).info.name
+  )
   const seedTarget = join(downloadsDir, result.infoHash, torrentName)
   mkdirSync(seedTarget, { recursive: true })
   cpSync(SINTEL_DIST_DIR, seedTarget, { recursive: true })

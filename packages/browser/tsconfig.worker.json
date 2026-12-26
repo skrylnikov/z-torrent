@@ -9,7 +9,11 @@
     "noEmit": true,
     "lib": ["ES2022", "WebWorker"],
     "customConditions": ["browser"],
-    "types": []
+    "types": [],
+    "noUncheckedIndexedAccess": true,
+    "noImplicitReturns": true,
+    "noPropertyAccessFromIndexSignature": true,
+    "exactOptionalPropertyTypes": true
   },
   "include": ["src/lib/worker.ts", "src/lib/worker-server.ts"],
   "exclude": ["node_modules", "dist"]

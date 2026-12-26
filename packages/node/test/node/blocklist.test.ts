@@ -1,3 +1,4 @@
+import type { Torrent } from '@z-torrent/core'
 import fs from 'fs'
 import http from 'http'
 import zlib from 'zlib'
@@ -6,14 +7,14 @@ import { test, expect } from 'vitest'
 import { ZTorrent, type ZTorrentNodeOpts } from '../../dist/index.js'
 import { LOCAL_CLIENT_OPTIONS } from '../common.js'
 
-function createClient(blocklist: ZTorrentNodeOpts['blocklist']): ZTorrent {
+function createClient(blocklist: NonNullable<ZTorrentNodeOpts['blocklist']>): ZTorrent {
   const client = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: false, blocklist })
   // Assert peer admission without opening outbound connections to the fixture addresses.
   client.maxConns = 0
   return client
 }
 
-function assertBlocked(torrent: any, addr: string) {
+function assertBlocked(torrent: Torrent, addr: string) {
   return new Promise<void>((resolve) => {
     torrent.once('blockedPeer', (_addr: string) => {
       expect(addr).toBe(_addr)
@@ -23,7 +24,7 @@ function assertBlocked(torrent: any, addr: string) {
   })
 }
 
-function assertReachable(torrent: any, addr: string) {
+function assertReachable(torrent: Torrent, addr: string) {
   return new Promise<void>((resolve) => {
     torrent.once('peer', (_addr: string) => {
       expect(addr).toBe(_addr)
@@ -44,13 +45,13 @@ test('blocklist (single IP)', async () => {
 
   await new Promise<void>((resolve, reject) => {
     client.on('ready', () => {
-      client.add(fixtures.leaves.parsedTorrent, async (torrent) => {
+      client.add(fixtures.leaves.parsedTorrent!, async (torrent) => {
         await assertBlocked(torrent, '1.2.3.4:1234')
         await assertBlocked(torrent, '1.2.3.4:6969')
         await assertReachable(torrent, '1.1.1.1:1234')
         await assertReachable(torrent, '1.1.1.1:6969')
 
-        client.destroy((err) => {
+        client.destroy((err?: Error | null) => {
           if (err) reject(err)
           else resolve()
         })
@@ -70,7 +71,7 @@ test('blocklist (array of IPs)', async () => {
 
   await new Promise<void>((resolve, reject) => {
     client.on('ready', () => {
-      client.add(fixtures.leaves.parsedTorrent, async (torrent) => {
+      client.add(fixtures.leaves.parsedTorrent!, async (torrent) => {
         await assertBlocked(torrent, '1.2.3.4:1234')
         await assertBlocked(torrent, '1.2.3.4:6969')
         await assertBlocked(torrent, '5.6.7.8:1234')
@@ -78,7 +79,7 @@ test('blocklist (array of IPs)', async () => {
         await assertReachable(torrent, '1.1.1.1:1234')
         await assertReachable(torrent, '1.1.1.1:6969')
 
-        client.destroy((err) => {
+        client.destroy((err?: Error | null) => {
           if (err) reject(err)
           else resolve()
         })
@@ -87,7 +88,7 @@ test('blocklist (array of IPs)', async () => {
   })
 })
 
-function assertList(torrent: any) {
+function assertList(torrent: Torrent) {
   return (async () => {
     await assertBlocked(torrent, '1.2.3.0:1234')
     await assertBlocked(torrent, '1.2.3.0:6969')
@@ -128,9 +129,9 @@ test('blocklist (array of IP ranges)', async () => {
 
   await new Promise<void>((resolve, reject) => {
     client.on('ready', () => {
-      client.add(fixtures.leaves.parsedTorrent, async (torrent) => {
+      client.add(fixtures.leaves.parsedTorrent!, async (torrent) => {
         await assertList(torrent)
-        client.destroy((err) => {
+        client.destroy((err?: Error | null) => {
           if (err) reject(err)
           else resolve()
         })
@@ -157,9 +158,9 @@ test('blocklist (http url)', async () => {
           throw err
         })
         .on('ready', () => {
-          client.add(fixtures.leaves.parsedTorrent, async (torrent) => {
+          client.add(fixtures.leaves.parsedTorrent!, async (torrent) => {
             await assertList(torrent)
-            client.destroy((err) => {
+            client.destroy((err?: Error | null) => {
               server.close(() => (err ? reject(err) : resolve()))
             })
           })
@@ -187,9 +188,9 @@ test('blocklist (http url with gzip encoding)', async () => {
           throw err
         })
         .on('ready', () => {
-          client.add(fixtures.leaves.parsedTorrent, async (torrent) => {
+          client.add(fixtures.leaves.parsedTorrent!, async (torrent) => {
             await assertList(torrent)
-            client.destroy((err) => {
+            client.destroy((err?: Error | null) => {
               server.close(() => (err ? reject(err) : resolve()))
             })
           })
@@ -217,9 +218,9 @@ test('blocklist (http url with deflate encoding)', async () => {
           throw err
         })
         .on('ready', () => {
-          client.add(fixtures.leaves.parsedTorrent, async (torrent) => {
+          client.add(fixtures.leaves.parsedTorrent!, async (torrent) => {
             await assertList(torrent)
-            client.destroy((err) => {
+            client.destroy((err?: Error | null) => {
               server.close(() => (err ? reject(err) : resolve()))
             })
           })
@@ -239,9 +240,9 @@ test('blocklist (fs path)', async () => {
 
   await new Promise<void>((resolve, reject) => {
     client.on('ready', () => {
-      client.add(fixtures.leaves.parsedTorrent, async (torrent) => {
+      client.add(fixtures.leaves.parsedTorrent!, async (torrent) => {
         await assertList(torrent)
-        client.destroy((err) => {
+        client.destroy((err?: Error | null) => {
           if (err) reject(err)
           else resolve()
         })
@@ -261,9 +262,9 @@ test('blocklist (fs path with gzip)', async () => {
 
   await new Promise<void>((resolve, reject) => {
     client.on('ready', () => {
-      client.add(fixtures.leaves.parsedTorrent, async (torrent) => {
+      client.add(fixtures.leaves.parsedTorrent!, async (torrent) => {
         await assertList(torrent)
-        client.destroy((err) => {
+        client.destroy((err?: Error | null) => {
           if (err) reject(err)
           else resolve()
         })

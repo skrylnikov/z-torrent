@@ -43,15 +43,15 @@ export function initPlayer(): void {
 
     switch (p.phase) {
       case 'connecting':
-        loadingText && (loadingText.textContent = 'Connecting to peers...')
+        if (loadingText) loadingText.textContent = 'Connecting to peers...'
         break
       case 'metadata':
-        loadingText && (loadingText.textContent = 'Receiving torrent metadata...')
+        if (loadingText) loadingText.textContent = 'Receiving torrent metadata...'
         break
       case 'downloading':
-        loadingText && (loadingText.textContent = 'Downloading...')
-        loadingDetail &&
-          (loadingDetail.textContent = `${pct}% — ${fmtBytes(p.downloaded)} / ${fmtBytes(p.totalSize)} — ${p.peers} peer${p.peers === 1 ? '' : 's'} — ${fmtBytes(p.downloadSpeed)}/s`)
+        if (loadingText) loadingText.textContent = 'Downloading...'
+        if (loadingDetail)
+          loadingDetail.textContent = `${pct}% — ${fmtBytes(p.downloaded)} / ${fmtBytes(p.totalSize)} — ${p.peers} peer${p.peers === 1 ? '' : 's'} — ${fmtBytes(p.downloadSpeed)}/s`
         if (torrentStats) {
           torrentStats.innerHTML =
             `<span class="stat">${fmtBytes(p.downloaded)} / ${fmtBytes(p.totalSize)}</span>` +
@@ -60,12 +60,12 @@ export function initPlayer(): void {
         }
         break
       case 'ready':
-        loadingText && (loadingText.textContent = 'Ready — starting playback...')
+        if (loadingText) loadingText.textContent = 'Ready — starting playback...'
         break
     }
   }
 
-  function startStreaming(): void {
+  const startStreaming = (): void => {
     show(playerSection)
     show(loadingOverlay)
     hide(errorOverlay)

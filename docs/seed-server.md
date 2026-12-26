@@ -2,14 +2,14 @@
 
 ## Overview
 
-The seed server is an extension of the existing `examples/seed-server/` application. It adds a REST API for accepting published sites, managing API keys with quotas, and tracking torrent lifecycle (TTL, storage limits). The server downloads torrents, seeds them indefinitely (or until TTL expires), and acts as a reliable always-on seed so browser peers always have at least one source.
+The seed server is an extension of the existing `apps/seed-server/` application. It adds a REST API for accepting published sites, managing API keys with quotas, and tracking torrent lifecycle (TTL, storage limits). The server downloads torrents, seeds them indefinitely (or until TTL expires), and acts as a reliable always-on seed so browser peers always have at least one source.
 
-Location: `examples/seed-server/` (extended)
+Location: `apps/seed-server/` (extended)
 
 ## Architecture
 
 ```
-examples/seed-server/
+apps/seed-server/
   src/
     index.ts                 # Main entry — unchanged startup logic
     api/
@@ -506,8 +506,8 @@ services:
     - '8080:8080' # HTTP streaming
     - '3000:3000' # API
   volumes:
-    - torrent-downloads:/app/examples/seed-server/downloads
-    - torrent-data:/app/examples/seed-server/data
+    - torrent-downloads:/app/apps/seed-server/downloads
+    - torrent-data:/app/apps/seed-server/data
   env_file:
     - .env
   restart: unless-stopped

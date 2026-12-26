@@ -1,6 +1,15 @@
 packages:
   - packages/*
+  - tools/*
+  - tests/fixtures
   - examples/*
+  - apps/seed-server
+  - apps/web-portal
+  - apps/server/web
+
+catalog:
+  typescript: 7.1.2
+  tsdown: 0.23.12
 
 engineStrict: true
 

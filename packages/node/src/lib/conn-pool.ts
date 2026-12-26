@@ -1,24 +1,25 @@
 import net from 'net'
+
 import debugFactory from 'debug'
 
-import { Peer } from '@z-torrent/core'
+import { Peer, type ZTorrentCore } from '@z-torrent/core'
 
-import utp from './utp.cjs'
+import utp, { type UtpServer, type IncomingConnection } from './utp.js'
 
 const debug = debugFactory('@z-torrent/node:conn-pool')
 
 export class ConnPool {
-  #client: any
-  #pendingConns: Set<net.Socket | any>
+  #client: ZTorrentCore
+  #pendingConns: Set<IncomingConnection>
   #onTCPConnectionBound: (conn: net.Socket) => void
-  #onUTPConnectionBound: (conn: any) => void
+  #onUTPConnectionBound: (conn: IncomingConnection) => void
   #onListening: () => void
   #onTCPError: (err: Error) => void
   #onUTPError: (err: Error) => void
   tcpServer: net.Server | null
-  utpServer: any = null
+  utpServer: UtpServer | null = null
 
-  constructor(client: any) {
+  constructor(client: ZTorrentCore, tcpHost?: string) {
     debug('create pool (port %s)', client.torrentPort)
 
     this.#client = client
@@ -29,7 +30,7 @@ export class ConnPool {
       this.#onConnection(conn, 'tcp')
     }
 
-    this.#onUTPConnectionBound = (conn: any) => {
+    this.#onUTPConnectionBound = (conn: IncomingConnection) => {
       this.#onConnection(conn, 'utp')
     }
 
@@ -52,12 +53,13 @@ export class ConnPool {
     tcp.on('connection', this.#onTCPConnectionBound)
     tcp.on('error', this.#onTCPError)
 
-    tcp.listen(client.torrentPort, () => {
+    tcp.listen({ port: client.torrentPort, ...(tcpHost ? { host: tcpHost } : {}) }, () => {
       if (this.tcpServer !== tcp) return
       const addr = tcp.address() as net.AddressInfo
       debug('creating tcpServer in port %s', addr.port)
-      if (this.#client.utp) {
-        this.utpServer = utp.createServer()
+      if (this.#client.utp && utp) {
+        const server: UtpServer = utp.createServer()
+        this.utpServer = server
         this.utpServer.on('connection', this.#onUTPConnectionBound)
         this.utpServer.on('listening', this.#onListening)
         this.utpServer.on('error', this.#onUTPError)
@@ -91,12 +93,12 @@ export class ConnPool {
       srv.removeListener('error', this.#onTCPError)
     }
 
-    this.#pendingConns.forEach((conn: any) => {
+    this.#pendingConns.forEach((conn: IncomingConnection) => {
       conn.on('error', noop)
       conn.destroy()
     })
 
-    const servers = [srv, this.utpServer].filter(Boolean)
+    const servers = [srv, this.utpServer].filter((server) => server !== null)
     let pending = servers.length
     const onClose = (): void => {
       if (--pending === 0) cb?.()
@@ -104,7 +106,7 @@ export class ConnPool {
     if (!pending && cb) queueMicrotask(cb)
     for (const server of servers) {
       try {
-        if (server !== this.utpServer || !server.connections?.length) {
+        if (!('firewall' in server) || !server.connections?.length) {
           server.close(onClose)
           continue
         }
@@ -130,7 +132,6 @@ export class ConnPool {
 
     this.tcpServer = null
     this.utpServer = null
-    this.#client = null
     this.#pendingConns = new Set()
   }
 
@@ -142,8 +143,42 @@ export class ConnPool {
     return { address: a.address, port: a.port }
   }
 
-  #onConnection(conn: net.Socket | any, type: 'tcp' | 'utp'): void {
-    const self = this
+  #onConnection(conn: IncomingConnection, type: 'tcp' | 'utp'): void {
+    const onPe3 = async (infoHashHash: string): Promise<void> => {
+      const torrent = await this.#client.getTorrentByPe3Hash(infoHashHash)
+      if (peer.destroyed) return
+      if (torrent) {
+        peer.swarm = torrent
+        torrent.acceptIncomingPeer(peer)
+        peer.onPe3(infoHashHash)
+      } else {
+        peer.destroy(
+          new Error(`Unexpected info hash hash ${infoHashHash} from incoming peer ${peer.id}`)
+        )
+      }
+    }
+    const onHandshake = async (infoHash: string, peerId: string): Promise<void> => {
+      cleanupPending()
+
+      if (peer.swarm || peer.destroyed) return
+      const torrent = await this.#client.get(infoHash)
+      if (peer.destroyed) return
+      if (torrent) {
+        if (!peer.swarm) {
+          peer.swarm = torrent
+          torrent.acceptIncomingPeer(peer)
+        }
+        peer.onHandshake(infoHash, peerId)
+      } else {
+        const err = new Error(`Unexpected info hash ${infoHash} from incoming peer ${peer.id}`)
+        peer.destroy(err)
+      }
+    }
+    const cleanupPending = (): void => {
+      conn.removeListener('close', cleanupPending)
+      wire?.removeListener('handshake', onHandshakeBound)
+      this.#pendingConns.delete(conn)
+    }
 
     if (!conn.remoteAddress) {
       conn.on('error', noop)
@@ -151,7 +186,7 @@ export class ConnPool {
       return
     }
 
-    self.#pendingConns.add(conn)
+    this.#pendingConns.add(conn)
     conn.once('close', cleanupPending)
 
     const peer =
@@ -166,57 +201,17 @@ export class ConnPool {
       conn.destroy()
       return
     }
-    const wireEvents = wire as unknown as {
-      once(event: string, fn: (...args: unknown[]) => void): void
-      removeListener(event: string, fn: (...args: unknown[]) => void): void
+
+    const fail = (cause: unknown): void => {
+      peer.destroy(cause instanceof Error ? cause : new Error(String(cause)))
     }
-
-    async function onPe3(infoHashHash: string): Promise<void> {
-      const torrent = await self.#client.getTorrentByPe3Hash(infoHashHash)
-      if (peer.destroyed) return
-      if (torrent) {
-        peer.swarm = torrent
-        torrent.acceptIncomingPeer(peer)
-        peer.onPe3(infoHashHash)
-      } else {
-        peer.destroy(
-          new Error(`Unexpected info hash hash ${infoHashHash} from incoming peer ${peer.id}`)
-        )
-      }
+    const onHandshakeBound = (infoHash: string, peerId: string): void => {
+      onHandshake(infoHash, peerId).catch(fail)
     }
-
-    async function onHandshake(infoHash: string, peerId: string): Promise<void> {
-      cleanupPending()
-
-      if (peer.swarm || peer.destroyed) return
-      const torrent = await self.#client.get(infoHash)
-      if (peer.destroyed) return
-      if (torrent) {
-        if (!peer.swarm) {
-          peer.swarm = torrent
-          torrent.acceptIncomingPeer(peer)
-        }
-        peer.onHandshake(infoHash, peerId)
-      } else {
-        const err = new Error(`Unexpected info hash ${infoHash} from incoming peer ${peer.id}`)
-        peer.destroy(err)
-      }
-    }
-
-    const onHandshakeBound = (...args: unknown[]) => {
-      void onHandshake(args[0] as string, args[1] as string)
-    }
-
-    wireEvents.once('pe3', (...args: unknown[]) => {
-      void onPe3(args[0] as string)
+    wire.once('pe3', (hash: string) => {
+      onPe3(hash).catch(fail)
     })
-    wireEvents.once('handshake', onHandshakeBound)
-
-    function cleanupPending(): void {
-      conn.removeListener('close', cleanupPending)
-      wireEvents.removeListener('handshake', onHandshakeBound)
-      self.#pendingConns.delete(conn)
-    }
+    wire.once('handshake', onHandshakeBound)
   }
 
   static UTP_SUPPORT = typeof utp?.createServer === 'function'

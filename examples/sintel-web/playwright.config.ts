@@ -16,17 +16,17 @@ export default defineConfig({
   // Single shared local stack — never parallelize.
   fullyParallel: false,
   workers: 1,
-  retries: process.env.CI ? 2 : 1,
+  retries: process.env['CI'] ? 2 : 1,
 
   // Site delivery over a local P2P swarm can take a few seconds on the first
   // service-worker registration; give individual tests headroom.
   timeout: 90_000,
   expect: { timeout: 30_000 },
 
-  reporter: process.env.CI ? [['github'], ['list']] : 'list',
+  reporter: process.env['CI'] ? [['github'], ['list']] : 'list',
 
   use: {
-    baseURL: process.env.ZT_PORTAL_URL ?? 'http://localhost:5173',
+    baseURL: process.env['ZT_PORTAL_URL'] ?? 'http://localhost:5173',
     headless: true,
     actionTimeout: 30_000,
     trace: 'on-first-retry',

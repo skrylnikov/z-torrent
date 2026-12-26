@@ -1,0 +1,369 @@
+use super::*;
+
+impl Native {
+    pub(super) fn save(&self, t: &Torrent, new: bool) -> Result<()> {
+        if self.state.is_none() {
+            return Ok(());
+        }
+        self.persist(t, new, &self.options(t)?)
+    }
+
+    pub(super) fn validate_root(&self, path: &std::path::Path) -> Result<()> {
+        ensure!(
+            path.is_dir() && path.canonicalize()? == path,
+            "download directory unavailable: {}",
+            path.display()
+        );
+        if let Some(state) = &self.state {
+            ensure!(
+                !state.starts_with(path) && !path.starts_with(state),
+                "keep session state separate from downloads"
+            );
+        }
+        Ok(())
+    }
+
+    pub(super) fn options(&self, t: &Torrent) -> Result<Options> {
+        self.options_with_peers(t, &t.addresses.borrow().manual)
+    }
+
+    pub(super) fn options_with_peers(&self, t: &Torrent, peers: &[SocketAddr]) -> Result<Options> {
+        let l = &t.store.layout;
+        let p = t.progress.lock();
+        let base = if p.subfolder.is_some() {
+            l.base.parent().context("missing category parent")?
+        } else {
+            &l.base
+        };
+        Ok(Options {
+            policy: p.policy.clone(),
+            reserved_id: None,
+            labels: p.labels.clone(),
+            subfolder: p.subfolder.clone(),
+            peers: peers.to_vec(),
+            selected: p.selected.clone(),
+            spans: p.spans.clone(),
+            strategy: p.strategy(),
+            paused: p.active.is_none() && !p.policy.queued,
+            base: base.strip_prefix(&self.root).unwrap_or(base).to_owned(),
+        })
+    }
+
+    pub(super) fn persist(&self, t: &Torrent, new: bool, opts: &Options) -> Result<()> {
+        let Some(dir) = &self.state else {
+            return Ok(());
+        };
+        let l = &t.store.layout;
+        let path = dir.join(l.hash.as_string());
+        if new && !self.uses_database() {
+            fs::write(path.with_extension("part"), &t.raw)?;
+            fs::rename(path.with_extension("part"), path.with_extension("torrent"))?;
+        }
+        #[cfg(feature = "sqlite")]
+        if let Some(db) = &self.database {
+            return db.save(t, new, opts);
+        }
+        fs::write(path.with_extension("tmp"), serde_json::to_vec(opts)?)?;
+        fs::rename(path.with_extension("tmp"), path.with_extension("ztstate"))?;
+        Ok(())
+    }
+
+    pub(super) async fn add(
+        self: &Arc<Self>,
+        raw: Vec<u8>,
+        opts: Options,
+        overwrite: bool,
+        created: bool,
+        previous: Option<[u64; 2]>,
+    ) -> Result<Arc<Torrent>> {
+        self.ensure_open()?;
+        let addition = self.additions.clone().lock_owned().await;
+        let storage_root = if opts.base.is_absolute() {
+            self.validate_root(&opts.base)?;
+            &opts.base
+        } else {
+            ensure!(
+                opts.base
+                    .components()
+                    .all(|c| matches!(c, std::path::Component::Normal(_))),
+                "invalid base"
+            );
+            &self.root
+        };
+        let mut destination = self.root.join(&opts.base);
+        if let Some(subfolder) = &opts.subfolder {
+            destination.push(storage::component(subfolder.as_bytes())?);
+        }
+        let layout = Layout::parse(&raw, &destination)?;
+        {
+            // Wait for removal to drain writes and finish deleting old paths.
+            let _guard = self.mutation().await?;
+            let torrents = self.torrents.lock();
+            if let Some(t) = torrents
+                .values()
+                .find(|t| t.store.layout.hash == layout.hash)
+            {
+                return Ok(t.clone());
+            }
+            if matches!(self.backend, chunks::Backend::Disk) {
+                let paths: HashSet<_> = layout
+                    .files
+                    .iter()
+                    .map(|f| layout.folder.join(&f.path))
+                    .collect();
+                for t in torrents.values() {
+                    let l = &t.store.layout;
+                    ensure!(
+                        !l.files
+                            .iter()
+                            .any(|f| paths.contains(&l.folder.join(&f.path))),
+                        "output path already in use"
+                    );
+                }
+            }
+        }
+        if let Some(files) = &opts.selected {
+            ensure!(
+                files.iter().all(|&i| i < layout.files.len()),
+                "invalid file index"
+            );
+        }
+        ensure!(
+            layout.piece.min(layout.size) <= self.memory.limit,
+            "piece exceeds buffer_bytes"
+        );
+        let store = match self.backend.chunks() {
+            Some(chunks) => Store::custom(layout, chunks),
+            None => Store::open(storage_root, layout, overwrite)?,
+        };
+        let id = opts
+            .reserved_id
+            .unwrap_or_else(|| self.next_id.fetch_add(1, Ordering::Relaxed));
+        let mut torrent = Torrent::new(
+            id,
+            raw,
+            store,
+            opts.peers,
+            opts.selected,
+            opts.strategy,
+            self.cancel.child_token(),
+        )?;
+        torrent.previous = previous.unwrap_or_default();
+        let p = torrent.progress.get_mut();
+        p.budget = peer_budget::Budget::new(self.peer_limit, self.session_peer_limit);
+        p.policy = opts.policy;
+        p.policy.uploaded = previous.unwrap_or_default()[1];
+        p.labels = opts.labels;
+        p.subfolder = opts.subfolder;
+        p.picker.ahead.rebuffer_ms = self.rebuffer_ms;
+        p.picker.ahead.limit = self.read_ahead;
+        p.picker.ahead.playback_bps = self.playback_bps;
+        if !opts.spans.is_empty() {
+            ensure!(
+                opts.spans.len() <= 1024
+                    && opts
+                        .spans
+                        .iter()
+                        .all(|s| s.start <= s.end && s.end < torrent.store.layout.count()),
+                "invalid saved range"
+            );
+            p.spans = opts.spans;
+            p.select(&torrent.store.layout, p.selected.clone())?;
+        }
+        torrent.memory = self.memory.clone();
+        torrent.events = self.events.clone();
+        if self.fast_resume {
+            torrent.track_files()?;
+        }
+        #[cfg(feature = "sqlite")]
+        if let Some(db) = &self.database
+            && previous.is_some()
+        {
+            torrent.resume_bits = db.resume(&torrent)?;
+        }
+        if !self.uses_database()
+            && let Some(dir) = &self.state
+        {
+            let path = dir
+                .join(torrent.store.layout.hash.as_string())
+                .with_extension("ztresume");
+            if previous.is_some() {
+                torrent.resume_bits = torrent.restore_bits(&path);
+            }
+            let _ = fs::remove_file(path);
+        }
+        // A dropped add future cannot stop a blocking scan. Keep the output
+        // reserved in the worker until it exits, even if its caller goes away.
+        let (torrent, _addition) = if overwrite {
+            tokio::task::spawn_blocking(move || -> Result<_> {
+                torrent.scan(created)?;
+                Ok((torrent, addition))
+            })
+            .await??
+        } else {
+            (torrent, addition)
+        };
+        let _guard = self.mutation().await?;
+        let t = Arc::new(torrent);
+        if !opts.paused {
+            if self.download_slots.load(Ordering::Relaxed) > 0 {
+                t.progress.lock().policy.queued = true;
+            } else {
+                t.progress.lock().active = Some(t.removed.child_token());
+            }
+        }
+        if previous.is_none() {
+            self.save(&t, true)?;
+        }
+        self.torrents.lock().insert(id, t.clone());
+        self.events.push(id,"added",json!({"hash":t.store.layout.hash.as_string(),"finished":t.progress.lock().finished(),"paused":opts.paused}));
+        if t.progress.lock().policy.queued {
+            self.schedule(false)?;
+        } else {
+            self.launch(&t);
+        }
+        Ok(t)
+    }
+
+    pub(super) fn torrent(&self, id: usize) -> Result<Arc<Torrent>> {
+        self.torrents
+            .lock()
+            .get(&id)
+            .cloned()
+            .context("unknown torrent")
+    }
+
+    pub(super) async fn unregister(self: &Arc<Self>, id: usize, delete: bool) -> Result<()> {
+        let _guard = self.mutation().await?;
+        let t = self.torrent(id)?;
+        let files = if delete {
+            t.store.payload_paths()?
+        } else {
+            Vec::new()
+        };
+        {
+            let mut jobs = self.torrents.lock();
+            #[cfg(feature = "sqlite")]
+            if let Some(db) = &self.database {
+                db.remove(&t)?;
+            }
+            if !self.uses_database()
+                && let Some(dir) = &self.state
+            {
+                let path = dir.join(t.store.layout.hash.as_string());
+                fs::remove_file(path.with_extension("ztstate"))?;
+                let _ = fs::remove_file(path.with_extension("ztresume"));
+                let _ = fs::remove_file(path.with_extension("torrent"));
+            }
+            jobs.remove(&id);
+        }
+        self.events.push(id, "removed", json!({}));
+        // Wait for ongoing positional writes before the same paths can be reused.
+        let _drain = t.writes.write();
+        t.removed.cancel();
+        self.memory.forget(id);
+        t.notify_state_change();
+        for path in files {
+            fs::remove_file(path)?;
+        }
+        drop(_drain);
+        self.schedule(false)
+    }
+
+    pub(super) async fn register(
+        self: &Arc<Self>,
+        cmd: Command,
+        data: &[u8],
+        labels: Vec<String>,
+        subfolder: Option<String>,
+    ) -> Result<Arc<Torrent>> {
+        self.ensure_open()?;
+        match cmd {
+            Command::Add {
+                strategy,
+                url_list,
+                magnet,
+                peers,
+                only_files,
+                overwrite,
+                paused,
+            } => {
+                let base = self.download_dir.lock().clone();
+                let mut peers = peers.unwrap_or_default();
+                let mut selected = only_files;
+                let raw = if let Some(uri) = magnet {
+                    let (raw, addr, selection) = self.resolve(&uri, &peers).await?;
+                    if let Some(addr) = addr
+                        && !peers.contains(&addr)
+                    {
+                        peers.push(addr);
+                    }
+                    if selected.is_none() {
+                        selected = selection;
+                    }
+                    raw
+                } else {
+                    data.to_vec()
+                };
+                ensure!(
+                    self.web.is_some() || url_list.as_ref().is_none_or(Vec::is_empty),
+                    "enable web_seeds for url_list"
+                );
+                let raw = webseed::merge(raw, url_list.unwrap_or_default())?;
+                let options = Options {
+                    labels,
+                    subfolder,
+                    base,
+                    peers,
+                    strategy: strategy.unwrap_or_default(),
+                    selected: selected.map(|v| v.into_iter().collect()),
+                    paused: paused.unwrap_or(false),
+                    ..Default::default()
+                };
+                self.add(raw, options, overwrite.unwrap_or(false), false, None)
+                    .await
+            }
+            Command::Seed {
+                url_list,
+                version,
+                path,
+                trackers,
+                piece_length,
+            } => {
+                ensure!(
+                    matches!(self.backend, chunks::Backend::Disk),
+                    "path seeding requires disk storage"
+                );
+                let path = self.root.join(path).canonicalize()?;
+                ensure!(
+                    path.starts_with(&self.root) && path != self.root,
+                    "seed must be under the download root"
+                );
+                let base = path.parent().unwrap().strip_prefix(&self.root)?.to_owned();
+                let cancel = self.cancel.clone();
+                let urls = trackers.unwrap_or_default();
+                let raw = tokio::task::spawn_blocking(move || {
+                    let piece = piece_length.unwrap_or(256 << 10) as usize;
+                    match version.unwrap_or(Version::V1) {
+                        Version::V1 => storage::create(&path, piece, &urls, &cancel),
+                        kind => v2::create(&path, piece, &urls, &cancel, kind == Version::Hybrid),
+                    }
+                })
+                .await??;
+                let raw = webseed::merge(raw, url_list.unwrap_or_default())?;
+                self.add(
+                    raw,
+                    Options {
+                        base,
+                        ..Default::default()
+                    },
+                    true,
+                    true,
+                    None,
+                )
+                .await
+            }
+            _ => bail!("expected add or seed"),
+        }
+    }
+}

@@ -1,5 +1,6 @@
+import type { Torrent } from '@z-torrent/core'
 import fs from 'fs'
-import { DHT } from '@z-torrent/dht'
+import { DHT } from '@z-torrent/node/dht'
 import { fixtures } from '@z-torrent/fixtures'
 import MemoryChunkStore from 'memory-chunk-store'
 import networkAddress from 'network-address'
@@ -17,14 +18,14 @@ test('Download using DHT (via magnet uri)', async () => {
     throw err
   })
 
-  let client1: any
-  let client2: any
+  let client1: ZTorrent
+  let client2: ZTorrent
 
   await new Promise<void>((resolve, reject) => {
     series(
       [
         (cb) => {
-          dhtServer.listen(cb)
+          dhtServer.listen(() => cb(null))
         },
 
         (cb) => {
@@ -40,8 +41,8 @@ test('Download using DHT (via magnet uri)', async () => {
             },
           })
 
-          client1.dht.on('listening', () => {
-            expect(client1.dhtPort).toBe(client1.dht.address().port)
+          client1.dht!.once('listening', () => {
+            expect(client1.dhtPort).toBe(client1.dht?.address()?.port)
           })
 
           client1.on('error', (err) => {
@@ -51,7 +52,7 @@ test('Download using DHT (via magnet uri)', async () => {
             throw err
           })
 
-          const torrent = client1.add(fixtures.leaves.parsedTorrent, {
+          const torrent = client1.add(fixtures.leaves.parsedTorrent!, {
             store: MemoryChunkStore,
           })
 
@@ -62,16 +63,18 @@ test('Download using DHT (via magnet uri)', async () => {
 
           torrent.on('ready', () => {
             expect(torrent.name).toBe('Leaves of Grass by Walt Whitman.epub')
-            expect(torrent.files.map((f: any) => f.name)).toEqual([
+            expect(torrent.files.map((f) => f.name)).toEqual([
               'Leaves of Grass by Walt Whitman.epub',
             ])
           })
 
-          torrent.load(fs.createReadStream(fixtures.leaves.contentPath), (err) => {
-            if (err) throw err
-            loaded = true
-            maybeDone()
-          })
+          torrent
+            .load(fs.createReadStream(fixtures.leaves.contentPath), (err) => {
+              if (err) throw err
+              loaded = true
+              maybeDone()
+            })
+            .catch(reject)
 
           function maybeDone() {
             if (announced && loaded) cb(null)
@@ -98,14 +101,14 @@ test('Download using DHT (via magnet uri)', async () => {
             throw err
           })
 
-          client2.on('torrent', async (torrent: any) => {
+          client2.on('torrent', async (torrent: Torrent) => {
             torrent.once('done', () => {
               gotDone = true
               maybeDone()
             })
 
             try {
-              const ab = await torrent.files[0].arrayBuffer()
+              const ab = await torrent.files[0]!.arrayBuffer()
               expect(new Uint8Array(ab)).toEqual(new Uint8Array(fixtures.leaves.content))
             } catch (err) {
               if (err) throw err
@@ -115,7 +118,7 @@ test('Download using DHT (via magnet uri)', async () => {
             maybeDone()
           })
 
-          client2.add(fixtures.leaves.magnetURI, { store: MemoryChunkStore })
+          client2.add(fixtures.leaves.magnetURI!, { store: MemoryChunkStore })
 
           function maybeDone() {
             if (gotBuffer && gotDone) cb(null)
@@ -127,13 +130,13 @@ test('Download using DHT (via magnet uri)', async () => {
           reject(err)
           return
         }
-        client1.destroy((err) => {
+        client1.destroy((err?: Error | null) => {
           if (err) reject(err)
         })
-        client2.destroy((err) => {
+        client2.destroy((err?: Error | null) => {
           if (err) reject(err)
         })
-        dhtServer.destroy((err) => {
+        dhtServer.destroy((err?: Error | null) => {
           if (err) reject(err)
           else resolve()
         })

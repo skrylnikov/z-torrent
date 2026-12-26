@@ -1,0 +1,668 @@
+[
+  {
+    "round": 1,
+    "client": "zt",
+    "store": "default",
+    "frames": {
+      "p95_ms": 18.2,
+      "max_ms": 18.7,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 1,
+    "bytes": 67108881,
+    "mib_s": 60.77,
+    "wireBytes": [67108881]
+  },
+  {
+    "round": 1,
+    "client": "webtorrent",
+    "webtorrentVersion": "3.0.21",
+    "store": "default",
+    "frames": {
+      "p95_ms": 18.2,
+      "max_ms": 18.4,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 1,
+    "bytes": 67108881,
+    "mib_s": 56.3,
+    "wireBytes": [67108881]
+  },
+  {
+    "round": 1,
+    "client": "zt-previous",
+    "store": "default",
+    "frames": {
+      "p95_ms": 17.9,
+      "max_ms": 18.2,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 1,
+    "bytes": 67108881,
+    "mib_s": 55.27,
+    "wireBytes": [67108881]
+  },
+  {
+    "round": 1,
+    "client": "zt-immediate",
+    "store": "default",
+    "frames": {
+      "p95_ms": 17.8,
+      "max_ms": 18,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 1,
+    "bytes": 67108881,
+    "mib_s": 59.23,
+    "wireBytes": [67108881]
+  },
+  {
+    "round": 1,
+    "client": "zt",
+    "store": "default",
+    "frames": {
+      "p95_ms": 17.9,
+      "max_ms": 18.6,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 8,
+    "bytes": 67108881,
+    "mib_s": 61.37,
+    "wireBytes": [15155217, 10895360, 9928704, 9093120, 7274496, 5570560, 5324800, 3866624]
+  },
+  {
+    "round": 1,
+    "client": "webtorrent",
+    "webtorrentVersion": "3.0.21",
+    "store": "default",
+    "frames": {
+      "p95_ms": 28,
+      "max_ms": 100.2,
+      "over_50ms": 3
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 8,
+    "bytes": 67108881,
+    "mib_s": 48.7,
+    "wireBytes": [18595857, 14221312, 10338304, 8585216, 7208960, 4653056, 2359296, 1146880]
+  },
+  {
+    "round": 1,
+    "client": "zt-previous",
+    "store": "default",
+    "frames": {
+      "p95_ms": 18.3,
+      "max_ms": 18.9,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 8,
+    "bytes": 67108881,
+    "mib_s": 59.42,
+    "wireBytes": [13074449, 11796480, 10584064, 9945088, 8273920, 5701632, 4014080, 3719168]
+  },
+  {
+    "round": 1,
+    "client": "zt-immediate",
+    "store": "default",
+    "frames": {
+      "p95_ms": 18.4,
+      "max_ms": 18.8,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 8,
+    "bytes": 67108881,
+    "mib_s": 61.35,
+    "wireBytes": [15958033, 11223040, 10190848, 8519680, 6963200, 5783552, 4407296, 4063232]
+  },
+  {
+    "round": 2,
+    "error": "unexpected active peer count",
+    "client": "webtorrent",
+    "webtorrentVersion": "3.0.21",
+    "store": "default",
+    "frames": {
+      "p95_ms": 18.2,
+      "max_ms": 18.3,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 8,
+    "bytes": 67108881,
+    "mib_s": 56.82,
+    "wireBytes": [67108881, 0, 0, 0, 0, 0, 0, 0],
+    "excluded": true
+  },
+  {
+    "round": 2,
+    "client": "zt-previous",
+    "store": "default",
+    "frames": {
+      "p95_ms": 16.8,
+      "max_ms": 16.9,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 8,
+    "bytes": 67108881,
+    "mib_s": 59.4,
+    "wireBytes": [12189713, 11517952, 11026432, 9453568, 8175616, 5668864, 4882432, 4194304],
+    "excluded": true
+  },
+  {
+    "round": 2,
+    "client": "zt-immediate",
+    "store": "default",
+    "frames": {
+      "p95_ms": 17.5,
+      "max_ms": 17.8,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 8,
+    "bytes": 67108881,
+    "mib_s": 61.54,
+    "wireBytes": [14516241, 10829824, 9912320, 8454144, 6914048, 5750784, 5832704, 4898816],
+    "excluded": true
+  },
+  {
+    "round": 2,
+    "client": "zt",
+    "store": "default",
+    "frames": {
+      "p95_ms": 16.8,
+      "max_ms": 16.9,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 8,
+    "bytes": 67108881,
+    "mib_s": 61.11,
+    "wireBytes": [15384593, 11173888, 9830400, 8601600, 6979584, 6193152, 5046272, 3899392],
+    "excluded": true
+  },
+  {
+    "round": 2,
+    "client": "webtorrent",
+    "webtorrentVersion": "3.0.21",
+    "store": "default",
+    "frames": {
+      "p95_ms": 16.8,
+      "max_ms": 18.4,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 1,
+    "bytes": 67108881,
+    "mib_s": 55.68,
+    "wireBytes": [67108881]
+  },
+  {
+    "round": 2,
+    "client": "zt-previous",
+    "store": "default",
+    "frames": {
+      "p95_ms": 16.8,
+      "max_ms": 18.6,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 1,
+    "bytes": 67108881,
+    "mib_s": 54.76,
+    "wireBytes": [67108881]
+  },
+  {
+    "round": 2,
+    "client": "zt-immediate",
+    "store": "default",
+    "frames": {
+      "p95_ms": 16.8,
+      "max_ms": 17,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 1,
+    "bytes": 67108881,
+    "mib_s": 59.49,
+    "wireBytes": [67108881]
+  },
+  {
+    "round": 2,
+    "client": "zt",
+    "store": "default",
+    "frames": {
+      "p95_ms": 16.8,
+      "max_ms": 18.4,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 1,
+    "bytes": 67108881,
+    "mib_s": 59.12,
+    "wireBytes": [67108881]
+  },
+  {
+    "round": 3,
+    "client": "zt-previous",
+    "store": "default",
+    "frames": {
+      "p95_ms": 18.2,
+      "max_ms": 18.6,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 1,
+    "bytes": 67108881,
+    "mib_s": 55.28,
+    "wireBytes": [67108881]
+  },
+  {
+    "round": 3,
+    "client": "zt-immediate",
+    "store": "default",
+    "frames": {
+      "p95_ms": 18.4,
+      "max_ms": 18.6,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 1,
+    "bytes": 67108881,
+    "mib_s": 59.65,
+    "wireBytes": [67108881]
+  },
+  {
+    "round": 3,
+    "client": "zt",
+    "store": "default",
+    "frames": {
+      "p95_ms": 18.2,
+      "max_ms": 18.3,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 1,
+    "bytes": 67108881,
+    "mib_s": 59.44,
+    "wireBytes": [67108881]
+  },
+  {
+    "round": 3,
+    "client": "webtorrent",
+    "webtorrentVersion": "3.0.21",
+    "store": "default",
+    "frames": {
+      "p95_ms": 18.3,
+      "max_ms": 18.4,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 1,
+    "bytes": 67108881,
+    "mib_s": 54.25,
+    "wireBytes": [67108881]
+  },
+  {
+    "round": 3,
+    "client": "zt-previous",
+    "store": "default",
+    "frames": {
+      "p95_ms": 18.1,
+      "max_ms": 18.5,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 8,
+    "bytes": 67108881,
+    "mib_s": 59.42,
+    "wireBytes": [12697617, 11878400, 10518528, 9011200, 9011200, 5111808, 4423680, 4456448]
+  },
+  {
+    "round": 3,
+    "client": "zt-immediate",
+    "store": "default",
+    "frames": {
+      "p95_ms": 17.9,
+      "max_ms": 18.5,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 8,
+    "bytes": 67108881,
+    "mib_s": 61.9,
+    "wireBytes": [14745617, 11599872, 10502144, 9273344, 6963200, 5521408, 4653056, 3850240]
+  },
+  {
+    "round": 3,
+    "client": "zt",
+    "store": "default",
+    "frames": {
+      "p95_ms": 17.8,
+      "max_ms": 18.1,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 8,
+    "bytes": 67108881,
+    "mib_s": 60.8,
+    "wireBytes": [14860305, 11157504, 10125312, 8323072, 7192576, 6242304, 5144576, 4063232]
+  },
+  {
+    "round": 3,
+    "client": "webtorrent",
+    "webtorrentVersion": "3.0.21",
+    "store": "default",
+    "frames": {
+      "p95_ms": 19.1,
+      "max_ms": 22.8,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 8,
+    "bytes": 67108881,
+    "mib_s": 58.05,
+    "wireBytes": [16433169, 15204352, 12845056, 8585216, 5177344, 2949120, 3850240, 2064384]
+  },
+  {
+    "round": 4,
+    "client": "zt-immediate",
+    "store": "default",
+    "frames": {
+      "p95_ms": 17.6,
+      "max_ms": 18.5,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 8,
+    "bytes": 67108881,
+    "mib_s": 61.12,
+    "wireBytes": [14663697, 10780672, 10240000, 8601600, 7716864, 6242304, 4358144, 4505600]
+  },
+  {
+    "round": 4,
+    "client": "zt",
+    "store": "default",
+    "frames": {
+      "p95_ms": 17.4,
+      "max_ms": 18,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 8,
+    "bytes": 67108881,
+    "mib_s": 60.94,
+    "wireBytes": [15073297, 11173888, 10403840, 8994816, 6782976, 5783552, 4751360, 4145152]
+  },
+  {
+    "round": 4,
+    "client": "webtorrent",
+    "webtorrentVersion": "3.0.21",
+    "store": "default",
+    "frames": {
+      "p95_ms": 18.2,
+      "max_ms": 18.2,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 8,
+    "bytes": 67108881,
+    "mib_s": 57.8,
+    "wireBytes": [1032209, 15908864, 17039360, 12582912, 8683520, 4849664, 4718592, 2293760]
+  },
+  {
+    "round": 4,
+    "client": "zt-previous",
+    "store": "default",
+    "frames": {
+      "p95_ms": 18.2,
+      "max_ms": 19.2,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 8,
+    "bytes": 67108881,
+    "mib_s": 59.25,
+    "wireBytes": [12484625, 11878400, 10633216, 9469952, 8814592, 5095424, 5177344, 3555328]
+  },
+  {
+    "round": 4,
+    "client": "zt-immediate",
+    "store": "default",
+    "frames": {
+      "p95_ms": 18.1,
+      "max_ms": 18.2,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 1,
+    "bytes": 67108881,
+    "mib_s": 59.52,
+    "wireBytes": [67108881]
+  },
+  {
+    "round": 4,
+    "client": "zt",
+    "store": "default",
+    "frames": {
+      "p95_ms": 16.8,
+      "max_ms": 17.1,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 1,
+    "bytes": 67108881,
+    "mib_s": 59.04,
+    "wireBytes": [67108881]
+  },
+  {
+    "round": 4,
+    "client": "webtorrent",
+    "webtorrentVersion": "3.0.21",
+    "store": "default",
+    "frames": {
+      "p95_ms": 16.8,
+      "max_ms": 17.6,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 1,
+    "bytes": 67108881,
+    "mib_s": 56.98,
+    "wireBytes": [67108881]
+  },
+  {
+    "round": 4,
+    "client": "zt-previous",
+    "store": "default",
+    "frames": {
+      "p95_ms": 17,
+      "max_ms": 17.1,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 1,
+    "bytes": 67108881,
+    "mib_s": 55.42,
+    "wireBytes": [67108881]
+  },
+  {
+    "round": 1,
+    "client": "zt",
+    "store": "default",
+    "frames": {
+      "p95_ms": 17,
+      "max_ms": 17.3,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 8,
+    "bytes": 67108881,
+    "mib_s": 60.34,
+    "wireBytes": [13828113, 12206080, 10682368, 7847936, 6160384, 6078464, 5931008, 4374528],
+    "repeat": true
+  },
+  {
+    "round": 1,
+    "client": "webtorrent",
+    "webtorrentVersion": "3.0.21",
+    "store": "default",
+    "frames": {
+      "p95_ms": 16.8,
+      "max_ms": 17.8,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 8,
+    "bytes": 67108881,
+    "mib_s": 57.53,
+    "wireBytes": [1196049, 17498112, 15138816, 13074432, 9076736, 360448, 5718016, 5046272],
+    "repeat": true
+  },
+  {
+    "round": 1,
+    "client": "zt-previous",
+    "store": "default",
+    "frames": {
+      "p95_ms": 18,
+      "max_ms": 18.5,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 8,
+    "bytes": 67108881,
+    "mib_s": 59.88,
+    "wireBytes": [12402705, 11763712, 10371072, 9846784, 8552448, 5980160, 4472832, 3719168],
+    "repeat": true
+  },
+  {
+    "round": 1,
+    "client": "zt-immediate",
+    "store": "default",
+    "frames": {
+      "p95_ms": 17.9,
+      "max_ms": 18.6,
+      "over_50ms": 0
+    },
+    "windowPolicy": "fixed",
+    "path": "local",
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 8,
+    "bytes": 67108881,
+    "mib_s": 61.74,
+    "wireBytes": [15122449, 10846208, 9912320, 8306688, 6717440, 6324224, 5668864, 4210688],
+    "repeat": true
+  }
+]

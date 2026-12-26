@@ -8,7 +8,7 @@ type Request = { op: string; [key: string]: unknown }
 const requireAddon = createRequire(import.meta.url)
 
 function resolveAddon(override?: string): string {
-  const path = override ?? process.env.ZTORRENT_NODE_ADDON
+  const path = override ?? process.env['ZTORRENT_NODE_ADDON']
   if (path) return resolve(path)
   const root = fileURLToPath(new URL('../../../', import.meta.url))
   const local = resolve(root, 'native/dist/ztorrent.node')
@@ -88,7 +88,7 @@ export class NativeSession {
       const bytes = await result
       return ['metainfo', 'resolve', 'read'].includes(request.op)
         ? (bytes as T)
-        : JSON.parse(bytes.toString())
+        : (JSON.parse(bytes.toString()) as T)
     } finally {
       this.#pending.delete(result)
     }

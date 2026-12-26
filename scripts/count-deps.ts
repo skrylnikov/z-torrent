@@ -27,7 +27,7 @@ const output = execFileSync(
     maxBuffer: 16 * 1024 * 1024,
   }
 )
-const packages: Array<Dependency & { name: string }> = JSON.parse(output)
+const packages = JSON.parse(output) as Array<Dependency & { name: string }>
 console.log('Package | Dependencies (total) | Dev-dependencies (total)')
 console.log('--------|----------------------|--------------------------')
 for (const pkg of packages) {

@@ -4,6 +4,7 @@
   "type": "module",
   "version": "0.0.1",
   "scripts": {
+    "typecheck": "tsc --noEmit",
     "dev": "astro dev --host 0.0.0.0",
     "build": "astro build",
     "preview": "astro preview"
@@ -11,7 +12,7 @@
   "dependencies": {
     "@thaunknown/simple-peer": "^10.1.0",
     "@z-torrent/browser": "workspace:*",
-    "astro": "6.1.1",
+    "astro": "^6.4.8",
     "d3": "^7.9.0",
     "events": "^3.3.0",
     "prettier-bytes": "^1.0.4",
@@ -19,7 +20,8 @@
     "webrtc-polyfill": "^1.2.0"
   },
   "devDependencies": {
-    "typescript": "^5.9.3"
+    "@types/d3": "^7.4.3",
+    "typescript": "catalog:"
   },
   "engines": {
     "node": ">=24.0.0"

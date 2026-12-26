@@ -1,4 +1,3 @@
-// @ts-expect-error - no types available
 import { fixtures } from '@z-torrent/fixtures'
 import path from 'path'
 import { test, expect } from 'vitest'
@@ -34,7 +33,7 @@ test(
         },
         () => {
           expect(true).toBeTruthy()
-          client.destroy((err) => {
+          client.destroy((err?: Error | null) => {
             if (err) reject(err)
             else resolve()
           })
@@ -66,14 +65,14 @@ test('preloaded bitfield: full bitfield, files exist', async () => {
     path: path.dirname(fixtures.leaves.contentPath!),
   })
   const verifiedPieces: number[] = []
-  torrent.on('verified', (i) => {
+  torrent.on('verified', (i: number) => {
     verifiedPieces.push(i)
   })
 
   await new Promise<void>((resolve, reject) => {
     torrent.on('ready', () => {
       expect(verifiedPieces).toContain(1)
-      client.destroy((err) => {
+      client.destroy((err?: Error | null) => {
         if (err) reject(err)
         else resolve()
       })
@@ -106,7 +105,7 @@ test(
       path: path.dirname(fixtures.leaves.contentPath!),
     })
     const verifiedPieces: number[] = []
-    torrent.on('verified', (i) => {
+    torrent.on('verified', (i: number) => {
       verifiedPieces.push(i)
     })
 
@@ -114,7 +113,7 @@ test(
       torrent.on('ready', () => {
         expect(verifiedPieces).toContain(17)
         expect(torrent.done).toBeFalsy()
-        client.destroy((err) => {
+        client.destroy((err?: Error | null) => {
           if (err) reject(err)
           else resolve()
         })
@@ -148,7 +147,7 @@ test('preloaded bitfield: wrong size bitfield, files exist', async () => {
     torrent.on('ready', () => {
       expect(verifiedPieces).toBe(torrent.pieces.length)
       torrent.destroy({ destroyStore: true }, () => {
-        client.destroy((err) => {
+        client.destroy((err?: Error | null) => {
           if (err) reject(err)
           else resolve()
         })
@@ -181,7 +180,7 @@ test("preloaded bitfield: full bitfield, files don't exist", async () => {
   await new Promise<void>((resolve, reject) => {
     torrent.on('ready', () => {
       expect(verifiedPieces).toBe(0)
-      client.destroy((err) => {
+      client.destroy((err?: Error | null) => {
         if (err) reject(err)
         else resolve()
       })
@@ -213,7 +212,7 @@ test("preloaded bitfield: wrong size bitfield, files don't exist", async () => {
   await new Promise<void>((resolve, reject) => {
     torrent.on('ready', () => {
       expect(verifiedPieces).toBe(0)
-      client.destroy((err) => {
+      client.destroy((err?: Error | null) => {
         if (err) reject(err)
         else resolve()
       })

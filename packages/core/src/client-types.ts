@@ -5,7 +5,7 @@ export interface TorrentDestroyOpts {
 
 /**
  * Subset of BEP announce params returned by `getAnnounceOpts` (matches
- * @z-torrent/tracker `AnnounceOptions`).
+ * @z-torrent/node/tracker `AnnounceOptions`).
  */
 export interface TrackerAnnounceOpts {
   uploaded?: number
@@ -17,7 +17,7 @@ export interface TrackerAnnounceOpts {
 
 /**
  * Agents / proxy for HTTP(S) tracker requests (Node).
- * Shapes match @z-torrent/tracker `TrackerProxyOpts` without `unknown`.
+ * Shapes match @z-torrent/node/tracker `TrackerProxyOpts` without `unknown`.
  */
 export interface TrackerProxyOpts {
   httpsAgent?: object
@@ -27,7 +27,7 @@ export interface TrackerProxyOpts {
 
 /**
  * Global tracker client options merged into each swarm’s tracker `Client`
- * (see @z-torrent/tracker `Client` constructor). `peerId`, `port`, `infoHash`,
+ * (see @z-torrent/node/tracker `Client` constructor). `peerId`, `port`, `infoHash`,
  * and per-torrent `announce` are supplied by the core/torrent layer.
  */
 export interface TrackerOpts {

@@ -1,6 +1,6 @@
 # Sintel demo
 
-The [production landing page](https://z-torrent.xyz/) embeds the demo. This directory's Dockerfile builds [the unified site](../../site/README.md). Run from the repository root with a verified Sintel folder containing the MP4, subtitles and poster.
+The [production landing page](https://z-torrent.xyz/) embeds the demo. This directory's Dockerfile builds [the unified site](../../apps/site/README.md). Run from the repository root with a verified Sintel folder containing the MP4, subtitles and poster.
 
 ```sh
 docker build -f examples/sintel-landing/Dockerfile -t z-torrent-sintel-landing .

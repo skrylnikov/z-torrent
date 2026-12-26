@@ -66,7 +66,7 @@ export class Selections {
 
   remove(item: MinimalSelectionItem & { isStreamSelection?: boolean }): void {
     for (let i = 0; i < this._items.length; i++) {
-      const existing = this._items[i]
+      const existing = this._items[i]!
       if (!existing.isStreamSelection !== !item.isStreamSelection) continue
 
       if (existing.isStreamSelection) {
@@ -89,7 +89,8 @@ export class Selections {
 
   private _mergePriorityAndNotify(newItem: SelectionItem, existing: SelectionItem): void {
     if ((existing.priority ?? 0) > (newItem.priority ?? 0)) {
-      newItem.priority = existing.priority
+      if (existing.priority === undefined) delete newItem.priority
+      else newItem.priority = existing.priority
     }
 
     if (newItem.notify && existing.notify) {
@@ -99,13 +100,13 @@ export class Selections {
         existing.notify?.()
       }
     } else {
-      newItem.notify = existing.notify || newItem.notify
+      if (existing.notify) newItem.notify = existing.notify
     }
   }
 
   concatenate(newItem: SelectionItem): void {
     for (let i = 0; i < this._items.length; i++) {
-      const existing = this._items[i]
+      const existing = this._items[i]!
 
       if (!existing.isStreamSelection) {
         if (isLowerIntersecting(newItem, existing)) {
@@ -154,7 +155,9 @@ export class Selections {
 
   swap(i: number, j: number): void {
     const temp = this._items[i]
-    this._items[i] = this._items[j]
+    const other = this._items[j]
+    if (!temp || !other) throw new RangeError('Selection index out of bounds')
+    this._items[i] = other
     this._items[j] = temp
   }
 

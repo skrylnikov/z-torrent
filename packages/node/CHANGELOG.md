@@ -1,5 +1,16 @@
 ## [2.8.5](https://github.com/webtorrent/webtorrent/compare/v2.8.4...v2.8.5) (2025-11-30)
 
+## 0.3.0
+
+### Minor Changes
+
+- Consolidate the TypeScript engine into three packages. Replace standalone component imports with subpaths such as `@z-torrent/core/protocol`, `@z-torrent/node/dht` and `@z-torrent/browser/tracker`. Install `@z-torrent/node` for the create-torrent, parse-torrent and bittorrent-tracker commands. See docs/typescript-packages.md for the full migration table.
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @z-torrent/core@0.3.0
+
 ## 0.2.1
 
 ### Patch Changes
@@ -165,21 +176,26 @@
 ### Patch Changes
 
 - [#16](https://github.com/skrylnikov/z-torrent/pull/16) [`26ef5a0`](https://github.com/skrylnikov/z-torrent/commit/26ef5a081869b1130406a730db5ec088841aa06c) Thanks [@skrylnikov](https://github.com/skrylnikov)! - **Breaking (client API)**
+
   - Rename exports: `WebTorrent` → `ZTorrent` (`@z-torrent/node`, `@z-torrent/browser`), `WebTorrentCore` → `ZTorrentCore`, `WebTorrentCoreOpts` → `ZTorrentCoreOpts`, `WebTorrentClient` → `ZTorrentClient` (`@z-torrent/core`). No `WebTorrent` compatibility alias.
   - Migration: `import { ZTorrent } from '@z-torrent/node'` / `'@z-torrent/browser'`; from core, `ZTorrentCore` and type `ZTorrentClient`.
 
   **Behaviour notes**
+
   - Default BitTorrent peer-id prefix remains `-WW…`; `bittorrent-peerid` may still label peers as **WebTorrent** in tracker stats until the prefix is changed deliberately.
 
   **Housekeeping**
+
   - Removed per-file `/*! … MIT … */` (and similar) banners from package sources; full license text remains in each package `LICENSE`.
   - CLI `createdBy` default in `@z-torrent/create`, npm descriptions for tracker/discovery, docs/README examples, tests, and `@z-torrent/node` uTP warning string updated for Z-Torrent branding where they referred to the client class or product UA.
 
 - [#16](https://github.com/skrylnikov/z-torrent/pull/16) [`26ef5a0`](https://github.com/skrylnikov/z-torrent/commit/26ef5a081869b1130406a730db5ec088841aa06c) Thanks [@skrylnikov](https://github.com/skrylnikov)! - **Debug namespaces**
+
   - All `debug` logger namespaces now use `@z-torrent/<package>:<scope>` (aligned with workspace package names).
   - **Breaking for debugging only:** previous `DEBUG` values (`webtorrent*`, `bittorrent-*`, `torrent-discovery`, `ut_metadata`, etc.) no longer match. Use e.g. `DEBUG=@z-torrent/core:*`, `DEBUG=@z-torrent/protocol:wire`, or `DEBUG=@z-torrent/*`.
 
   **Docs**
+
   - Root [README.md](README.md) and [AGENTS.md](AGENTS.md) updated with the new convention and examples.
 
 - Updated dependencies [[`26ef5a0`](https://github.com/skrylnikov/z-torrent/commit/26ef5a081869b1130406a730db5ec088841aa06c), [`26ef5a0`](https://github.com/skrylnikov/z-torrent/commit/26ef5a081869b1130406a730db5ec088841aa06c), [`26ef5a0`](https://github.com/skrylnikov/z-torrent/commit/26ef5a081869b1130406a730db5ec088841aa06c)]:
@@ -209,10 +225,12 @@
 - [#13](https://github.com/skrylnikov/z-torrent/pull/13) [`e4f99ec`](https://github.com/skrylnikov/z-torrent/commit/e4f99ec801589e1186c0b33fe57432666d9d938c) Thanks [@skrylnikov](https://github.com/skrylnikov)! - Cross-cutting refactor of the z-torrent stack: platform-agnostic core updates, Node and browser entrypoints, tracker/DHT packaging, parse coverage, and repo tooling.
 
   ### Core (`@z-torrent/core`)
+
   - Add torrent identity helpers and align client, torrent, selections, file iterators, peer, rarity map, server base, and web connection plumbing with the shared interfaces and types.
   - Extend tests for client behavior and selections; add shims for untyped dependencies.
 
   ### Node client (`@z-torrent/node`)
+
   - **API:** drop the default export; use `import { WebTorrent } from '@z-torrent/node'`.
   - Trim direct `package.json` dependencies to what this package imports; keep the protocol stack on core.
   - Remove legacy root `index.js` and `tsconfig.worker.json`.
@@ -222,27 +240,34 @@
   - Fix `Selections.remove` for overlapping intervals that could yield invalid ranges.
 
   ### Create torrent (`@z-torrent/create`)
+
   - **Behavior:** when no name can be inferred, use the fixed string `Unnamed Torrent` instead of appending `Date.now()`, so identical inputs yield stable info hashes and predictable duplicate detection.
 
   ### Browser (`@z-torrent/browser`)
+
   - Rework worker/server/discovery wiring and platform surface; separate TypeScript configs for the worker bundle.
   - Add public API coverage and service-worker / shim typings where needed.
 
   ### DHT (`@z-torrent/dht`)
+
   - Remove the package-level `server` entry; consolidate around the client-focused API.
   - Refresh and slim the test suite; update typings (e.g. SHA1/sync helpers).
 
   ### Tracker (`@z-torrent/tracker`)
+
   - Replace legacy `.js` entrypoints with TypeScript modules for HTTP, UDP, and WebSocket clients and servers.
   - Add browser-oriented build entry and stubs where the full stack is unavailable; extend tsdown configuration.
 
   ### Parse (`@z-torrent/parse`)
+
   - Improve BitTorrent v2 coverage (fixtures and tests) and related type definitions.
 
   ### Discovery, protocol, LSD, ut-metadata
+
   - Align packages with the updated core, tracker, and DHT surfaces (READMEs, manifests, tests, and small API tweaks).
 
   ### Repository and examples
+
   - Update root ESLint, Turbo, and workspace `package.json` scripts/deps as needed.
   - Refresh `examples/sintel-landing` and `examples/torrent-backup` (Docker, README, Astro config, service worker, torrent demo).
 
@@ -309,10 +334,12 @@
 ### Patch Changes
 
 - [#1](https://github.com/skrylnikov/z-torrent/pull/1) [`2955737`](https://github.com/skrylnikov/z-torrent/commit/2955737ff54a17984d6a1e96f2f69dceef3909d8) Thanks [@skrylnikov](https://github.com/skrylnikov)! - Added
+
   - LICENSE (MIT) and README.md files to @z-torrent/core package
   - LICENSE (MIT) file to @z-torrent/browser package
 
   Changed
+
   - Added files field to all package.json files to explicitly define npm publish contents:
     - All updated packages now include: dist, README.md, and LICENSE
     - Packages that have a CHANGELOG.md file also include it in the published contents
@@ -321,6 +348,7 @@
     - @z-torrent/fixtures: also includes fixtures directory
 
   Removed
+
   - Deleted 12 .npmignore files (redundant when using files field in package.json)
 
 - Updated dependencies [[`2955737`](https://github.com/skrylnikov/z-torrent/commit/2955737ff54a17984d6a1e96f2f69dceef3909d8)]:
@@ -2246,13 +2274,13 @@
   Before:
 
   ```js
-  var client = new WebTorrent({ rtcConfig: {}, wrtc: {} })
+  var client = new WebTorrent({ rtcConfig: {}, wrtc: {} });
   ```
 
   After:
 
   ```js
-  var client = new WebTorrent({ tracker: { rtcConfig: {}, wrtc: {} } })
+  var client = new WebTorrent({ tracker: { rtcConfig: {}, wrtc: {} } });
   ```
 
 ## v0.92.0 - 2016-05-05

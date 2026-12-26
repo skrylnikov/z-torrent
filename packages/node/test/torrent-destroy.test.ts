@@ -1,8 +1,7 @@
-// @ts-expect-error - no types available
 import { fixtures } from '@z-torrent/fixtures'
 import { test, expect } from 'vitest'
 import { ZTorrent } from '../dist/index.js'
-import type { default as Torrent } from '../src/lib/torrent.js'
+import type { Torrent } from '@z-torrent/core'
 
 test('torrent.destroy: destroy and remove torrent', async () => {
   const client = new ZTorrent({
@@ -21,7 +20,7 @@ test('torrent.destroy: destroy and remove torrent', async () => {
   })
 
   const torrent: Torrent = client.add(fixtures.leaves.parsedTorrent.infoHash)
-  expect((client as any).torrents.length).toBe(1)
+  expect(client.torrents.length).toBe(1)
 
   await new Promise<void>((resolve, reject) => {
     torrent.on('infoHash', () => {
@@ -29,7 +28,7 @@ test('torrent.destroy: destroy and remove torrent', async () => {
 
       torrent.destroy((err?: Error) => {
         if (err) reject(err)
-        expect((client as any).torrents.length).toBe(0)
+        expect(client.torrents.length).toBe(0)
 
         client.destroy((err?: Error) => {
           if (err) reject(err)

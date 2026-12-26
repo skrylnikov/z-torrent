@@ -1,5 +1,7 @@
-import type { IPInput, IPSet } from '@z-torrent/utils'
-import type { ZTManifest } from './types/manifest.js'
+import type { PeerConnection } from './lib/peer.js'
+import type { ZTorrentCore } from './client.js'
+import type { IPInput, IPSet } from './utils/index.js'
+import type { ZTManifest } from './manifest/index.js'
 
 /** Chunk storage abstraction — read/write piece data */
 export interface ChunkStore {
@@ -56,6 +58,9 @@ export interface ConnectionPoolInstance extends ConnectionPool {
 
 /** DHT client API used by ZTorrentCore (not the same as swarm `Discovery`). */
 export interface DHTInstance {
+  listening?: boolean
+  destroyed?: boolean
+  addNode?(node: { host: string; port: number }): void
   once(event: 'error', fn: (err: Error) => void): void
   once(event: string, fn: (...args: unknown[]) => void): void
   listen(port: number): void
@@ -99,9 +104,9 @@ export interface PlatformAdapter {
   idleCallback: ((cb: () => void, opts?: { timeout?: number }) => void) | null
 
   /** Create TCP/UTP connection pool (null in browser) */
-  createConnPool?(client: unknown): ConnectionPool | null
+  createConnPool?(client: ZTorrentCore): ConnectionPool | null
   /** Create HTTP/SW server */
-  createServer(client: unknown, opts: ServerOptions): Server
+  createServer(client: ZTorrentCore, opts: ServerOptions): Server
   /** Create DHT instance (null in browser) */
   createDHT?(opts: Record<string, unknown>): DHTInstance | null
   /** Load IP blocklist (null in browser) */
@@ -113,7 +118,11 @@ export interface PlatformAdapter {
   /** NAT traversal (null in browser) */
   createNatTraversal?(opts: Record<string, unknown>): NatTraversalInstance | null
   /** Connect to peer via TCP/UTP (null in browser, returns connection object) */
-  connectPeer?(opts: { host: string; port: number }, type: 'tcp' | 'utp', client: unknown): unknown
+  connectPeer?(
+    opts: { host: string; port: number },
+    type: 'tcp' | 'utp',
+    client: unknown
+  ): PeerConnection | null
   /** Create peer discovery (trackers, DHT, LSD). Required. */
   createDiscovery(opts: DiscoveryOptions): Discovery
   /** Check if running in browser (for createServer branch) */

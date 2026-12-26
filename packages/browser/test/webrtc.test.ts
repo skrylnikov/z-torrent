@@ -10,8 +10,9 @@ import { chromium, firefox, webkit, type Browser, type Page } from '@playwright/
 import { build } from 'vite'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
-import { createTorrent } from '@z-torrent/create'
-import { Server } from '@z-torrent/tracker'
+import type { ChunkStoreConstructor } from '@z-torrent/core'
+import { createTorrent } from '@z-torrent/node/create'
+import { Server } from '@z-torrent/node/tracker'
 
 // Answer IPv4 STUN Binding requests on loopback so peers can connect without LAN access.
 function createLocalStunServer(): Socket {
@@ -69,7 +70,7 @@ const sameEngine = [
 const cases = names.flatMap((from) =>
   names.flatMap((to) => {
     const firefoxWebKit = from !== to && from !== 'chromium' && to !== 'chromium'
-    if (firefoxWebKit !== (process.env.ZT_FIREFOX_WEBKIT === '1')) return []
+    if (firefoxWebKit !== (process.env['ZT_FIREFOX_WEBKIT'] === '1')) return []
     const transfers = from === to ? sameEngine : standalone
     return transfers.map(([sender, receiver, protocolVersion]) => ({
       from,
@@ -82,7 +83,7 @@ const cases = names.flatMap((from) =>
 )
 type BrowserState = {
   Client: typeof import('../dist/index.js').ZTorrent
-  Store?: unknown
+  Store?: ChunkStoreConstructor
   received: number
   connections: RTCPeerConnection[]
 }
@@ -161,7 +162,10 @@ async function transfer(
       })
       const decode = (base64: string): Uint8Array =>
         Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
-      const torrent = client.add(content ? decode(id) : id, { store: state.Store })
+      const torrent = client.add(
+        content ? decode(id) : id,
+        state.Store ? { store: state.Store } : {}
+      )
       await new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => {
           const phase = content ? 'Seed failed to load' : 'WebRTC download stalled'
@@ -191,7 +195,7 @@ async function transfer(
       const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
       return {
         received: state.received,
-        version: torrent.version,
+        ...(torrent.version ? { version: torrent.version } : {}),
         size: bytes.byteLength,
         digest: Array.from(hash, (b) => b.toString(16).padStart(2, '0')).join(''),
         wires: torrent.wires.map((wire) => wire.type),
@@ -201,22 +205,21 @@ async function transfer(
   )
 }
 
-describe.runIf(process.env.Z_TORRENT_WEBRTC === '1')('WebRTC', () => {
+describe.runIf(process.env['Z_TORRENT_WEBRTC'] === '1')('WebRTC', () => {
   const browsers = new Map<Engine, Browser>()
   async function getBrowser(engine: Engine): Promise<Browser> {
     let browser = browsers.get(engine)
     if (!browser) {
-      const channel = engine === 'chromium' ? process.env.ZT_CHROMIUM_CHANNEL : undefined
+      const channel = engine === 'chromium' ? process.env['ZT_CHROMIUM_CHANNEL'] : undefined
       // Linux runners lack multicast DNS for resolving peers' .local host candidates.
-      const linuxCI = process.platform === 'linux' && process.env.GITHUB_ACTIONS === 'true'
+      const linuxCI = process.platform === 'linux' && process.env['GITHUB_ACTIONS'] === 'true'
       browser = await engines[engine].launch({
-        channel,
+        ...(channel ? { channel } : {}),
         args:
           linuxCI && engine === 'chromium' ? ['--disable-features=WebRtcHideLocalIpsWithMdns'] : [],
-        firefoxUserPrefs:
-          linuxCI && engine === 'firefox'
-            ? { 'media.peerconnection.ice.obfuscate_host_addresses': false }
-            : undefined,
+        ...(linuxCI && engine === 'firefox'
+          ? { firefoxUserPrefs: { 'media.peerconnection.ice.obfuscate_host_addresses': false } }
+          : {}),
       })
       browsers.set(engine, browser)
       console.log(channel ?? engine, browser.version())
@@ -260,7 +263,7 @@ describe.runIf(process.env.Z_TORRENT_WEBRTC === '1')('WebRTC', () => {
       const sourceBrowser = await getBrowser(from)
       const targetBrowser = await getBrowser(to)
       const tracker = new Server({ http: false, udp: false, ws: true, stats: false })
-      tracker.on('warning', (err) => console.warn(err.message))
+      tracker.on('warning', (err: Error) => console.warn(err.message))
       tracker.http!.prependListener('request', (req, res) => {
         if (req.url === '/') {
           res

@@ -20,6 +20,7 @@ export interface NativeOptions {
   cache_bytes?: number
   buffer_bytes?: number
   read_ahead_bytes?: number
+  playback_bps?: number
   fast_resume?: boolean
   webrtc?: boolean
   ice_servers?: string[]
@@ -27,6 +28,7 @@ export interface NativeOptions {
   http_origin?: string
   tcp_encryption?: 'off' | 'preferred' | 'required'
   ipv4_only?: boolean
+  session_peer_limit?: number
   upload_slots?: number
 }
 
@@ -59,15 +61,15 @@ export class NativeClient extends EventEmitter {
   #session?: NativeSession
   readonly #open: Promise<void>
   #root = ''
-  #temporary?: string
+  #temporary: string | undefined
   #rateExpiry?: ReturnType<typeof setTimeout>
   #syncing = false
   #dirty = false
-  #address?: { address: string; port: number }
-  #download?: number
-  #upload?: number
+  #address: { address: string; port: number } | undefined
+  #download: number | undefined
+  #upload: number | undefined
   #cursor = 0
-  #eventStats?: boolean
+  #eventStats: boolean | undefined
   readonly #ram: boolean
   #jobs = new Set<Promise<void>>()
 
@@ -104,7 +106,7 @@ export class NativeClient extends EventEmitter {
       this.#session = await NativeSession.open(
         {
           root: this.#root,
-          listen: '0.0.0.0:' + (opts.torrentPort ?? 0),
+          listen: (opts.tcpHost ?? '0.0.0.0') + ':' + (opts.torrentPort ?? 0),
           dht: opts.dht,
           dht_port: opts.dhtPort,
           trackers: opts.tracker,
@@ -115,6 +117,7 @@ export class NativeClient extends EventEmitter {
           nat_pmp: opts.natPmp,
           web_seeds: opts.webSeeds,
           peer_limit: opts.maxConns,
+          session_peer_limit: opts.sessionPeerLimit,
           tcp_encryption: opts.secure ? 'preferred' : undefined,
           download_bps: this.#download,
           upload_bps: this.#upload,
@@ -347,7 +350,7 @@ export class NativeClient extends EventEmitter {
     return this.#register(
       true,
       async () => {
-        if (options.private || options.info?.private)
+        if (options.private || options.info?.['private'])
           throw new Error('Native private torrent creation is unsupported')
         if (options.store || options.preloadedStore || this.#ram)
           throw new Error('Native seed requires disk storage')
@@ -442,7 +445,7 @@ export class NativeClient extends EventEmitter {
     this.listening = false
     this.#address = undefined
     clearTimeout(this.#rateExpiry)
-    for (const t of [...this.torrents]) this.#detach(t)
+    for (const t of this.torrents.slice()) this.#detach(t)
     const close = async (): Promise<void> => {
       await this.#open.catch(() => {})
       await this.#session?.close()

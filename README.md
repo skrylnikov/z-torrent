@@ -2,7 +2,7 @@
 
 Stream verified pieces while a torrent downloads. Use JavaScript in the browser, choose JavaScript or Rust in Node.js, or embed the Rust engine in a native application. The Node clients share file ranges, async iteration, piece priorities and lifecycle events.
 
-[Quick start](packages/node/docs/get-started.md) · [JavaScript API](packages/node/docs/api.md) · [Native sessions](native/SESSION.md) · [Benchmarks](native/bench/README.md#release-comparison) · [Live demo](https://z-torrent.xyz/) · [Site build](site/README.md)
+[Quick start](packages/node/docs/get-started.md) · [JavaScript API](packages/node/docs/api.md) · [Native sessions](native/SESSION.md) · [Benchmarks](benchmarks/native/README.md#release-comparison) · [Live demo](https://z-torrent.xyz/) · [Site build](apps/site/README.md)
 
 ## Choose a runtime
 
@@ -11,9 +11,9 @@ Stream verified pieces while a torrent downloads. Use JavaScript in the browser,
 | [Node.js](packages/node/README.md)                                          | `npm install @z-torrent/node`                    | JS wire plugins, custom stores and Node streams     |
 | [Node.js with Rust](packages/node/README.md#choosing-an-engine)             | `npm install @z-torrent/node @z-torrent/native`  | Native TCP, optional µTP, WebRTC and HTTP playback  |
 | [Browser](packages/browser/README.md)                                       | `npm install @z-torrent/browser`                 | WebRTC peers, Web Seeds and service worker playback |
-| [Self-hosted server](server/README.md)                                     | Docker Compose                                   | Manage a persistent Rust queue from a browser      |
-| [Rust](native/rust/README.md)                                               | `cargo add ztorrent-rust`                        | Async clients inside a Tokio runtime                |
-| [C ABI](https://github.com/skrylnikov/z-torrent/releases/tag/native-v0.1.1) | Extract the header and shared libraries together | Embed in other languages without a Node process     |
+| [Self-hosted server](apps/server/README.md)                                     | Docker Compose                                   | Manage a persistent Rust queue from a browser      |
+| [Rust](crates/engine/README.md)                                               | `cargo add ztorrent-rust`                        | Async clients inside a Tokio runtime                |
+| [C ABI](https://github.com/skrylnikov/z-torrent/releases/tag/native-v0.1.2) | Extract the header and shared libraries together | Embed in other languages without a Node process     |
 
 Prebuilt Rust packages support macOS arm64 and x64, Linux glibc arm64 and x64, and Linux musl x64. Keep optional npm dependencies enabled. The native Node entry requires Node.js 24.11 or newer. [Blood](native/README.md) is a separate single-peer experiment.
 
@@ -61,23 +61,26 @@ With both files in Linux tmpfs, the 2 GiB test reached **1,586 MiB/s in Node.js 
 
 On the same Linux VM with disk-backed files, Node.js with Rust reached 1,582 MiB/s versus 465 MiB/s for JS at 512 MiB.
 
-See the [comparison with WebTorrent, Rasterbar and Rakshasa](native/bench/README.md#release-comparison) for Linux, ranges, versions and raw samples.
+See the [comparison with WebTorrent, Rasterbar and Rakshasa](benchmarks/native/README.md#release-comparison) for Linux, ranges, versions and raw samples.
 
 ## Packages
 
-- [Core](packages/core), [wire protocol](packages/protocol), [metadata](packages/ut-metadata) and [peer exchange](packages/ut-pex)
-- [Discovery](packages/discovery), [DHT](packages/dht), [trackers](packages/tracker) and [local discovery](packages/lsd)
-- [Create](packages/create), [parse](packages/parse), [magnets](packages/magnet), [Merkle trees](packages/merkle-tree) and [utilities](packages/utils)
-- [Site publishing](packages/publish), [portal SDK](packages/host-sdk) and [examples](examples)
+The TypeScript engine ships as `@z-torrent/core`, `@z-torrent/node` and `@z-torrent/browser`.
+See the [package migration guide](docs/typescript-packages.md) for subpath imports and CLI changes.
+
+- [Core](packages/core), [wire protocol](packages/core/docs/protocol), [metadata](packages/core/docs/ut-metadata) and [peer exchange](packages/core/docs/ut-pex)
+- [Discovery](packages/node/docs/discovery), [DHT](packages/node/docs/dht), [trackers](packages/node/docs/tracker) and [local discovery](packages/node/docs/lsd)
+- [Create](packages/node/docs/create), [parse](packages/core/docs/parse), [magnets](packages/core/docs/magnet), [Merkle trees](packages/core/docs/merkle-tree) and [utilities](packages/core/docs/utils)
+- [Site publishing](tools/publish), [manifest schema](packages/core/src/manifest), [portal SDK](tools/host-sdk) and [examples](examples)
 
 ## Debug logs
 
-Debug namespaces follow **`@z-torrent/<package>:<scope>`** (for example `@z-torrent/protocol:wire` for the wire protocol, `@z-torrent/core:torrent` for the torrent engine). Use `*` segments to widen: `@z-torrent/core:*` for all core scopes, or `@z-torrent/*` for every package.
+Debug namespaces follow **`@z-torrent/<package>:<scope>`** (for example `@z-torrent/core:protocol:wire` for the wire protocol, `@z-torrent/core:torrent` for the torrent engine). Use `*` segments to widen: `@z-torrent/core:*` for all core scopes, or `@z-torrent/*` for every package.
 
 In **node**, set the `DEBUG` environment variable (comma-separated list is supported):
 
 ```bash
-DEBUG=@z-torrent/protocol:wire node download.mjs ./example.torrent
+DEBUG=@z-torrent/core:protocol:wire node download.mjs ./example.torrent
 DEBUG=@z-torrent/* node download.mjs ./example.torrent
 DEBUG=* node download.mjs ./example.torrent
 ```
@@ -96,7 +99,21 @@ Disable by running this:
 localStorage.removeItem('debug')
 ```
 
+## Repository layout
+
+- [Desktop](apps/desktop), [Server](apps/server) and the [site](apps/site) are the client applications and landing page.
+- [Seed Server](apps/seed-server) and [Web Portal](apps/web-portal) power [torrent web hosting](docs/architecture.md).
+- [App core](crates/app-core) and [extension manager](crates/extension-manager) are private Rust libraries shared by Desktop and Server.
+- [Engine](crates/engine) is the independently published Rust crate. [Bindings](bindings) contains the Node adapter and npm packaging, Python wrapper and C example. The C header ships with the engine.
+- [Native tooling](native) builds the native artifacts. See [benchmarks](benchmarks/native), [integration tests](tests/native) and the [Blood experiment](experiments/blood). [Extensions](extensions) has its own workspace for the host, SDK and Wasm guests.
+- [Packages](packages) contains the JavaScript libraries. [Examples](examples) contains the Sintel demos.
+
 ## Development
+
+Run `bash scripts/check-rust.sh` from the root to check formatting and run Clippy on all targets with default features in the application, engine and extension workspaces. CI treats warnings as errors.
+
+Run `cargo test --workspace --locked` from the root for both applications and shared libraries. Run `cargo test --manifest-path crates/engine/Cargo.toml --locked` separately for the engine. Add `--features bench,sqlite` for the CI suite, including batch writes and SQLite recovery. The [engine workflow](.github/workflows/ci.yml) also runs loopback scheduler and event tests. Build and run Server from `apps/server` so it finds its local data and web assets. Cargo puts application binaries in the root `target/` directory.
+
 
 Use Node.js 26 (see `.node-version`) and the pnpm version pinned in `package.json`.
 The packages support Node.js 24+. Installing the development tools requires at least
@@ -104,11 +121,14 @@ Node.js 24.11.0. CI checks both Node.js 24 and 26.
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm run build
-pnpm run typecheck
-pnpm run lint
+pnpm run check
 pnpm test
 ```
+
+`pnpm run check` checks formatting, builds the workspace, runs TypeScript and
+checks typed rules with Oxlint. Use `pnpm run lint` for quick feedback,
+`pnpm run lint:fix` for automatic fixes and `pnpm run format` to apply Oxfmt.
+The pnpm catalog pins TypeScript and tsdown across the workspace.
 
 Run `pnpm run test-live` for network-dependent tests. For the browser suite, run
 `pnpm run test:e2e:install` once and then `pnpm run test:e2e`.

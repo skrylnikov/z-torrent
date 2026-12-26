@@ -5,6 +5,26 @@ permissions:
   contents: read
 
 jobs:
+  rust:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/check-rust.sh
+
+  engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --locked --manifest-path crates/engine/Cargo.toml --features bench,sqlite
+      - name: Test native scheduler and events over loopback
+        run: |
+          cargo build --locked --manifest-path crates/engine/Cargo.toml --features bench,sqlite
+          mkdir -p native/dist
+          cp crates/engine/target/debug/libztorrent_rust.so native/dist/libztorrent_rust_native.so
+          export ZT_RUST_NATIVE_ONLY=1
+          python3 tests/native/scheduler.py
+          python3 tests/native/events.py
+
   check:
     runs-on: ubuntu-latest
     strategy:
@@ -18,10 +38,11 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm run format:check
       - run: pnpm run build
       - run: pnpm run build:site
       - run: pnpm run typecheck
-      - run: pnpm run lint
+      - run: pnpm run lint:types
       - run: pnpm run test
       - uses: actions/setup-python@v5
         if: matrix.node == 26

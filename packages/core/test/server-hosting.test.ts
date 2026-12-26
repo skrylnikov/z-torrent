@@ -1,12 +1,23 @@
 import { test, expect } from 'vitest'
 import {
   ServerBase,
+  type Request,
+  type Response,
   type ServerOptions,
   type ClientWithTorrents,
   type TorrentWithFiles,
 } from '../src/lib/server-base.js'
 import type { File } from '../src/lib/file.js'
-import type { ZTManifest } from '../src/types/manifest.js'
+import type { ZTManifest } from '@z-torrent/core/manifest'
+
+async function request(server: ServerBase, req: Request): Promise<Response> {
+  let response: Response | undefined
+  await server.onRequest(req, (res) => {
+    response = res
+  })
+  if (!response) throw new Error('Server did not send a response')
+  return response
+}
 
 function createMockFile(name: string, path: string, length = 100): File {
   return {
@@ -85,15 +96,7 @@ test('hosting mode: HTML served inline without forced download', async () => {
   const client = createMockClient([torrent])
   const server = new TestServer(client, { hostingMode: true })
 
-  const res = await new Promise<{
-    status: number
-    headers: Record<string, string | number>
-    body: unknown
-  }>((resolve) => {
-    server.onRequest(makeRequest(`${INFO_HASH}/index.html`, 'document'), (res) => {
-      resolve(res as any)
-    })
-  })
+  const res = await request(server, makeRequest(`${INFO_HASH}/index.html`, 'document'))
 
   expect(res.status).toBe(200)
   expect(res.headers['Content-Type']).toBe('text/html')
@@ -110,15 +113,7 @@ test('non-hosting mode: HTML forced download for document destination', async ()
 
   const req = makeRequest(`${INFO_HASH}/index.html`, 'document')
   req.method = 'HEAD'
-  const res = await new Promise<{
-    status: number
-    headers: Record<string, string | number>
-    body: unknown
-  }>((resolve) => {
-    server.onRequest(req, (res) => {
-      resolve(res as any)
-    })
-  })
+  const res = await request(server, req)
 
   expect(res.status).toBe(200)
   expect(res.headers['Content-Type']).toBe('application/octet-stream')
@@ -133,9 +128,7 @@ test('hosting mode: immutable cache headers', async () => {
   const client = createMockClient([torrent])
   const server = new TestServer(client, { hostingMode: true })
 
-  const res = await new Promise<{ headers: Record<string, string | number> }>((resolve) => {
-    server.onRequest(makeRequest(`${INFO_HASH}/style.css`), (res) => resolve(res as any))
-  })
+  const res = await request(server, makeRequest(`${INFO_HASH}/style.css`))
 
   expect(res.headers['Cache-Control']).toBe('public, max-age=31536000, immutable')
   expect(res.headers['Expires']).toBeUndefined()
@@ -148,9 +141,7 @@ test('non-hosting mode: no-cache headers', async () => {
   const client = createMockClient([torrent])
   const server = new TestServer(client, { hostingMode: false })
 
-  const res = await new Promise<{ headers: Record<string, string | number> }>((resolve) => {
-    server.onRequest(makeRequest(`${INFO_HASH}/style.css`), (res) => resolve(res as any))
-  })
+  const res = await request(server, makeRequest(`${INFO_HASH}/style.css`))
 
   expect(res.headers['Cache-Control']).toBe('no-cache, no-store, must-revalidate, max-age=0')
   expect(res.headers['Expires']).toBe('0')
@@ -163,11 +154,7 @@ test('hosting mode: relaxed CSP', async () => {
   const client = createMockClient([torrent])
   const server = new TestServer(client, { hostingMode: true })
 
-  const res = await new Promise<{ headers: Record<string, string | number> }>((resolve) => {
-    server.onRequest(makeRequest(`${INFO_HASH}/index.html`, 'document'), (res) =>
-      resolve(res as any)
-    )
-  })
+  const res = await request(server, makeRequest(`${INFO_HASH}/index.html`, 'document'))
 
   expect(res.headers['Content-Security-Policy']).toContain('default-src *')
   expect(res.headers['Content-Security-Policy']).toContain("'unsafe-inline'")
@@ -181,11 +168,7 @@ test('non-hosting mode: restrictive CSP', async () => {
   const client = createMockClient([torrent])
   const server = new TestServer(client, { hostingMode: false })
 
-  const res = await new Promise<{ headers: Record<string, string | number> }>((resolve) => {
-    server.onRequest(makeRequest(`${INFO_HASH}/index.html`, 'document'), (res) =>
-      resolve(res as any)
-    )
-  })
+  const res = await request(server, makeRequest(`${INFO_HASH}/index.html`, 'document'))
 
   expect(res.headers['Content-Security-Policy']).toContain("frame-ancestors 'none'")
   expect(res.headers['Content-Security-Policy']).toContain("form-action 'none'")
@@ -198,9 +181,7 @@ test('hosting mode: favicon.ico resolves through file lookup', async () => {
   const client = createMockClient([torrent])
   const server = new TestServer(client, { hostingMode: true })
 
-  const res = await new Promise<{ status: number }>((resolve) => {
-    server.onRequest(makeRequest(`${INFO_HASH}/favicon.ico`), (res) => resolve(res as any))
-  })
+  const res = await request(server, makeRequest(`${INFO_HASH}/favicon.ico`))
 
   expect(res.status).toBe(200)
   server.destroy()
@@ -212,9 +193,7 @@ test('non-hosting mode: favicon.ico returns 404', async () => {
   const client = createMockClient([torrent])
   const server = new TestServer(client, { hostingMode: false })
 
-  const res = await new Promise<{ status: number }>((resolve) => {
-    server.onRequest(makeRequest(`${INFO_HASH}/favicon.ico`), (res) => resolve(res as any))
-  })
+  const res = await request(server, makeRequest(`${INFO_HASH}/favicon.ico`))
 
   expect(res.status).toBe(404)
   server.destroy()
@@ -226,9 +205,7 @@ test('hosting mode: directory index resolution', async () => {
   const client = createMockClient([torrent])
   const server = new TestServer(client, { hostingMode: true })
 
-  const res = await new Promise<{ status: number; body: unknown }>((resolve) => {
-    server.onRequest(makeRequest(`${INFO_HASH}/about/`), (res) => resolve(res as any))
-  })
+  const res = await request(server, makeRequest(`${INFO_HASH}/about/`))
 
   expect(res.status).toBe(200)
   expect(res.body).not.toBe('DOWNLOAD')
@@ -241,9 +218,7 @@ test('hosting mode: HTML extension fallback', async () => {
   const client = createMockClient([torrent])
   const server = new TestServer(client, { hostingMode: true })
 
-  const res = await new Promise<{ status: number; body: unknown }>((resolve) => {
-    server.onRequest(makeRequest(`${INFO_HASH}/about`), (res) => resolve(res as any))
-  })
+  const res = await request(server, makeRequest(`${INFO_HASH}/about`))
 
   expect(res.status).toBe(200)
   server.destroy()
@@ -265,15 +240,7 @@ test('SPA fallback: unknown path serves fallback for document requests', async (
   const client = createMockClient([torrent])
   const server = new TestServer(client, { hostingMode: true, manifest })
 
-  const res = await new Promise<{
-    status: number
-    headers: Record<string, string | number>
-    body: unknown
-  }>((resolve) => {
-    server.onRequest(makeRequest(`${INFO_HASH}/unknown-page`, 'document'), (res) =>
-      resolve(res as any)
-    )
-  })
+  const res = await request(server, makeRequest(`${INFO_HASH}/unknown-page`, 'document'))
 
   expect(res.status).toBe(200)
   expect(res.headers['Content-Type']).toBe('text/html')
@@ -297,9 +264,7 @@ test('SPA fallback: asset requests bypass fallback', async () => {
   const client = createMockClient([torrent])
   const server = new TestServer(client, { hostingMode: true, manifest })
 
-  const res = await new Promise<{ status: number }>((resolve) => {
-    server.onRequest(makeRequest(`${INFO_HASH}/unknown-asset.js`, ''), (res) => resolve(res as any))
-  })
+  const res = await request(server, makeRequest(`${INFO_HASH}/unknown-asset.js`, ''))
 
   expect(res.status).toBe(404)
   server.destroy()
@@ -317,9 +282,7 @@ test('static site: unknown path returns 404 even in hosting mode', async () => {
   const client = createMockClient([torrent])
   const server = new TestServer(client, { hostingMode: true, manifest })
 
-  const res = await new Promise<{ status: number }>((resolve) => {
-    server.onRequest(makeRequest(`${INFO_HASH}/unknown`, 'document'), (res) => resolve(res as any))
-  })
+  const res = await request(server, makeRequest(`${INFO_HASH}/unknown`, 'document'))
 
   expect(res.status).toBe(404)
   server.destroy()
@@ -337,11 +300,7 @@ test('SPA fallback uses index.html when no routing.fallback specified', async ()
   const client = createMockClient([torrent])
   const server = new TestServer(client, { hostingMode: true, manifest })
 
-  const res = await new Promise<{ status: number }>((resolve) => {
-    server.onRequest(makeRequest(`${INFO_HASH}/some-route`, 'document'), (res) =>
-      resolve(res as any)
-    )
-  })
+  const res = await request(server, makeRequest(`${INFO_HASH}/some-route`, 'document'))
 
   expect(res.status).toBe(200)
   server.destroy()
@@ -353,9 +312,7 @@ test('resolveFile: exact path match (non-hosting, no prefix stripping)', async (
   const client = createMockClient([torrent])
   const server = new TestServer(client, { hostingMode: false })
 
-  const res = await new Promise<{ status: number }>((resolve) => {
-    server.onRequest(makeRequest(`${INFO_HASH}/style.css`), (res) => resolve(res as any))
-  })
+  const res = await request(server, makeRequest(`${INFO_HASH}/style.css`))
 
   expect(res.status).toBe(200)
   server.destroy()
@@ -367,9 +324,7 @@ test('resolveFile: torrent name prefix stripped in hosting mode', async () => {
   const client = createMockClient([torrent])
   const server = new TestServer(client, { hostingMode: true })
 
-  const res = await new Promise<{ status: number }>((resolve) => {
-    server.onRequest(makeRequest(`${INFO_HASH}/about.html`), (res) => resolve(res as any))
-  })
+  const res = await request(server, makeRequest(`${INFO_HASH}/about.html`))
 
   expect(res.status).toBe(200)
   server.destroy()
@@ -381,9 +336,7 @@ test('resolveFile: directory with trailing slash resolves to index.html', async 
   const client = createMockClient([torrent])
   const server = new TestServer(client, { hostingMode: true })
 
-  const res = await new Promise<{ status: number }>((resolve) => {
-    server.onRequest(makeRequest(`${INFO_HASH}/docs/`), (res) => resolve(res as any))
-  })
+  const res = await request(server, makeRequest(`${INFO_HASH}/docs/`))
 
   expect(res.status).toBe(200)
   server.destroy()
@@ -395,9 +348,7 @@ test('resolveFile: .html extension fallback for extensionless path', async () =>
   const client = createMockClient([torrent])
   const server = new TestServer(client, { hostingMode: true })
 
-  const res = await new Promise<{ status: number }>((resolve) => {
-    server.onRequest(makeRequest(`${INFO_HASH}/contact`), (res) => resolve(res as any))
-  })
+  const res = await request(server, makeRequest(`${INFO_HASH}/contact`))
 
   expect(res.status).toBe(200)
   server.destroy()
@@ -419,14 +370,7 @@ test('resolveFile: custom 404 page served with status 404', async () => {
   const client = createMockClient([torrent])
   const server = new TestServer(client, { hostingMode: true, manifest })
 
-  const res = await new Promise<{
-    status: number
-    headers: Record<string, string | number>
-  }>((resolve) => {
-    server.onRequest(makeRequest(`${INFO_HASH}/unknown-page`, 'document'), (res) =>
-      resolve(res as any)
-    )
-  })
+  const res = await request(server, makeRequest(`${INFO_HASH}/unknown-page`, 'document'))
 
   expect(res.status).toBe(404)
   expect(res.headers['Content-Type']).toBe('text/html')
@@ -446,11 +390,7 @@ test('resolveFile: SPA custom routing.fallback path is used', async () => {
   const client = createMockClient([torrent])
   const server = new TestServer(client, { hostingMode: true, manifest })
 
-  const res = await new Promise<{ status: number }>((resolve) => {
-    server.onRequest(makeRequest(`${INFO_HASH}/deep/route`, 'document'), (res) =>
-      resolve(res as any)
-    )
-  })
+  const res = await request(server, makeRequest(`${INFO_HASH}/deep/route`, 'document'))
 
   expect(res.status).toBe(200)
   server.destroy()
@@ -462,9 +402,7 @@ test('resolveFile: non-hosting mode unknown path returns 404', async () => {
   const client = createMockClient([torrent])
   const server = new TestServer(client, { hostingMode: false })
 
-  const res = await new Promise<{ status: number }>((resolve) => {
-    server.onRequest(makeRequest(`${INFO_HASH}/notfound.txt`), (res) => resolve(res as any))
-  })
+  const res = await request(server, makeRequest(`${INFO_HASH}/notfound.txt`))
 
   expect(res.status).toBe(404)
   server.destroy()
@@ -481,7 +419,7 @@ function makeHtmlContent(html: string): AsyncIterable<Uint8Array> {
             sent = true
             return { value: encoder.encode(html), done: false as const }
           }
-          return { value: undefined as any, done: true as const }
+          return { value: undefined, done: true as const }
         },
       }
     },
@@ -516,11 +454,7 @@ test('injectBaseTag: base tag injected into HTML with lowercase <head>', async (
   const client = createMockClient([torrent])
   const server = new HtmlTestServer(client, { hostingMode: true })
 
-  const res = await new Promise<{ status: number; body: unknown }>((resolve) => {
-    server.onRequest(makeRequest(`${INFO_HASH}/index.html`, 'document'), (res) =>
-      resolve(res as any)
-    )
-  })
+  const res = await request(server, makeRequest(`${INFO_HASH}/index.html`, 'document'))
 
   expect(res.status).toBe(200)
   const body = res.body as AsyncIterable<Uint8Array>
@@ -544,11 +478,7 @@ test('injectBaseTag: base tag injected into HTML with uppercase <HEAD>', async (
   const client = createMockClient([torrent])
   const server = new HtmlTestServerUppercase(client, { hostingMode: true })
 
-  const res = await new Promise<{ status: number; body: unknown }>((resolve) => {
-    server.onRequest(makeRequest(`${INFO_HASH}/index.html`, 'document'), (res) =>
-      resolve(res as any)
-    )
-  })
+  const res = await request(server, makeRequest(`${INFO_HASH}/index.html`, 'document'))
 
   expect(res.status).toBe(200)
   const body = res.body as AsyncIterable<Uint8Array>
@@ -572,11 +502,7 @@ test('injectBaseTag: HTML without <head> does not inject base tag', async () => 
   const client = createMockClient([torrent])
   const server = new HtmlTestServerNoHead(client, { hostingMode: true })
 
-  const res = await new Promise<{ status: number; body: unknown }>((resolve) => {
-    server.onRequest(makeRequest(`${INFO_HASH}/index.html`, 'document'), (res) =>
-      resolve(res as any)
-    )
-  })
+  const res = await request(server, makeRequest(`${INFO_HASH}/index.html`, 'document'))
 
   expect(res.status).toBe(200)
   const body = res.body as AsyncIterable<Uint8Array>
@@ -599,11 +525,7 @@ test('injectBaseTag: data integrity — original content fully preserved after i
   const client = createMockClient([torrent])
   const server = new HtmlTestServerIntegrity(client, { hostingMode: true })
 
-  const res = await new Promise<{ status: number; body: unknown }>((resolve) => {
-    server.onRequest(makeRequest(`${INFO_HASH}/index.html`, 'document'), (res) =>
-      resolve(res as any)
-    )
-  })
+  const res = await request(server, makeRequest(`${INFO_HASH}/index.html`, 'document'))
 
   const body = res.body as AsyncIterable<Uint8Array>
   const text = await collectIterable(body)
@@ -635,11 +557,7 @@ test('injectBaseTag: inserts after <head> with attributes', async () => {
   const client = createMockClient([torrent])
   const server = new HtmlHeadAttrs(client, { hostingMode: true })
 
-  const res = await new Promise<{ status: number; body: unknown }>((resolve) => {
-    server.onRequest(makeRequest(`${INFO_HASH}/index.html`, 'document'), (res) =>
-      resolve(res as any)
-    )
-  })
+  const res = await request(server, makeRequest(`${INFO_HASH}/index.html`, 'document'))
 
   const text = await collectIterable(res.body as AsyncIterable<Uint8Array>)
   const gtAfterHead = text.indexOf('<head lang="en">')
@@ -660,7 +578,7 @@ function makeHtmlContentChunked(html: string, splitAt: number): AsyncIterable<Ui
       return {
         async next() {
           if (i >= parts.length) return { value: undefined, done: true as const }
-          return { value: parts[i++], done: false as const }
+          return { value: parts[i++]!, done: false as const }
         },
       }
     },
@@ -682,14 +600,41 @@ test('injectBaseTag: works when <head> spans chunks', async () => {
   const client = createMockClient([torrent])
   const server = new HtmlChunked(client, { hostingMode: true })
 
-  const res = await new Promise<{ status: number; body: unknown }>((resolve) => {
-    server.onRequest(makeRequest(`${INFO_HASH}/index.html`, 'document'), (res) =>
-      resolve(res as any)
-    )
-  })
+  const res = await request(server, makeRequest(`${INFO_HASH}/index.html`, 'document'))
 
   const text = await collectIterable(res.body as AsyncIterable<Uint8Array>)
   expect(text).toContain('<base href=')
   expect(text).toContain('<title>X</title>')
   server.destroy()
+})
+
+test('a request before ready propagates lookup errors to its caller', async (): Promise<void> => {
+  const client = createMockClient([])
+  client.ready = false
+  let ready!: () => void
+  client.once = (_, listener) => {
+    ready = listener
+  }
+  client.get = async () => {
+    throw new Error('lookup failed')
+  }
+  const server = new TestServer(client)
+  const pending = server.onRequest(makeRequest(INFO_HASH), () => expect.fail('unexpected response'))
+  ready()
+  await expect(pending).rejects.toThrow('lookup failed')
+  expect(server.pendingReady.size).toBe(0)
+})
+
+test('closing a server returns 503 for queued requests', async (): Promise<void> => {
+  const client = createMockClient([])
+  client.ready = false
+  const server = new TestServer(client)
+  const statuses: number[] = []
+  const pending = server.onRequest(makeRequest(INFO_HASH), ({ status }) => {
+    statuses.push(status)
+  })
+  server.close()
+  await pending
+  expect(statuses).toEqual([503])
+  expect(server.pendingReady.size).toBe(0)
 })

@@ -107,7 +107,7 @@ Rust selection resolves `native.addonPath`, then `ZTORRENT_NODE_ADDON`, then a l
 
 ## Local performance
 
-With the published 0.2.0 Node client and 0.1.0 Rust engine, a 512 MiB TCP loopback transfer on Apple M3 Pro reached a median 3,261 MiB/s through the native entry and 886 MiB/s through JavaScript. The test used seven measured rounds with one seed and one receiver. On a Linux VM with a 2 GiB file and high I/O pressure, JS led at 502 MiB/s versus 160 MiB/s with Rust across three rounds. Moving both files to tmpfs on that VM gave 1,586 MiB/s with Rust and 564 MiB/s with JS across seven rounds. See [all measurements and limits](https://github.com/skrylnikov/z-torrent/tree/main/native/bench#release-comparison) before extrapolating to other workloads.
+With the published 0.2.0 Node client and 0.1.0 Rust engine, a 512 MiB TCP loopback transfer on Apple M3 Pro reached a median 3,261 MiB/s through the native entry and 886 MiB/s through JavaScript. The test used seven measured rounds with one seed and one receiver. On a Linux VM with a 2 GiB file and high I/O pressure, JS led at 502 MiB/s versus 160 MiB/s with Rust across three rounds. Moving both files to tmpfs on that VM gave 1,586 MiB/s with Rust and 564 MiB/s with JS across seven rounds. See [all measurements and limits](https://github.com/skrylnikov/z-torrent/tree/main/benchmarks/native#release-comparison) before extrapolating to other workloads.
 
 ## Scripts (package development)
 

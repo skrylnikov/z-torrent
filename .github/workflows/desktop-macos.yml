@@ -3,15 +3,21 @@ on:
   push:
     branches: [main]
     paths:
-      - 'desktop/**'
-      - 'native/rust/**'
+      - 'apps/desktop/**'
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - crates/**
       - extensions/**
       - '.github/workflows/desktop-macos.yml'
   workflow_dispatch:
   pull_request:
     paths:
-      - 'desktop/**'
-      - 'native/rust/**'
+      - 'apps/desktop/**'
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - crates/**
       - extensions/**
       - '.github/workflows/desktop-macos.yml'
 
@@ -23,7 +29,7 @@ jobs:
     runs-on: macos-15
     defaults:
       run:
-        working-directory: desktop
+        working-directory: apps/desktop
     steps:
       - uses: actions/checkout@v4
       - run: rustup show active-toolchain
@@ -45,5 +51,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Z-Torrent-macOS-local
-          path: desktop/target/dist/
+          path: apps/desktop/target/dist/
           if-no-files-found: error

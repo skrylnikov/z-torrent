@@ -57,7 +57,7 @@ def check():
                    ZT_EXTENSION_HOST=str(dist / 'ztorrent-extension-host'),
                    ZT_EXTENSION_PACKAGE=str(dist / 'transmission.zext'))
         def start():
-            return subprocess.Popen([root / 'server/target/debug/z-torrent-server'], env=env)
+            return subprocess.Popen([root / 'target/debug/z-torrent-server'], env=env)
 
         def connect():
             headers.pop('X-Transmission-Session-Id', None)
@@ -76,7 +76,7 @@ def check():
             connect()
             assert call('session-stats')['arguments']['torrentCount'] == 0
             assert call('session-get')['arguments']['rpc-version'] == 17
-            fixture = root / 'packages/fixtures/fixtures/numbers.torrent'
+            fixture = root / 'tests/fixtures/data/numbers.torrent'
             add = dict(metainfo=base64.b64encode(fixture.read_bytes()).decode(),
                        labels=['sonarr'], paused=True)
             assert call('torrent-add', add)['result'] == 'extension writes disabled'

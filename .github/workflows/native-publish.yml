@@ -42,4 +42,4 @@ jobs:
       - name: Publish platform packages before the loader
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: node native/npm/publish.mjs artifacts
+        run: node bindings/node/publish.mjs artifacts

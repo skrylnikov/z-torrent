@@ -8,7 +8,6 @@ const require = createRequire(import.meta.url)
 
 const dgramPath = resolve(__dirname, 'src/polyfills/empty-dgram.js')
 const streamPath = require.resolve('stream-browserify')
-const trackerClientBrowser = resolve(__dirname, '../tracker/dist/client.browser.js')
 
 export default defineConfig({
   entry: {
@@ -40,7 +39,6 @@ export default defineConfig({
     alias: {
       dgram: dgramPath,
       stream: streamPath,
-      '@z-torrent/tracker/client': trackerClientBrowser,
     },
   },
   deps: {

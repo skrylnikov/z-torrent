@@ -1,9 +1,11 @@
+import type { Torrent } from '@z-torrent/core'
+import { listeningPort } from '../common.js'
 import fs from 'fs'
 import { fixtures } from '@z-torrent/fixtures'
 import MemoryChunkStore from 'memory-chunk-store'
 import series from 'run-series'
 import { test, expect } from 'vitest'
-import { Server as TrackerServer } from '@z-torrent/tracker'
+import { Server as TrackerServer } from '@z-torrent/node/tracker'
 import { ZTorrent } from '../../dist/index.js'
 import { LOCAL_CLIENT_OPTIONS, LIVE_NETWORK, LIVE_TEST_TIMEOUT_MS } from '../common.js'
 
@@ -47,17 +49,17 @@ function magnetDownloadTest(serverType: 'udp' | 'http' | 'ws') {
 
     const parsedTorrent = Object.assign({}, fixtures.leaves.parsedTorrent)
     let magnetURI: string
-    let client1: any
-    let client2: any
+    let client1: ZTorrent
+    let client2: ZTorrent
 
     series(
       [
         (cb) => {
-          tracker.listen(cb)
+          tracker.listen(() => cb(null))
         },
 
         (cb) => {
-          const port = (tracker as any)[serverType].address().port
+          const port = listeningPort(tracker[serverType])
           const announceUrl = `${serverType}://127.0.0.1:${port}/announce`
           parsedTorrent.announce = [announceUrl]
           magnetURI = `magnet:?xt=urn:btih:${parsedTorrent.infoHash}&tr=${encodeURIComponent(announceUrl)}`
@@ -73,12 +75,12 @@ function magnetDownloadTest(serverType: 'udp' | 'http' | 'ws') {
             throw err
           })
 
-          client1.on('torrent', (torrent: any) => {
+          client1.on('torrent', (torrent: Torrent) => {
             let noPeersDone = false
             let torrentLoaded = false
 
             expect(torrent.name).toBe('Leaves of Grass by Walt Whitman.epub')
-            expect(torrent.files.map((f: any) => f.name)).toEqual([
+            expect(torrent.files.map((f) => f.name)).toEqual([
               'Leaves of Grass by Walt Whitman.epub',
             ])
 
@@ -88,10 +90,12 @@ function magnetDownloadTest(serverType: 'udp' | 'http' | 'ws') {
               maybeDone()
             })
 
-            torrent.load(fs.createReadStream(fixtures.leaves.contentPath), () => {
-              torrentLoaded = true
-              maybeDone()
-            })
+            torrent
+              .load(fs.createReadStream(fixtures.leaves.contentPath), () => {
+                torrentLoaded = true
+                maybeDone()
+              })
+              .catch(reject)
 
             function maybeDone() {
               if (noPeersDone && torrentLoaded) cb(null)
@@ -113,7 +117,7 @@ function magnetDownloadTest(serverType: 'udp' | 'http' | 'ws') {
             throw err
           })
 
-          client2.on('torrent', async (torrent: any) => {
+          client2.on('torrent', async (torrent: Torrent) => {
             let gotBuffer = false
             let torrentDone = false
             function maybeDone() {
@@ -147,10 +151,10 @@ function magnetDownloadTest(serverType: 'udp' | 'http' | 'ws') {
         }
         expect(trackerStartCount).toBe(2)
         tracker.close(() => {})
-        client1.destroy((err) => {
+        client1.destroy((err?: Error | null) => {
           if (err) reject(err)
         })
-        client2.destroy((err) => {
+        client2.destroy((err?: Error | null) => {
           if (err) reject(err)
           else resolve()
         })

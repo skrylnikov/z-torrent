@@ -1,5 +1,5 @@
 declare module '@thaunknown/simple-peer/lite.js' {
-  const Peer: { WEBRTC_SUPPORT: boolean }
+  const Peer: import('@z-torrent/core/tracker').PeerConstructor
   export default Peer
 }
 
@@ -18,7 +18,7 @@ declare module 'streamx' {
   export function pipeline(...streams: unknown[]): unknown
 }
 
-/** Pulled in via @z-torrent/core / @z-torrent/protocol .d.ts when skipLibCheck is off */
+/** Pulled in via @z-torrent/core / @z-torrent/core/protocol .d.ts when skipLibCheck is off */
 declare module 'speed-limiter' {
   export class ThrottleGroup {
     constructor(opts: { rate: number; enabled: boolean })

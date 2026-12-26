@@ -10,13 +10,13 @@ import { promisify } from 'node:util'
 import bencode from 'bencode'
 import MemoryChunkStore from 'memory-chunk-store'
 import { describe, expect, onTestFinished, test } from 'vitest'
-import WebTorrent from 'webtorrent'
+import WebTorrent, { type Torrent as WebTorrentInstance } from 'webtorrent'
 
-import { createTorrent } from '@z-torrent/create'
+import { createTorrent } from '@z-torrent/node/create'
 import { fixtures } from '@z-torrent/fixtures'
 
 import { ZTorrent, type Torrent } from '../../dist/index.js'
-import { LOCAL_CLIENT_OPTIONS } from '../common.js'
+import { waitForEvent, LOCAL_CLIENT_OPTIONS } from '../common.js'
 
 const options = { ...LOCAL_CLIENT_OPTIONS, utp: false, utPex: false, webSeeds: false }
 const payload = fixtures.leaves.content!
@@ -35,12 +35,37 @@ test('µTorrent 3.3 fixture matches the entire generated v1 info dictionary', as
       else resolve(data!)
     })
   })
-  const reference = bencode.decode(fixtures.leaves.torrent!)
+  const reference = bencode.decode(fixtures.leaves.torrent!) as {
+    'created by': Uint8Array
+    info: unknown
+  }
   expect(Buffer.from(reference['created by']).toString()).toBe('uTorrent/3300')
-  expect(bencode.decode(Buffer.from(generated)).info).toEqual(reference.info)
+  expect((bencode.decode(Buffer.from(generated)) as { info: unknown }).info).toEqual(reference.info)
 })
 
-function client(kind: 'Z-Torrent' | 'WebTorrent', secure = false): ZTorrent | WebTorrent {
+function torrentInfo(torrent: Torrent | WebTorrentInstance): object {
+  if (!('info' in torrent) || !torrent.info || typeof torrent.info !== 'object')
+    throw new Error('Missing torrent info')
+  return torrent.info
+}
+type TransferClient = {
+  readonly torrentPort: number
+  add(id: string | Uint8Array, opts: { store: typeof store }): Torrent | WebTorrentInstance
+  seed(
+    data: Buffer | Buffer[],
+    opts: {
+      store: typeof store
+      name: string
+      pieceLength?: number
+      announce?: string[]
+      info?: { source: string }
+    }
+  ): Torrent | WebTorrentInstance
+}
+
+function client(kind: 'Z-Torrent', secure?: boolean): ZTorrent
+function client(kind: 'Z-Torrent' | 'WebTorrent', secure?: boolean): TransferClient
+function client(kind: 'Z-Torrent' | 'WebTorrent', secure = false): TransferClient {
   const instance =
     kind === 'Z-Torrent'
       ? new ZTorrent({ ...options, secure })
@@ -51,14 +76,20 @@ function client(kind: 'Z-Torrent' | 'WebTorrent', secure = false): ZTorrent | We
   return instance
 }
 
-async function download(
-  receiver: ZTorrent | WebTorrent,
+function download(receiver: ZTorrent, id: string | Uint8Array, port: number): Promise<Torrent>
+function download(
+  receiver: TransferClient,
   id: string | Uint8Array,
   port: number
-): Promise<Torrent> {
+): Promise<Torrent | WebTorrentInstance>
+async function download(
+  receiver: TransferClient,
+  id: string | Uint8Array,
+  port: number
+): Promise<Torrent | WebTorrentInstance> {
   const torrent = receiver.add(id, { store })
-  await once(torrent, 'infoHash')
-  const done = once(torrent, 'done')
+  await waitForEvent(torrent, 'infoHash')
+  const done = waitForEvent(torrent, 'done')
   expect(torrent.addPeer(`127.0.0.1:${port}`)).toBe(true)
   await done
   expect(torrent.downloaded).toBeGreaterThan(0)
@@ -71,7 +102,7 @@ for (const sender of ['Z-Torrent', 'WebTorrent'] as const) {
     test('magnet acquires metadata and transfers the µTorrent fixture', async () => {
       const source = client(sender)
       const seed = source.seed(Buffer.from(payload), { store, ...FIXTURE_OPTIONS })
-      await once(seed, 'seed')
+      await waitForEvent(seed, 'seed')
       expect(seed.infoHash).toBe(FIXTURE_HASH)
       const result = await download(
         client(receiver),
@@ -79,7 +110,7 @@ for (const sender of ['Z-Torrent', 'WebTorrent'] as const) {
         source.torrentPort
       )
       expect(result.files).toHaveLength(1)
-      expect(Buffer.from(await result.files[0].arrayBuffer()).equals(payload)).toBe(true)
+      expect(Buffer.from(await result.files[0]!.arrayBuffer()).equals(payload)).toBe(true)
     })
 
     test('magnet reassembles metadata spanning multiple BEP 9 messages', async () => {
@@ -89,15 +120,15 @@ for (const sender of ['Z-Torrent', 'WebTorrent'] as const) {
         ...FIXTURE_OPTIONS,
         info: { source: 'x'.repeat(32768) },
       })
-      await once(seed, 'seed')
-      expect(bencode.encode(seed.info).length).toBeGreaterThan(32768)
+      await waitForEvent(seed, 'seed')
+      expect(bencode.encode(torrentInfo(seed)).length).toBeGreaterThan(32768)
       const result = await download(
         client(receiver),
         `magnet:?xt=urn:btih:${seed.infoHash}`,
         source.torrentPort
       )
-      expect(result.info).toEqual(seed.info)
-      expect(Buffer.from(await result.files[0].arrayBuffer()).equals(payload)).toBe(true)
+      expect(torrentInfo(result)).toEqual(torrentInfo(seed))
+      expect(Buffer.from(await result.files[0]!.arrayBuffer()).equals(payload)).toBe(true)
     })
 
     test('multi-file torrent with a shared piece and short final block', async () => {
@@ -107,18 +138,18 @@ for (const sender of ['Z-Torrent', 'WebTorrent'] as const) {
         Object.assign(Buffer.from(payload.subarray(17001, 70003)), { name: 'sub/б.bin' }),
       ]
       const seed = source.seed(inputs, { store, name: 'bundle', pieceLength: 32768, announce: [] })
-      await once(seed, 'seed')
-      const result = await download(client(receiver), seed.torrentFile, source.torrentPort)
+      await waitForEvent(seed, 'seed')
+      const result = await download(client(receiver), seed.torrentFile!, source.torrentPort)
       expect(result.files.map((file) => file.path)).toEqual(['bundle/a.txt', 'bundle/sub/б.bin'])
       for (const [index, file] of result.files.entries()) {
-        expect(Buffer.from(await file.arrayBuffer()).equals(inputs[index])).toBe(true)
+        expect(Buffer.from(await file.arrayBuffer()).equals(inputs[index]!)).toBe(true)
       }
     })
   })
 }
 
 const localPython = join(import.meta.dirname, '../../../../node_modules/.interop-venv/bin/python')
-const python = process.env.INTEROP_PYTHON || (existsSync(localPython) ? localPython : 'python3')
+const python = process.env['INTEROP_PYTHON'] || (existsSync(localPython) ? localPython : 'python3')
 const helper = join(import.meta.dirname, 'reference.py')
 
 async function scratchDirectory(): Promise<string> {
@@ -152,7 +183,7 @@ function singleFile(mode: string): Buffer {
   return mode === 'large' ? Buffer.alloc(512 * 32768 + 7, payload) : Buffer.from(payload)
 }
 
-describe.runIf(process.env.Z_TORRENT_INTEROP === '1')('libtorrent', () => {
+describe.runIf(process.env['Z_TORRENT_INTEROP'] === '1')('libtorrent', () => {
   test.each(scenarios)('Z-Torrent downloads %s %s from libtorrent', async (version, mode) => {
     const dir = await scratchDirectory()
     if (mode === 'multi') {
@@ -164,20 +195,22 @@ describe.runIf(process.env.Z_TORRENT_INTEROP === '1')('libtorrent', () => {
       stdio: ['pipe', 'pipe', 'inherit'],
       timeout: 35000,
     })
-    const exit = once(peer, 'close')
+    const exit: Promise<unknown[]> = once(peer, 'close')
     onTestFinished(async () => {
       peer.stdin.end()
       const [code] = await exit
       expect(code).toBe(0)
     })
     const lines = createInterface({ input: peer.stdout })
+    const firstLine: Promise<unknown[]> = once(lines, 'line')
     const [line] = await Promise.race([
-      once(lines, 'line'),
+      firstLine,
       exit.then(() => {
         throw new Error('libtorrent exited before it was ready')
       }),
     ])
-    const { port, hash, v2 } = JSON.parse(line)
+    if (typeof line !== 'string') throw new Error('Missing interop handshake')
+    const { port, hash, v2 } = JSON.parse(line) as { port: number; hash: string; v2: string }
     const id = magnetId(version, mode, hash, v2) ?? (await readFile(join(dir, 'seed.torrent')))
     const result = await download(client('Z-Torrent', mode === 'encrypted'), id, port)
     expect(result.version).toBe(version)
@@ -194,8 +227,8 @@ describe.runIf(process.env.Z_TORRENT_INTEROP === '1')('libtorrent', () => {
       return
     }
     expect(result.files).toHaveLength(1)
-    expect(result.files[0].path).toBe('payload.bin')
-    expect(Buffer.from(await result.files[0].arrayBuffer()).equals(singleFile(mode))).toBe(true)
+    expect(result.files[0]!.path).toBe('payload.bin')
+    expect(Buffer.from(await result.files[0]!.arrayBuffer()).equals(singleFile(mode))).toBe(true)
   })
 
   test.each(scenarios)(
@@ -217,9 +250,9 @@ describe.runIf(process.env.Z_TORRENT_INTEROP === '1')('libtorrent', () => {
         announce: [],
         protocolVersion,
       })
-      await once(seed, 'seed')
+      await waitForEvent(seed, 'seed')
       const magnet = magnetId(protocolVersion, mode, seed.infoHash, seed.infoHashV2)
-      if (!magnet) await writeFile(join(dir, 'seed.torrent'), seed.torrentFile)
+      if (!magnet) await writeFile(join(dir, 'seed.torrent'), seed.torrentFile!)
       await promisify(execFile)(
         python,
         [helper, 'download', dir, magnet ?? 'torrent', String(source.torrentPort), mode],

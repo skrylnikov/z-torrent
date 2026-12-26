@@ -3,9 +3,7 @@ import rangeParser from 'range-parser'
 
 import { encodeFilePath } from './file-url.js'
 import type { File } from './file.js'
-import type { ZTManifest } from '../types/manifest.js'
-
-const keepAliveTime = 20000
+import type { ZTManifest } from '../manifest/index.js'
 
 export interface ServerOptions {
   origin?: string | false
@@ -19,13 +17,13 @@ export interface Request {
   url: string
   method: string
   headers: {
-    origin?: string
-    host?: string
-    range?: string
-    'access-control-request-headers'?: string
+    origin?: string | undefined
+    host?: string | undefined
+    range?: string | undefined
+    'access-control-request-headers'?: string | undefined
     [key: string]: string | undefined
   }
-  destination?: string
+  destination?: string | undefined
 }
 
 export interface Response {
@@ -51,9 +49,9 @@ export interface TorrentWithFiles {
 }
 
 export abstract class ServerBase {
-  client: ClientWithTorrents
+  client: ClientWithTorrents | null
   opts: ServerOptions
-  pendingReady: Set<() => Promise<void>>
+  pendingReady: Set<() => void>
   pathname: string = '/z-torrent'
   closed: boolean = false
 
@@ -247,6 +245,8 @@ export abstract class ServerBase {
   }
 
   async onRequest(req: Request, cb: (res: Response) => void): Promise<void> {
+    const client = this.client
+    if (!client) return cb({ status: 503, headers: {}, body: '' })
     let pathname = new URL(req.url, 'http://example.com').pathname
     pathname = pathname.slice(pathname.indexOf(this.pathname) + this.pathname.length + 1)
 
@@ -279,19 +279,9 @@ export abstract class ServerBase {
       } else return cb(ServerBase.serveMethodNotAllowed(res))
     }
 
-    const onReady = async (): Promise<void> => {
-      this.pendingReady.delete(onReady)
-      const result = await handleRequest()
-      cb(result)
-    }
-
     const handleRequest = async (): Promise<Response> => {
       if (pathname === '') {
-        return ServerBase.serveIndexPage(
-          res,
-          this.client.torrents as TorrentWithFiles[],
-          this.pathname
-        )
+        return ServerBase.serveIndexPage(res, client.torrents as TorrentWithFiles[], this.pathname)
       }
 
       const pathParts = pathname.split('/')
@@ -303,7 +293,7 @@ export abstract class ServerBase {
         return { ...res, status: 400, body: '' }
       }
 
-      const torrent = await this.client.get(infoHash)
+      const torrent = infoHash ? await client.get(infoHash) : null
       if (!infoHash || !torrent) {
         return ServerBase.serve404Page(res)
       }
@@ -352,14 +342,18 @@ export abstract class ServerBase {
     }
 
     if (req.method === 'GET' || req.method === 'HEAD') {
-      if (this.client.ready) {
-        const result = await handleRequest()
-        return cb(result)
-      } else {
-        this.pendingReady.add(onReady)
-        this.client.once('ready', onReady as any)
-        return
+      if (!client.ready) {
+        await new Promise<void>((resolve) => {
+          const onReady = (): void => {
+            this.pendingReady.delete(onReady)
+            resolve()
+          }
+          this.pendingReady.add(onReady)
+          client.once('ready', onReady)
+        })
+        if (this.closed) return cb({ ...res, status: 503 })
       }
+      return cb(await handleRequest())
     }
 
     return cb(ServerBase.serveMethodNotAllowed(res))
@@ -372,7 +366,7 @@ export abstract class ServerBase {
       const idx = pathname.indexOf(prefix)
       if (idx === -1) return null
       const rest = pathname.slice(idx + prefix.length)
-      const hash = rest.split('/')[0]
+      const [hash = ''] = rest.split('/')
       if (/^[a-f0-9]{40}$/i.test(hash) || /^[a-f0-9]{64}$/i.test(hash)) {
         return hash.toLowerCase()
       }
@@ -385,7 +379,8 @@ export abstract class ServerBase {
   close(cb: () => void = () => {}): void {
     this.closed = true
     this.pendingReady.forEach((onReady) => {
-      this.client.removeListener('ready', onReady as any)
+      this.client?.removeListener('ready', onReady)
+      onReady()
     })
     this.pendingReady.clear()
     queueMicrotask(cb)
@@ -394,14 +389,18 @@ export abstract class ServerBase {
   destroy(cb: () => void = () => {}): void {
     if (this.closed) queueMicrotask(cb)
     else this.close(cb)
-    this.client = null as any
+    this.client = null
   }
 }
 
 function resolveFile(
   filePath: string,
   torrent: TorrentWithFiles,
-  opts: { hostingMode?: boolean; manifest?: ZTManifest; destination?: string }
+  opts: {
+    hostingMode: boolean | undefined
+    manifest: ZTManifest | undefined
+    destination: string | undefined
+  }
 ): { file: File; status404?: boolean } | null {
   const find = (p: string) => torrent.files.find((f) => f.path.replace(/\\/g, '/') === p)
 
@@ -521,12 +520,12 @@ function injectBaseTag(
           if (passThrough) return inner.next() as Promise<IteratorResult<Uint8Array>>
 
           while (!sourceDone && pending.length < INJECT_BASE_TAG_SCAN_MAX) {
-            const { value: chunk, done } = await inner.next()
-            if (done) {
+            const next = await inner.next()
+            if (next.done) {
               sourceDone = true
               break
             }
-            const nextChunk = chunk as Uint8Array
+            const nextChunk = next.value
             const merged = new Uint8Array(pending.length + nextChunk.length)
             merged.set(pending)
             merged.set(nextChunk, pending.length)
@@ -582,7 +581,7 @@ function findBytesCaseInsensitive(haystack: Uint8Array, needle: Uint8Array): num
   if (needle.length === 0) return 0
   outer: for (let i = 0; i <= haystack.length - needle.length; i++) {
     for (let j = 0; j < needle.length; j++) {
-      if ((haystack[i + j] | 0x20) !== (needle[j] | 0x20)) continue outer
+      if ((haystack[i + j]! | 0x20) !== (needle[j]! | 0x20)) continue outer
     }
     return i
   }
@@ -591,7 +590,7 @@ function findBytesCaseInsensitive(haystack: Uint8Array, needle: Uint8Array): num
 
 function matchRedirect(
   filePath: string,
-  redirects: Array<{ from: string; to: string; status?: 301 | 302 | 307 | 308 }>
+  redirects: Array<{ from: string; to: string; status?: 301 | 302 | 307 | 308 | undefined }>
 ): { to: string; status: 301 | 302 | 307 | 308 } | null {
   for (const r of redirects) {
     if (filePath === r.from || globMatch(filePath, r.from)) {

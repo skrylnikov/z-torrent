@@ -1,16 +1,16 @@
+import { PeerPool } from './lib/peer-budget.js'
 import { EventEmitter } from 'eventemitter3'
 import parallel from 'run-parallel'
-import { parseTorrent } from '@z-torrent/parse'
-import type { Instance as ParseInstance } from '@z-torrent/parse'
-import type { IPInput, IPSet } from '@z-torrent/utils'
-
 import { hash, hex2arr, arr2hex, arr2base, text2arr, randomBytes } from 'uint8-util'
 import throughput from 'throughput'
 import { ThrottleGroup } from 'speed-limiter'
+import debugFactory from 'debug'
 
+import { parseTorrent } from './parse/index.js'
+import type { Instance as ParseInstance } from './parse/index.js'
+import type { IPInput, IPSet } from './utils/index.js'
 import { Torrent } from './lib/torrent.js'
 import { parsedTorrentMatchesTorrent, sameTorrentIdentity } from './lib/torrent-identity.js'
-import debugFactory from 'debug'
 import type {
   ConnectionPoolInstance,
   DHTInstance,
@@ -21,7 +21,6 @@ import type {
 } from './interfaces.js'
 import type { ParsedTorrent, TorrentOpts, ZTorrentClient } from './lib/torrent.js'
 import type { TorrentDestroyOpts, TrackerOpts } from './client-types.js'
-
 import { VERSION_STR } from './version.js'
 
 export type {
@@ -56,7 +55,10 @@ export interface ZTorrentCoreOpts {
   utPex?: boolean
   natUpnp?: boolean | string
   natPmp?: boolean
+  /** Fixed per-torrent cap. Omit for adaptive 48–128 peer selection. */
   maxConns?: number
+  /** Shared peer slots across torrents, including connecting peers. Defaults to 256. */
+  sessionPeerLimit?: number
   utp?: boolean
   seedOutgoingConnections?: boolean
   downloadLimit?: number
@@ -84,7 +86,19 @@ export class ZTorrentCore extends EventEmitter implements ZTorrentClient {
   lsd: boolean
   utPex: boolean
   torrents: Torrent[]
-  maxConns: number
+  #maxConns: number | undefined
+  readonly peerPool: PeerPool
+  downloadLimit: number
+
+  get maxConns(): number {
+    return this.#maxConns ?? 128
+  }
+  set maxConns(value: number) {
+    this.#maxConns = value
+  }
+  get adaptivePeers(): boolean {
+    return this.#maxConns === undefined
+  }
   utp: boolean
   throttleGroups: { down: ThrottleGroup; up: ThrottleGroup }
   enableWebSeeds: boolean
@@ -135,13 +149,15 @@ export class ZTorrentCore extends EventEmitter implements ZTorrentClient {
     this.lsd = opts.lsd !== false
     this.utPex = opts.utPex !== false
     this.torrents = []
-    this.maxConns = Number(opts.maxConns) || 55
+    this.#maxConns = opts.maxConns
+    this.peerPool = new PeerPool(opts.sessionPeerLimit ?? 256)
     this.utp = platform.utpSupport && opts.utp !== false
 
     const downloadLimit = Math.max(
       typeof opts.downloadLimit === 'number' ? opts.downloadLimit : -1,
       -1
     )
+    this.downloadLimit = downloadLimit
     const uploadLimit = Math.max(typeof opts.uploadLimit === 'number' ? opts.uploadLimit : -1, -1)
 
     if (platform.createNatTraversal && (opts.natUpnp ?? true) && (opts.natPmp ?? true)) {
@@ -364,6 +380,7 @@ export class ZTorrentCore extends EventEmitter implements ZTorrentClient {
   throttleDownload(rate: number): boolean {
     rate = Number(rate)
     if (isNaN(rate) || !isFinite(rate) || (rate < 0 && rate !== -1)) return false
+    this.downloadLimit = rate
     const group = this.throttleGroups.down as unknown as ThrottleGroupControl
     if (rate === -1) {
       group.setEnabled(false)
@@ -435,7 +452,7 @@ export class ZTorrentCore extends EventEmitter implements ZTorrentClient {
   }
 
   add(
-    torrentId: TorrentId,
+    torrentId: TorrentId | (Omit<ParsedTorrent, 'announce'> & { announce: string }),
     opts: TorrentOpts | ((t: Torrent) => void) = {},
     ontorrent: (t: Torrent) => void = () => {}
   ): Torrent {
@@ -493,7 +510,10 @@ export class ZTorrentCore extends EventEmitter implements ZTorrentClient {
     if (typeof opts === 'function') return this.remove(torrentId, null, opts)
 
     const torrent = await this.get(torrentId)
-    if (!torrent) throw new Error(`No torrent with id ${torrentId}`)
+    if (!torrent)
+      throw new Error(
+        typeof torrentId === 'string' ? `No torrent with id ${torrentId}` : 'Torrent not found'
+      )
     this.detachTorrent(torrent, opts, cb)
   }
 

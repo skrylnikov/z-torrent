@@ -1,0 +1,349 @@
+{
+  "transport": "Loopback TCP",
+  "bytes": 201326609,
+  "sha256": "2eb92784277422147da5ddb08400d0a93d11fa56f442cee150ba9edf03313d00",
+  "samples": [
+    {
+      "seconds": 0.13329274900024757,
+      "first_ms": 0.27815799694508314,
+      "mode": "tcp",
+      "round": 1,
+      "mbps": 12083.274477271141
+    },
+    {
+      "seconds": 0.14018729998497292,
+      "first_ms": 2.55489198025316,
+      "window_at_first_byte": 64,
+      "received_bytes": 201326609,
+      "memory": {
+        "active_bytes": 0,
+        "buffer_limit": 67108864,
+        "cache_bytes": 65536,
+        "cache_limit": 8388608,
+        "evictions": 0,
+        "hits": 0,
+        "idle_bytes": 3932177,
+        "misses": 1,
+        "peak_active_bytes": 3932160,
+        "waits": 0
+      },
+      "piece_kib": 256,
+      "receiver": "native",
+      "mode": "piece-256",
+      "round": 1,
+      "mbps": 11489.007008285673
+    },
+    {
+      "first_ms": 5.283147969748825,
+      "seconds": 0.25390745495678857,
+      "version": "2.0.12.0",
+      "piece_kib": 256,
+      "receiver": "rasterbar",
+      "mode": "rasterbar-piece-256",
+      "round": 1,
+      "mbps": 6343.306746444697
+    },
+    {
+      "first_ms": 14.101355976890773,
+      "seconds": 0.22080299496883526,
+      "version": "2.0.12.0",
+      "piece_kib": 4096,
+      "receiver": "rasterbar",
+      "mode": "rasterbar-piece-4096",
+      "round": 1,
+      "mbps": 7294.343413355087
+    },
+    {
+      "seconds": 0.18795922194840387,
+      "first_ms": 7.529996975790709,
+      "window_at_first_byte": 64,
+      "received_bytes": 201326609,
+      "memory": {
+        "active_bytes": 0,
+        "buffer_limit": 67108864,
+        "cache_bytes": 65536,
+        "cache_limit": 8388608,
+        "evictions": 0,
+        "hits": 0,
+        "idle_bytes": 8388608,
+        "misses": 1,
+        "peak_active_bytes": 8388608,
+        "waits": 0
+      },
+      "piece_kib": 4096,
+      "receiver": "native",
+      "mode": "piece-4096",
+      "round": 1,
+      "mbps": 8568.948388401632
+    },
+    {
+      "seconds": 0.11526375100947917,
+      "first_ms": 0.18293102039024234,
+      "mode": "tcp",
+      "round": 2,
+      "mbps": 13973.281781082631
+    },
+    {
+      "first_ms": 7.648025988601148,
+      "seconds": 0.20491139095975086,
+      "version": "2.0.12.0",
+      "piece_kib": 256,
+      "receiver": "rasterbar",
+      "mode": "rasterbar-piece-256",
+      "round": 2,
+      "mbps": 7860.045576072244
+    },
+    {
+      "seconds": 0.13444473600247875,
+      "first_ms": 1.8805860308930278,
+      "window_at_first_byte": 64,
+      "received_bytes": 201326609,
+      "memory": {
+        "active_bytes": 0,
+        "buffer_limit": 67108864,
+        "cache_bytes": 65536,
+        "cache_limit": 8388608,
+        "evictions": 0,
+        "hits": 0,
+        "idle_bytes": 3407889,
+        "misses": 1,
+        "peak_active_bytes": 3407872,
+        "waits": 0
+      },
+      "piece_kib": 256,
+      "receiver": "native",
+      "mode": "piece-256",
+      "round": 2,
+      "mbps": 11979.739184212502
+    },
+    {
+      "seconds": 0.18495981098385528,
+      "first_ms": 7.334813009947538,
+      "window_at_first_byte": 64,
+      "received_bytes": 201326609,
+      "memory": {
+        "active_bytes": 0,
+        "buffer_limit": 67108864,
+        "cache_bytes": 65536,
+        "cache_limit": 8388608,
+        "evictions": 0,
+        "hits": 0,
+        "idle_bytes": 8388608,
+        "misses": 1,
+        "peak_active_bytes": 8388608,
+        "waits": 0
+      },
+      "piece_kib": 4096,
+      "receiver": "native",
+      "mode": "piece-4096",
+      "round": 2,
+      "mbps": 8707.907212019083
+    },
+    {
+      "first_ms": 13.397314003668725,
+      "seconds": 0.19666352699277923,
+      "version": "2.0.12.0",
+      "piece_kib": 4096,
+      "receiver": "rasterbar",
+      "mode": "rasterbar-piece-4096",
+      "round": 2,
+      "mbps": 8189.687720078039
+    },
+    {
+      "seconds": 0.12230158899910748,
+      "first_ms": 0.18616701709106565,
+      "mode": "tcp",
+      "round": 3,
+      "mbps": 13169.19007496913
+    },
+    {
+      "seconds": 0.13488647900521755,
+      "first_ms": 2.010137017350644,
+      "window_at_first_byte": 64,
+      "received_bytes": 201326609,
+      "memory": {
+        "active_bytes": 0,
+        "buffer_limit": 67108864,
+        "cache_bytes": 65536,
+        "cache_limit": 8388608,
+        "evictions": 0,
+        "hits": 0,
+        "idle_bytes": 3670033,
+        "misses": 1,
+        "peak_active_bytes": 3670016,
+        "waits": 0
+      },
+      "piece_kib": 256,
+      "receiver": "native",
+      "mode": "piece-256",
+      "round": 3,
+      "mbps": 11940.50644570313
+    },
+    {
+      "first_ms": 6.235854001715779,
+      "seconds": 0.2084663090063259,
+      "version": "2.0.12.0",
+      "piece_kib": 256,
+      "receiver": "rasterbar",
+      "mode": "rasterbar-piece-256",
+      "round": 3,
+      "mbps": 7726.0104027223215
+    },
+    {
+      "first_ms": 12.107349000871181,
+      "seconds": 0.2199703540536575,
+      "version": "2.0.12.0",
+      "piece_kib": 4096,
+      "receiver": "rasterbar",
+      "mode": "rasterbar-piece-4096",
+      "round": 3,
+      "mbps": 7321.954264832988
+    },
+    {
+      "seconds": 0.18972427200060338,
+      "first_ms": 10.572206985671073,
+      "window_at_first_byte": 64,
+      "received_bytes": 201326609,
+      "memory": {
+        "active_bytes": 0,
+        "buffer_limit": 67108864,
+        "cache_bytes": 65536,
+        "cache_limit": 8388608,
+        "evictions": 0,
+        "hits": 0,
+        "idle_bytes": 8388608,
+        "misses": 1,
+        "peak_active_bytes": 8388608,
+        "waits": 0
+      },
+      "piece_kib": 4096,
+      "receiver": "native",
+      "mode": "piece-4096",
+      "round": 3,
+      "mbps": 8489.229422342323
+    },
+    {
+      "seconds": 0.11508847499499097,
+      "first_ms": 0.12838898692280054,
+      "mode": "tcp",
+      "round": 4,
+      "mbps": 13994.562636007637
+    },
+    {
+      "first_ms": 5.4896820220164955,
+      "seconds": 0.21445881901308894,
+      "version": "2.0.12.0",
+      "piece_kib": 256,
+      "receiver": "rasterbar",
+      "mode": "rasterbar-piece-256",
+      "round": 4,
+      "mbps": 7510.126556752606
+    },
+    {
+      "seconds": 0.1373917599557899,
+      "first_ms": 2.016928978264332,
+      "window_at_first_byte": 64,
+      "received_bytes": 201326609,
+      "memory": {
+        "active_bytes": 0,
+        "buffer_limit": 67108864,
+        "cache_bytes": 65536,
+        "cache_limit": 8388608,
+        "evictions": 0,
+        "hits": 0,
+        "idle_bytes": 4194321,
+        "misses": 1,
+        "peak_active_bytes": 4194304,
+        "waits": 0
+      },
+      "piece_kib": 256,
+      "receiver": "native",
+      "mode": "piece-256",
+      "round": 4,
+      "mbps": 11722.776333298774
+    },
+    {
+      "seconds": 0.18482843600213528,
+      "first_ms": 7.477899023797363,
+      "window_at_first_byte": 64,
+      "received_bytes": 201326609,
+      "memory": {
+        "active_bytes": 0,
+        "buffer_limit": 67108864,
+        "cache_bytes": 65536,
+        "cache_limit": 8388608,
+        "evictions": 0,
+        "hits": 0,
+        "idle_bytes": 8388608,
+        "misses": 1,
+        "peak_active_bytes": 8388608,
+        "waits": 0
+      },
+      "piece_kib": 4096,
+      "receiver": "native",
+      "mode": "piece-4096",
+      "round": 4,
+      "mbps": 8714.096742026173
+    },
+    {
+      "first_ms": 13.112121960148215,
+      "seconds": 0.22918685397598892,
+      "version": "2.0.12.0",
+      "piece_kib": 4096,
+      "receiver": "rasterbar",
+      "mode": "rasterbar-piece-4096",
+      "round": 4,
+      "mbps": 7027.50984211659
+    }
+  ],
+  "rtt_ms": [
+    [
+      0.07502996595576406,
+      0.05250802496448159,
+      0.04772801185026765,
+      0.04558498039841652,
+      0.045083987060934305,
+      0.043921987526118755,
+      0.042879022657871246,
+      0.04222796997055411,
+      0.04187895683571696,
+      0.04225800512358546
+    ],
+    [
+      0.05805998807772994,
+      0.043993000872433186,
+      0.04135596100240946,
+      0.039533013477921486,
+      0.03825203748419881,
+      0.0376399839296937,
+      0.12530403910204768,
+      0.04817004082724452,
+      0.038972997572273016,
+      0.037368969060480595
+    ],
+    [
+      0.07914804155007005,
+      0.06155401933938265,
+      0.06584299262613058,
+      0.060843012761324644,
+      0.05548301851376891,
+      0.05493202479556203,
+      0.053308962378650904,
+      0.052938994485884905,
+      0.05287799285724759,
+      0.054912990890443325
+    ],
+    [
+      0.1041240175254643,
+      0.06378901889547706,
+      0.04345097113400698,
+      0.040184997487813234,
+      0.039784994442015886,
+      0.038089987356215715,
+      0.037119025364518166,
+      0.0368779874406755,
+      0.036258017644286156,
+      0.03593799192458391
+    ]
+  ]
+}

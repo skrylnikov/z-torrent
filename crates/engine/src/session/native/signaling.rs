@@ -1,0 +1,285 @@
+//! WebTorrent signaling lives as long as discovery. Established channels
+//! belong to the swarm and can outlive a tracker reconnect.
+use super::*;
+use crate::tracker::binary;
+use futures::stream::FuturesUnordered;
+use rtc::{Peer as Channel, Settings};
+use std::sync::Weak;
+use tokio::{sync::mpsc, task::JoinSet, time::sleep_until};
+use url::Url;
+
+const GATHER: Duration = Duration::from_secs(15);
+type Peer = (Id20, Id20, Channel);
+
+pub(super) struct Peers {
+    pub id: Id20,
+    rx: mpsc::Receiver<Peer>,
+    _tasks: JoinSet<()>,
+}
+
+impl Peers {
+    pub async fn recv(&mut self) -> Option<(Id20, Id20, Box<dyn network::Socket>)> {
+        let (id, hash, channel) = self.rx.recv().await?;
+        Some((id, hash, channel.socket()))
+    }
+
+    pub fn new(
+        n: &Native,
+        hashes: &[Id20],
+        urls: &[String],
+        torrent: Option<Arc<Torrent>>,
+    ) -> Self {
+        let (tx, rx) = mpsc::channel(8);
+        let mut tasks = JoinSet::new();
+        // A metadata-only connection can still be closing when add starts the swarm.
+        let id = if torrent.is_some() {
+            n.id
+        } else {
+            Id20::new(rand::random())
+        };
+        if let Some(settings) = &n.rtc {
+            let mut seen = HashSet::new();
+            for url in urls
+                .iter()
+                .take(64)
+                .filter_map(|s| Url::parse(s).ok())
+                .filter(|url| {
+                    matches!(url.scheme(), "ws" | "wss")
+                        && url.as_str().len() <= 4096
+                        && seen.insert(url.clone())
+                })
+                .take(4)
+            {
+                for &swarm in hashes {
+                    let tracker = Tracker {
+                        swarm,
+                        settings: settings.clone(),
+                        tx: tx.clone(),
+                        torrent: torrent.clone(),
+                        hash: binary(&swarm.0),
+                        id,
+                    };
+                    tasks.spawn(tracker.run(url.clone()));
+                }
+            }
+        }
+        Self {
+            id,
+            rx,
+            _tasks: tasks,
+        }
+    }
+}
+
+fn decode_id(value: &Value) -> Option<Id20> {
+    let mut chars = value.as_str()?.chars();
+    let mut bytes = [0; 20];
+    for b in &mut bytes {
+        *b = u8::try_from(chars.next()?).ok()?;
+    }
+    chars.next().is_none().then(|| Id20::new(bytes))
+}
+
+struct Tracker {
+    settings: Settings,
+    tx: mpsc::Sender<Peer>,
+    torrent: Option<Arc<Torrent>>,
+    hash: String,
+    swarm: Id20,
+    id: Id20,
+}
+
+struct Offer {
+    id: Id20,
+    pc: Channel,
+    expires: Instant,
+}
+
+struct Answer {
+    offer: Id20,
+    remote: Id20,
+    pc: Channel,
+    sdp: String,
+}
+
+async fn answer(offer: Id20, remote: Id20, mut pc: Channel) -> Option<Answer> {
+    let sdp = timeout(GATHER, pc.local()).await.ok()?.ok()?;
+    Some(Answer {
+        offer,
+        remote,
+        pc,
+        sdp,
+    })
+}
+
+impl Tracker {
+    async fn run(self, url: Url) {
+        let mut delay = 1;
+        loop {
+            let start = Instant::now();
+            let _ = self.session(url.as_str()).await;
+            if start.elapsed() > Duration::from_secs(60) {
+                delay = 1;
+            }
+            tokio::time::sleep(Duration::from_secs(delay)).await;
+            delay = (delay * 2).min(60);
+        }
+    }
+
+    fn announce(&self) -> Value {
+        let (left, downloaded, uploaded) = self.torrent.as_ref().map_or((1, 0, 0), |t| {
+            let bytes = t.progress.lock().bytes;
+            (
+                t.store.layout.size - bytes,
+                bytes,
+                t.uploaded.load(Ordering::Relaxed),
+            )
+        });
+        json!({"action":"announce","info_hash":self.hash,"peer_id":binary(&self.id.0),
+            "left":left,"downloaded":downloaded,"uploaded":uploaded,"numwant":0})
+    }
+
+    async fn offer(&self, available: bool) -> Option<(Offer, String)> {
+        if !available {
+            return None;
+        }
+        let mut pc = self.settings.peer(true).ok()?;
+        let sdp = timeout(GATHER, pc.local()).await.ok()?.ok()?;
+        let offer = Offer {
+            id: Id20::new(rand::random()),
+            pc,
+            expires: Instant::now() + Duration::from_secs(30),
+        };
+        Some((offer, sdp))
+    }
+
+    async fn completed(&self) -> Result<()> {
+        let t = self.torrent.as_ref().context("metadata lookup")?;
+        t.wait(&t.changed, |p| p.bytes == t.store.layout.size).await
+    }
+
+    async fn session(&self, url: &str) -> Result<()> {
+        let mut ws = timeout(GATHER, rtc::Channel::tracker(url)).await??;
+        let mut buf = vec![0; 65536];
+        let mut active = HashMap::<Id20, (Id20, Weak<dyn rtc::Signal>)>::new();
+        // Keep receiving ICE candidates and answers during local gathering.
+        let mut answers = FuturesUnordered::new();
+        let mut offers = FuturesUnordered::new();
+        let mut pending: Option<Offer> = None;
+        let mut interval = Duration::from_secs(120);
+        let mut next = Instant::now();
+        let mut started = false;
+        let mut complete = false;
+        loop {
+            active.retain(|_, (_, h)| h.strong_count() != 0);
+            let expires = pending.as_ref().map_or(next, |o| o.expires);
+            let msg = tokio::select! {
+                _ = sleep_until(next.into()), if offers.is_empty() => {
+                    offers.push(self.offer(pending.is_none()));
+                    continue;
+                }
+                Some(result) = offers.next(), if !offers.is_empty() => {
+                    let mut msg = self.announce();
+                    if !started {
+                        msg["event"] = json!("started");
+                        complete = msg["left"] == 0;
+                        started = true;
+                    }
+                    if let Some((offer,sdp)) = result {
+                        msg["numwant"] = json!(1);
+                        msg["offers"] = json!([{"offer_id":binary(&offer.id.0),"offer":{"type":"offer","sdp":sdp}}]);
+                        pending = Some(offer);
+                    }
+                    ws.announce(msg)?;
+                    next = Instant::now() + interval;
+                    continue;
+                }
+                _ = sleep_until(expires.into()), if pending.is_some() => {
+                    pending = None;
+                    continue;
+                }
+                result = self.completed(), if started && !complete && self.torrent.is_some() => {
+                    result?;
+                    complete = true;
+                    let mut msg = self.announce();
+                    msg["event"] = json!("completed");
+                    ws.announce(msg)?;
+                    continue;
+                }
+                Some(result) = answers.next(), if !answers.is_empty() => {
+                    if let Some(Answer {offer, remote, pc, sdp}) = result {
+                        let mut msg = self.announce();
+                        msg["to_peer_id"] = json!(binary(&remote.0));
+                        msg["offer_id"] = json!(binary(&offer.0));
+                        msg["answer"] = json!({"type":"answer","sdp":sdp});
+                        ws.announce(msg)?;
+                        let _ = self.tx.try_send((remote,self.swarm,pc));
+                    }
+                    continue;
+                }
+                msg = ws.receive(&mut buf) => msg?,
+            };
+            ensure!(msg["failure reason"].is_null(), "tracker rejected announce");
+            if msg["action"] != "announce" || msg["info_hash"] != self.hash {
+                continue;
+            }
+            if let Some(seconds) = msg["interval"].as_u64() {
+                interval = Duration::from_secs(seconds.clamp(5, 1800));
+                next = Instant::now() + interval;
+            }
+            let (Some(remote), Some(offer)) =
+                (decode_id(&msg["peer_id"]), decode_id(&msg["offer_id"]))
+            else {
+                continue;
+            };
+            if remote == self.id {
+                continue;
+            }
+            if let Some((id, h)) = active.get(&offer) {
+                let candidate = &msg["candidate"]["candidate"];
+                if remote == *id
+                    && let Some(h) = h.upgrade()
+                    && let Some(line) = candidate
+                        .as_str()
+                        .or_else(|| candidate["candidate"].as_str())
+                {
+                    h.candidate(line);
+                }
+                continue;
+            }
+            if active.values().any(|(id, _)| *id == remote) {
+                continue;
+            }
+            if msg["answer"]["type"] == "answer"
+                && let Some(sdp) = msg["answer"]["sdp"].as_str()
+                && pending.as_ref().is_some_and(|o| o.id == offer)
+                && let Some(Offer { pc, .. }) = pending.take()
+                && pc.remote(sdp, false).is_ok()
+            {
+                active.insert(offer, (remote, pc.signal()));
+                let _ = self.tx.try_send((remote, self.swarm, pc));
+            } else if answers.len() < 4
+                && msg["offer"]["type"] == "offer"
+                && let Some(sdp) = msg["offer"]["sdp"].as_str()
+                && let Ok(pc) = self.settings.peer(false)
+                && pc.remote(sdp, true).is_ok()
+            {
+                active.insert(offer, (remote, pc.signal()));
+                answers.push(answer(offer, remote, pc));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn tracker_ids_are_exactly_twenty_octets() {
+        let bytes = [0xff; 20];
+        assert_eq!(decode_id(&json!(binary(&bytes))), Some(Id20::new(bytes)));
+        for bad in ["x".repeat(19), "x".repeat(21), "🦀".repeat(20)] {
+            assert!(decode_id(&json!(bad)).is_none());
+        }
+    }
+}

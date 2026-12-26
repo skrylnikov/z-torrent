@@ -1,6 +1,0 @@
-services:
-  torrent:
-    image: ztorrent-local:dev
-    build:
-      context: ..
-      dockerfile: server/Dockerfile

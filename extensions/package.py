@@ -1,4 +1,5 @@
 """Stage optional offline ZIP and individual release files for the native build."""
+from catalog import packages
 from hashlib import sha256
 from pathlib import Path
 import platform
@@ -12,7 +13,7 @@ platform_id = f"{'macos' if system == 'darwin' else system}-" + {
     'arm64': 'aarch64', 'amd64': 'x86_64'
 }.get(arch, arch)
 host = 'ztorrent-extension-host' + ('.exe' if system == 'windows' else '')
-files = (host, 'transmission.zext', 'media-player.zext', 'disk-analyzer.zext', 'ratio-monitor.zext', 'torrent-dashboard.zext', 'auto-cleaner.zext', 'watch-folder.zext')
+files = [host] + [f'{name}.zext' for name in packages()]
 assets = target / 'assets'
 assets.mkdir(exist_ok=True)
 with ZipFile(target / f'extension-assets-{platform_id}.zip', 'w', ZIP_DEFLATED) as archive:

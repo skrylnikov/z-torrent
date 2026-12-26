@@ -1,5 +1,17 @@
 # @z-torrent/browser
 
+## 0.3.0
+
+### Minor Changes
+
+- Consolidate the TypeScript engine into three packages. Replace standalone component imports with subpaths such as `@z-torrent/core/protocol`, `@z-torrent/node/dht` and `@z-torrent/browser/tracker`. Install `@z-torrent/node` for the create-torrent, parse-torrent and bittorrent-tracker commands. See docs/typescript-packages.md for the full migration table.
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @z-torrent/core@0.3.0
+  - @z-torrent/node@0.3.0
+
 ## 0.2.1
 
 ### Patch Changes
@@ -106,17 +118,21 @@ Requires Node.js 24 or newer. The standalone entry point now resolves its TypeSc
 ### Patch Changes
 
 - [`bf1c05c`](https://github.com/skrylnikov/z-torrent/commit/bf1c05cd85251efd1f9d4ca2245d889844163b9e) Thanks [@skrylnikov](https://github.com/skrylnikov)! - ### Fixed
+
   - **Service worker (`sw.min.js`)**: bundle `@z-torrent/utils` subpath imports (e.g. `streaming-mime`) via `deps.alwaysBundle: [/^@z-torrent\//]` so the worker is a single file without bare `import` specifiers the browser cannot resolve.
 
   ### Added
+
   - **Bundler-friendly default entry**: `"."` → `dist/index.js` — unminified ESM with dependencies left external for Vite/Webpack tree-shaking and deduplication.
   - **`@z-torrent/browser/standalone`**: pre-bundled `z-torrent.min.js` (previous default behavior) for CDN or use without a bundler.
   - **`@z-torrent/browser/vite`**: `zTorrentSW()` plugin to serve and emit `sw.min.js` during Vite/Astro dev and build (no manual copy script).
 
   ### Changed
+
   - **`main` / default `exports["."]`**: now point at `dist/index.js` instead of `z-torrent.min.js`. Apps that relied on a single pre-built file from the package root should import `@z-torrent/browser/standalone` or keep bundling `@z-torrent/browser` as before.
 
   ### Internal
+
   - Split `tsdown` configs: `tsdown.config.main.ts`, `tsdown.config.standalone.ts`, `tsdown.config.worker.ts`, `tsdown.config.node.ts` (Vite plugin build).
   - Standalone config: drop duplicate `aliasPlugin`; keep `resolve.alias` for `dgram` / `stream` / tracker browser client.
 
@@ -141,6 +157,7 @@ Requires Node.js 24 or newer. The standalone entry point now resolves its TypeSc
 ### Patch Changes
 
 - [#18](https://github.com/skrylnikov/z-torrent/pull/18) [`a37dc01`](https://github.com/skrylnikov/z-torrent/commit/a37dc0188fca05a0c4ed9c9006a904cb6c166628) Thanks [@skrylnikov](https://github.com/skrylnikov)! - Fix incorrect `Content-Type` for media in the browser (e.g. Matroska `.mkv`) when `mime/lite` omits `video/x-*` types, which previously fell through to `application/octet-stream` and broke `<video>` with `X-Content-Type-Options: nosniff`.
+
   - **@z-torrent/utils:** Add `@z-torrent/utils/streaming-mime` (`resolveTorrentFileMime`, `normalizeSwResponseContentType`, `streamingMimeFromFileName`) with tests.
   - **@z-torrent/core:** Set `File.type` via `resolveTorrentFileMime` on top of `mime/lite`.
   - **@z-torrent/browser:** Service worker normalizes `Content-Type` from the request URL path when the header is missing, empty, or `application/octet-stream`, including for streaming responses; bundle the utils module in `sw.min.js`; README note on MIME and `<video>`.
@@ -155,13 +172,16 @@ Requires Node.js 24 or newer. The standalone entry point now resolves its TypeSc
 ### Patch Changes
 
 - [#16](https://github.com/skrylnikov/z-torrent/pull/16) [`26ef5a0`](https://github.com/skrylnikov/z-torrent/commit/26ef5a081869b1130406a730db5ec088841aa06c) Thanks [@skrylnikov](https://github.com/skrylnikov)! - **Breaking (client API)**
+
   - Rename exports: `WebTorrent` → `ZTorrent` (`@z-torrent/node`, `@z-torrent/browser`), `WebTorrentCore` → `ZTorrentCore`, `WebTorrentCoreOpts` → `ZTorrentCoreOpts`, `WebTorrentClient` → `ZTorrentClient` (`@z-torrent/core`). No `WebTorrent` compatibility alias.
   - Migration: `import { ZTorrent } from '@z-torrent/node'` / `'@z-torrent/browser'`; from core, `ZTorrentCore` and type `ZTorrentClient`.
 
   **Behaviour notes**
+
   - Default BitTorrent peer-id prefix remains `-WW…`; `bittorrent-peerid` may still label peers as **WebTorrent** in tracker stats until the prefix is changed deliberately.
 
   **Housekeeping**
+
   - Removed per-file `/*! … MIT … */` (and similar) banners from package sources; full license text remains in each package `LICENSE`.
   - CLI `createdBy` default in `@z-torrent/create`, npm descriptions for tracker/discovery, docs/README examples, tests, and `@z-torrent/node` uTP warning string updated for Z-Torrent branding where they referred to the client class or product UA.
 
@@ -184,10 +204,12 @@ Requires Node.js 24 or newer. The standalone entry point now resolves its TypeSc
 - [#13](https://github.com/skrylnikov/z-torrent/pull/13) [`e4f99ec`](https://github.com/skrylnikov/z-torrent/commit/e4f99ec801589e1186c0b33fe57432666d9d938c) Thanks [@skrylnikov](https://github.com/skrylnikov)! - Cross-cutting refactor of the z-torrent stack: platform-agnostic core updates, Node and browser entrypoints, tracker/DHT packaging, parse coverage, and repo tooling.
 
   ### Core (`@z-torrent/core`)
+
   - Add torrent identity helpers and align client, torrent, selections, file iterators, peer, rarity map, server base, and web connection plumbing with the shared interfaces and types.
   - Extend tests for client behavior and selections; add shims for untyped dependencies.
 
   ### Node client (`@z-torrent/node`)
+
   - **API:** drop the default export; use `import { WebTorrent } from '@z-torrent/node'`.
   - Trim direct `package.json` dependencies to what this package imports; keep the protocol stack on core.
   - Remove legacy root `index.js` and `tsconfig.worker.json`.
@@ -197,27 +219,34 @@ Requires Node.js 24 or newer. The standalone entry point now resolves its TypeSc
   - Fix `Selections.remove` for overlapping intervals that could yield invalid ranges.
 
   ### Create torrent (`@z-torrent/create`)
+
   - **Behavior:** when no name can be inferred, use the fixed string `Unnamed Torrent` instead of appending `Date.now()`, so identical inputs yield stable info hashes and predictable duplicate detection.
 
   ### Browser (`@z-torrent/browser`)
+
   - Rework worker/server/discovery wiring and platform surface; separate TypeScript configs for the worker bundle.
   - Add public API coverage and service-worker / shim typings where needed.
 
   ### DHT (`@z-torrent/dht`)
+
   - Remove the package-level `server` entry; consolidate around the client-focused API.
   - Refresh and slim the test suite; update typings (e.g. SHA1/sync helpers).
 
   ### Tracker (`@z-torrent/tracker`)
+
   - Replace legacy `.js` entrypoints with TypeScript modules for HTTP, UDP, and WebSocket clients and servers.
   - Add browser-oriented build entry and stubs where the full stack is unavailable; extend tsdown configuration.
 
   ### Parse (`@z-torrent/parse`)
+
   - Improve BitTorrent v2 coverage (fixtures and tests) and related type definitions.
 
   ### Discovery, protocol, LSD, ut-metadata
+
   - Align packages with the updated core, tracker, and DHT surfaces (READMEs, manifests, tests, and small API tweaks).
 
   ### Repository and examples
+
   - Update root ESLint, Turbo, and workspace `package.json` scripts/deps as needed.
   - Refresh `examples/sintel-landing` and `examples/torrent-backup` (Docker, README, Astro config, service worker, torrent demo).
 
@@ -260,10 +289,12 @@ Requires Node.js 24 or newer. The standalone entry point now resolves its TypeSc
 ### Patch Changes
 
 - [#1](https://github.com/skrylnikov/z-torrent/pull/1) [`2955737`](https://github.com/skrylnikov/z-torrent/commit/2955737ff54a17984d6a1e96f2f69dceef3909d8) Thanks [@skrylnikov](https://github.com/skrylnikov)! - Added
+
   - LICENSE (MIT) and README.md files to @z-torrent/core package
   - LICENSE (MIT) file to @z-torrent/browser package
 
   Changed
+
   - Added files field to all package.json files to explicitly define npm publish contents:
     - All updated packages now include: dist, README.md, and LICENSE
     - Packages that have a CHANGELOG.md file also include it in the published contents
@@ -272,6 +303,7 @@ Requires Node.js 24 or newer. The standalone entry point now resolves its TypeSc
     - @z-torrent/fixtures: also includes fixtures directory
 
   Removed
+
   - Deleted 12 .npmignore files (redundant when using files field in package.json)
 
 - Updated dependencies [[`2955737`](https://github.com/skrylnikov/z-torrent/commit/2955737ff54a17984d6a1e96f2f69dceef3909d8)]:

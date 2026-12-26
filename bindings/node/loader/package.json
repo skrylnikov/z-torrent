@@ -1,0 +1,32 @@
+{
+  "name": "@z-torrent/native",
+  "version": "0.1.2",
+  "description": "Platform binary loader for the Z-Torrent Rust engine",
+  "author": "Dmitriy Skrylnikov <skrylnikovd@ya.ru>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/skrylnikov/z-torrent.git",
+    "directory": "bindings/node/loader"
+  },
+  "engines": {
+    "node": ">=24.11.0"
+  },
+  "main": "./index.cjs",
+  "types": "./index.d.cts",
+  "files": [
+    "index.cjs",
+    "index.d.cts",
+    "platform.cjs"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "optionalDependencies": {
+    "@z-torrent/native-darwin-arm64": "0.1.2",
+    "@z-torrent/native-darwin-x64": "0.1.2",
+    "@z-torrent/native-linux-arm64-gnu": "0.1.2",
+    "@z-torrent/native-linux-x64-gnu": "0.1.2",
+    "@z-torrent/native-linux-x64-musl": "0.1.2"
+  }
+}

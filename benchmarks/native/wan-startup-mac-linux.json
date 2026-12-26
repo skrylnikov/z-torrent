@@ -1,0 +1,342 @@
+{
+  "transport": "Direct TCP",
+  "bytes": 8388625,
+  "sha256": "86fc81ad46f1e6e979b25566659c9d63ccd81f766024c0d5e583399b24d9fb0c",
+  "samples": [
+    {
+      "seconds": 1.1380179920233786,
+      "first_ms": 100.31611798331141,
+      "mode": "tcp",
+      "round": 1,
+      "mbps": 58.97006942805994
+    },
+    {
+      "seconds": 1.7093570749857463,
+      "first_ms": 247.07548902370036,
+      "window_at_first_byte": 64,
+      "received_bytes": 8388625,
+      "memory": {
+        "active_bytes": 0,
+        "buffer_limit": 67108864,
+        "cache_bytes": 32768,
+        "cache_limit": 8388608,
+        "evictions": 0,
+        "hits": 0,
+        "idle_bytes": 2097169,
+        "misses": 1,
+        "peak_active_bytes": 2097152,
+        "waits": 0
+      },
+      "piece_kib": 32,
+      "receiver": "native",
+      "mode": "piece-32",
+      "round": 1,
+      "mbps": 39.2597901176146
+    },
+    {
+      "seconds": 1.3338505200226791,
+      "first_ms": 325.8170500048436,
+      "window_at_first_byte": 64,
+      "received_bytes": 8388625,
+      "memory": {
+        "active_bytes": 0,
+        "buffer_limit": 67108864,
+        "cache_bytes": 65536,
+        "cache_limit": 8388608,
+        "evictions": 0,
+        "hits": 0,
+        "idle_bytes": 2228241,
+        "misses": 1,
+        "peak_active_bytes": 2228224,
+        "waits": 0
+      },
+      "piece_kib": 64,
+      "receiver": "native",
+      "mode": "piece-64",
+      "round": 1,
+      "mbps": 50.31223438654802
+    },
+    {
+      "seconds": 1.2977085579768755,
+      "first_ms": 337.3048139619641,
+      "window_at_first_byte": 64,
+      "received_bytes": 8388625,
+      "memory": {
+        "active_bytes": 0,
+        "buffer_limit": 67108864,
+        "cache_bytes": 65536,
+        "cache_limit": 8388608,
+        "evictions": 0,
+        "hits": 0,
+        "idle_bytes": 2228241,
+        "misses": 1,
+        "peak_active_bytes": 2228224,
+        "waits": 0
+      },
+      "piece_kib": 128,
+      "receiver": "native",
+      "mode": "piece-128",
+      "round": 1,
+      "mbps": 51.71346030469489
+    },
+    {
+      "seconds": 1.3439779379987158,
+      "first_ms": 402.2381749819033,
+      "window_at_first_byte": 31,
+      "received_bytes": 8388625,
+      "memory": {
+        "active_bytes": 0,
+        "buffer_limit": 67108864,
+        "cache_bytes": 65536,
+        "cache_limit": 8388608,
+        "evictions": 0,
+        "hits": 0,
+        "idle_bytes": 2359313,
+        "misses": 1,
+        "peak_active_bytes": 2359296,
+        "waits": 0
+      },
+      "piece_kib": 256,
+      "receiver": "native",
+      "mode": "piece-256",
+      "round": 1,
+      "mbps": 49.93311132765344
+    },
+    {
+      "seconds": 1.282149445032701,
+      "first_ms": 234.4224030384794,
+      "window_at_first_byte": 64,
+      "received_bytes": 8388625,
+      "memory": {
+        "active_bytes": 0,
+        "buffer_limit": 67108864,
+        "cache_bytes": 32768,
+        "cache_limit": 8388608,
+        "evictions": 0,
+        "hits": 0,
+        "idle_bytes": 2097169,
+        "misses": 1,
+        "peak_active_bytes": 2097152,
+        "waits": 0
+      },
+      "piece_kib": 32,
+      "receiver": "native",
+      "mode": "piece-32",
+      "round": 2,
+      "mbps": 52.341012399134485
+    },
+    {
+      "seconds": 1.3001754059805535,
+      "first_ms": 289.63124996516854,
+      "window_at_first_byte": 64,
+      "received_bytes": 8388625,
+      "memory": {
+        "active_bytes": 0,
+        "buffer_limit": 67108864,
+        "cache_bytes": 65536,
+        "cache_limit": 8388608,
+        "evictions": 0,
+        "hits": 0,
+        "idle_bytes": 2359313,
+        "misses": 1,
+        "peak_active_bytes": 2359296,
+        "waits": 0
+      },
+      "piece_kib": 64,
+      "receiver": "native",
+      "mode": "piece-64",
+      "round": 2,
+      "mbps": 51.61534335391338
+    },
+    {
+      "seconds": 1.6824059779755771,
+      "first_ms": 332.26150600239635,
+      "window_at_first_byte": 64,
+      "received_bytes": 8388625,
+      "memory": {
+        "active_bytes": 0,
+        "buffer_limit": 67108864,
+        "cache_bytes": 65536,
+        "cache_limit": 8388608,
+        "evictions": 0,
+        "hits": 0,
+        "idle_bytes": 2359313,
+        "misses": 1,
+        "peak_active_bytes": 2359296,
+        "waits": 0
+      },
+      "piece_kib": 128,
+      "receiver": "native",
+      "mode": "piece-128",
+      "round": 2,
+      "mbps": 39.888707528697445
+    },
+    {
+      "seconds": 1.2825480659957975,
+      "first_ms": 381.06692902510986,
+      "window_at_first_byte": 35,
+      "received_bytes": 8388625,
+      "memory": {
+        "active_bytes": 0,
+        "buffer_limit": 67108864,
+        "cache_bytes": 65536,
+        "cache_limit": 8388608,
+        "evictions": 0,
+        "hits": 0,
+        "idle_bytes": 2359313,
+        "misses": 1,
+        "peak_active_bytes": 2359296,
+        "waits": 0
+      },
+      "piece_kib": 256,
+      "receiver": "native",
+      "mode": "piece-256",
+      "round": 2,
+      "mbps": 52.32474460744295
+    },
+    {
+      "seconds": 1.1168994949548505,
+      "first_ms": 90.41758999228477,
+      "mode": "tcp",
+      "round": 2,
+      "mbps": 60.085084023350554
+    },
+    {
+      "seconds": 1.3237862910027616,
+      "first_ms": 323.99012899259105,
+      "window_at_first_byte": 64,
+      "received_bytes": 8388625,
+      "memory": {
+        "active_bytes": 0,
+        "buffer_limit": 67108864,
+        "cache_bytes": 65536,
+        "cache_limit": 8388608,
+        "evictions": 0,
+        "hits": 0,
+        "idle_bytes": 2293777,
+        "misses": 1,
+        "peak_active_bytes": 2293760,
+        "waits": 0
+      },
+      "piece_kib": 64,
+      "receiver": "native",
+      "mode": "piece-64",
+      "round": 3,
+      "mbps": 50.694738611596634
+    },
+    {
+      "seconds": 1.3555309340008534,
+      "first_ms": 349.9097310123034,
+      "window_at_first_byte": 29,
+      "received_bytes": 8388625,
+      "memory": {
+        "active_bytes": 0,
+        "buffer_limit": 67108864,
+        "cache_bytes": 65536,
+        "cache_limit": 8388608,
+        "evictions": 0,
+        "hits": 0,
+        "idle_bytes": 2228241,
+        "misses": 1,
+        "peak_active_bytes": 2228224,
+        "waits": 0
+      },
+      "piece_kib": 128,
+      "receiver": "native",
+      "mode": "piece-128",
+      "round": 3,
+      "mbps": 49.507538571567366
+    },
+    {
+      "seconds": 1.2692438179510646,
+      "first_ms": 380.1596399862319,
+      "window_at_first_byte": 35,
+      "received_bytes": 8388625,
+      "memory": {
+        "active_bytes": 0,
+        "buffer_limit": 67108864,
+        "cache_bytes": 65536,
+        "cache_limit": 8388608,
+        "evictions": 0,
+        "hits": 0,
+        "idle_bytes": 2097169,
+        "misses": 1,
+        "peak_active_bytes": 2097152,
+        "waits": 0
+      },
+      "piece_kib": 256,
+      "receiver": "native",
+      "mode": "piece-256",
+      "round": 3,
+      "mbps": 52.873213996294105
+    },
+    {
+      "seconds": 1.1109386539901607,
+      "first_ms": 86.3966440083459,
+      "mode": "tcp",
+      "round": 3,
+      "mbps": 60.4074759294444
+    },
+    {
+      "seconds": 1.3003853379632346,
+      "first_ms": 276.85482194647193,
+      "window_at_first_byte": 64,
+      "received_bytes": 8388625,
+      "memory": {
+        "active_bytes": 0,
+        "buffer_limit": 67108864,
+        "cache_bytes": 32768,
+        "cache_limit": 8388608,
+        "evictions": 0,
+        "hits": 0,
+        "idle_bytes": 2097169,
+        "misses": 1,
+        "peak_active_bytes": 2097152,
+        "waits": 0
+      },
+      "piece_kib": 32,
+      "receiver": "native",
+      "mode": "piece-32",
+      "round": 3,
+      "mbps": 51.60701066124859
+    }
+  ],
+  "rtt_ms": [
+    [
+      43.690774007700384,
+      45.593650022055954,
+      43.09904098045081,
+      49.22110203187913,
+      45.78756197588518,
+      48.03597298450768,
+      44.19411101844162,
+      42.68128098919988,
+      50.3562479862012,
+      44.89266301970929
+    ],
+    [
+      49.42666401620954,
+      56.53454200364649,
+      44.44943799171597,
+      46.41306697158143,
+      43.510818970389664,
+      45.386173005681485,
+      44.95064204093069,
+      43.82296797120944,
+      45.85468798177317,
+      42.17253398383036
+    ],
+    [
+      45.900080003775656,
+      45.611604989971966,
+      46.587902994360775,
+      47.457004024181515,
+      47.93209896888584,
+      45.56783300358802,
+      45.190408010967076,
+      46.281707007437944,
+      44.28548103896901,
+      44.22012798022479
+    ]
+  ]
+}

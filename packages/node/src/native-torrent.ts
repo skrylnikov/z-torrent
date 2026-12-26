@@ -38,10 +38,10 @@ interface Status extends Summary {
 
 function endpoint(address: string): string | undefined {
   const match = /^(?:\[([^\]]+)\]|([^:]+)):(\d+)$/.exec(address)
-  if (!match || +match[3] < 1 || +match[3] > 65535) return
+  if (!match?.[3] || +match[3] < 1 || +match[3] > 65535) return
   const host = match[1] ?? match[2]
   if (host === 'localhost') return '127.0.0.1:' + match[3]
-  if (isIP(host)) return address
+  return host && isIP(host) ? address : undefined
 }
 
 /** Event-driven view of a torrent owned by a native session. */
@@ -147,7 +147,9 @@ export class NativeTorrent extends EventEmitter {
     this.timeRemaining = stats.eta_seconds == null ? Infinity : stats.eta_seconds * 1000
     this.ratio = stats.ratio
     for (const [i, file] of this.files.entries()) {
-      file.downloaded = stats.file_progress[i]
+      const downloaded = stats.file_progress[i]
+      if (downloaded === undefined) continue
+      file.downloaded = downloaded
       if (notify && !file.done && file.downloaded === file.length) {
         file.done = true
         file.emit('done')

@@ -1,6 +1,5 @@
-// @ts-expect-error - no types available
 import { fixtures } from '@z-torrent/fixtures'
-import { test, expect } from 'vitest'
+import { test } from 'vitest'
 import { ZTorrent } from '../dist/index.js'
 import { expectSameMagnet } from './common.js'
 
@@ -31,12 +30,12 @@ test('client.add: duplicate trackers', async () => {
         `${fixtures.leaves.magnetURI}&tr=${encodeURIComponent('wss://example.com')}`
       )
       await new Promise<void>((res, rej) =>
-        client.remove(fixtures.leaves.magnetURI, (err) => {
+        client.remove(fixtures.leaves.magnetURI, (err?: Error | null) => {
           if (err) rej(err)
           else res()
         })
       )
-      client.destroy((err) => {
+      client.destroy((err?: Error | null) => {
         if (err) reject(err)
         else resolve()
       })
@@ -82,18 +81,18 @@ test('client.add: duplicate trackers, with multiple torrents', async () => {
         )
 
         await new Promise<void>((res, rej) =>
-          torrent1.destroy((err) => {
+          torrent1.destroy((err?: Error | null) => {
             if (err) rej(err)
             else res()
           })
         )
         await new Promise<void>((res, rej) =>
-          torrent2.destroy((err) => {
+          torrent2.destroy((err?: Error | null) => {
             if (err) rej(err)
             else res()
           })
         )
-        client.destroy((err) => {
+        client.destroy((err?: Error | null) => {
           if (err) reject(err)
           else resolve()
         })
@@ -146,18 +145,18 @@ test('client.add: duplicate trackers (including in .torrent file), multiple torr
         )
 
         await new Promise<void>((res, rej) =>
-          torrent1.destroy((err) => {
+          torrent1.destroy((err?: Error | null) => {
             if (err) rej(err)
             else res()
           })
         )
         await new Promise<void>((res, rej) =>
-          torrent2.destroy((err) => {
+          torrent2.destroy((err?: Error | null) => {
             if (err) rej(err)
             else res()
           })
         )
-        client.destroy((err) => {
+        client.destroy((err?: Error | null) => {
           if (err) reject(err)
           else resolve()
         })

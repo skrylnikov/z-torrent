@@ -14,10 +14,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Wasm support for the pinned workspace toolchain
         if: runner.os != 'Linux'
-        with:
-          targets: wasm32-unknown-unknown
+        run: rustup target add wasm32-unknown-unknown
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -48,6 +47,7 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
@@ -55,7 +55,8 @@ jobs:
           mv assets/ztorrent-extension-host* .
           test "$(ls ztorrent-extension-host* | wc -l)" -eq 5
           test "$(ls extension-assets-*.zip | wc -l)" -eq 5
-          for name in transmission media-player disk-analyzer ratio-monitor torrent-dashboard auto-cleaner watch-folder; do
+          official=$(python3 extensions/catalog.py)
+          for name in $official; do
             test -s "$name.zext"
           done
           sha256sum ztorrent-extension-host* *.zext extension-assets-*.zip > SHA256SUMS

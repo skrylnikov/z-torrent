@@ -119,7 +119,7 @@ After building Server and the packages, test using Python 3 and FFmpeg.
 ```sh
 python3 -B extensions/media_smoke.py
 # macOS only, tests embedded MP4 and AVI playback, seeking, teardown and music
-(cd desktop && cargo build --locked --example media_smoke)
+(cd apps/desktop && cargo build --locked --example media_smoke)
 python3 -B extensions/media_smoke.py --avkit
 ```
 
@@ -139,7 +139,7 @@ Only use files from a trusted source. The installer will run native code from
 this directory, so restrict write access to it.
 
 If local assets are absent, installation requires a GitHub release tagged
-`extensions-v0.1.0`. Run the manual **Extension assets** workflow and upload
+`extensions-v0.1.1`. Run the manual **Extension assets** workflow and upload
 the unpacked contents of its `extensions-release` artifact to that release.
 The workflow builds files only. SHA256SUMS comes from the same release and
 checks integrity without providing independent signatures.
@@ -154,10 +154,10 @@ export ZT_EXTENSION_HOST="$PWD/extensions/target/release/ztorrent-extension-host
 export ZT_EXTENSION_PACKAGE="$PWD/extensions/target/release/transmission.zext"
 export ZT_EXTENSION_PASSWORD="$(openssl rand -hex 24)"
 export ZT_EXTENSION_BIND=127.0.0.1:9091
-(cd desktop && cargo run --locked)
+(cd apps/desktop && cargo run --locked)
 ```
 
-For Server use the same environment and run the [server](../server/README.md)
+For Server use the same environment and run the [server](../apps/server/README.md)
 with its own distinct `ZT_PASSWORD`. Use a separate extension port per instance.
 The standard Docker image contains neither the host nor the package.
 
@@ -234,7 +234,7 @@ Core instance. The guest can return a final JSON reply or a single
 `{"$command":{"op":"pause","ids":[0]}}` request. The host sends permitted actions
 as opcode 2 followed by length-prefixed JSON. The app validates the action and
 returns a framed result. The host calls the guest once more with the original
-input plus `response` to format the final RPC reply. See [Action](bridge.rs)
+input plus `response` to format the final RPC reply. See [Action](../crates/extension-manager/src/bridge/queue.rs)
 for the command schema. There are no imports or WASI. The guest exports:
 
 - `memory` for input and output.
@@ -252,13 +252,13 @@ After building the package, from the checkout root:
 
 ```sh
 (cd extensions && cargo test --locked)
-(cd server && cargo build --locked)
+(cd apps/server && cargo build --locked)
 python3 extensions/smoke.py
 python3 extensions/manager_smoke.py
 # Without ZT_EXTENSION_HOST
-(cd desktop && cargo test --locked managed_extension -- --ignored)
+(cd apps/desktop && cargo test --locked managed_extension -- --ignored)
 # With the extension variables above and a free loopback port
-(cd desktop && ZT_EXTENSION_WRITE=1 cargo test --locked extension_queue -- --ignored)
+(cd apps/desktop && ZT_EXTENSION_WRITE=1 cargo test --locked extension_queue -- --ignored)
 ```
 
 The Desktop test resolves a magnet and checks downloaded bytes using a local tracker and seed.
@@ -298,3 +298,15 @@ separate category. Sonarr may append its category to the download directory.
 The extension accepts a single non-hidden child directory and preserves that
 location across label changes and restarts. Enable automatic removal only if
 you want the client to remove the source after import and seeding.
+
+## Official catalog
+
+Register a guest in Cargo.toml and [catalog.json](catalog.json). Match the manifest ID
+and use the Cargo package name for the directory. Run `python3 extensions/catalog.py`
+from the repository root to validate IDs, then run `sh extensions/build.sh`.
+The queue panel is a separate SDK example. Rebuild both applications to embed changes.
+
+Desktop and Server share [the manager](../crates/extension-manager/src/manager.rs).
+GET /api/extensions returns the catalog. POST to the same endpoint with
+`{"action":"install","id":"dev.ztorrent.transmission"}` to install a listed package.
+Existing install commands remain supported. Local imports use the package endpoint.

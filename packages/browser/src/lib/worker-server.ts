@@ -1,4 +1,4 @@
-import { normalizeSwResponseContentType } from '@z-torrent/utils/streaming-mime'
+import { normalizeSwResponseContentType } from '@z-torrent/core/utils/streaming-mime'
 
 const DOCUMENT_TIMEOUT = 15000
 const ASSET_TIMEOUT = 30000
@@ -47,10 +47,10 @@ export function handleFetch(event: FetchEvent): Response | Promise<Response> | n
     )
   }
 
-  return serveFromCache(event, url).catch((err) => {
+  return serveFromCache(event, url).catch((err: unknown) => {
     console.warn(
       '[z-torrent SW] 503 "Service unavailable" — serveFromCache rejected:',
-      err?.message || err,
+      err instanceof Error ? err.message : err,
       'url=',
       url
     )

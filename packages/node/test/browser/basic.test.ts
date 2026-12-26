@@ -17,7 +17,7 @@ test('ZTorrent.WEBRTC_SUPPORT', async () => {
     throw err.message
   })
 
-  expect((ZTorrent as any).WEBRTC_SUPPORT).toBe(true)
+  expect(ZTorrent.WEBRTC_SUPPORT).toBe(true)
 
   await new Promise<void>((resolve, reject) =>
     client.destroy((err?: Error) => {

@@ -1,0 +1,782 @@
+[
+  {
+    "receiver": "baseline",
+    "transport": "Direct TCP",
+    "bytes": 20971537,
+    "sha256": "54416f0ee7ab2d64d99108ef2b2e85553f7bd187c784c6d02c3d9d32bcdf3958",
+    "samples": [
+      {
+        "seconds": 2.431398734974209,
+        "first_ms": 88.45600899076089,
+        "mode": "tcp",
+        "mbps": 69.00237858426772
+      },
+      {
+        "seconds": 2.546211303968448,
+        "first_ms": 373.1521720183082,
+        "window_at_first_byte": 37,
+        "received_bytes": 20971537,
+        "mode": "piece-256",
+        "mbps": 65.89095560863906,
+        "peak_active_bytes": 2621440,
+        "waits": 0
+      },
+      {
+        "seconds": 3.1991652410360985,
+        "first_ms": 424.4608670123853,
+        "window_at_first_byte": 37,
+        "received_bytes": 20971537,
+        "mode": "piece-512",
+        "mbps": 52.442522770616364,
+        "peak_active_bytes": 2621440,
+        "waits": 0
+      },
+      {
+        "seconds": 3.0508756220224313,
+        "first_ms": 504.1348650120199,
+        "window_at_first_byte": 36,
+        "received_bytes": 20971537,
+        "mode": "piece-1024",
+        "mbps": 54.991522692355254,
+        "peak_active_bytes": 3145728,
+        "waits": 0
+      },
+      {
+        "seconds": 3.76605253998423,
+        "first_ms": 635.5763369938359,
+        "window_at_first_byte": 106,
+        "received_bytes": 20971537,
+        "mode": "piece-2048",
+        "mbps": 44.54858083331533,
+        "peak_active_bytes": 4194304,
+        "waits": 0
+      },
+      {
+        "seconds": 3.1302907500066794,
+        "first_ms": 1210.5812979862094,
+        "window_at_first_byte": 125,
+        "received_bytes": 20971537,
+        "mode": "piece-4096",
+        "mbps": 53.59639388118883,
+        "peak_active_bytes": 8388608,
+        "waits": 0
+      },
+      {
+        "seconds": 3.2483756790170446,
+        "first_ms": 1918.7749170232564,
+        "window_at_first_byte": 125,
+        "received_bytes": 20971537,
+        "mode": "piece-8192",
+        "mbps": 51.64805816141553,
+        "peak_active_bytes": 16777216,
+        "waits": 0
+      },
+      {
+        "seconds": 2.575550434004981,
+        "first_ms": 2113.201575994026,
+        "window_at_first_byte": 127,
+        "received_bytes": 20971537,
+        "mode": "piece-16384",
+        "mbps": 65.14036525354079,
+        "peak_active_bytes": 20971537,
+        "waits": 0
+      }
+    ],
+    "rtt_ms": [
+      [
+        43.92578703118488,
+        44.378780003171414,
+        44.382337015122175,
+        44.65812200214714,
+        43.7481680419296,
+        41.57353995833546,
+        47.02537303091958,
+        44.178335985634476,
+        44.455436000134796,
+        43.94339700229466
+      ]
+    ]
+  },
+  {
+    "receiver": "unconditional",
+    "transport": "Direct TCP",
+    "bytes": 20971537,
+    "sha256": "0bb9269e1a104c970ef5581dd22e6234f74dd8194e66eb269217fbfb895d56b1",
+    "samples": [
+      {
+        "seconds": 2.5236186520196497,
+        "first_ms": 91.71591501217335,
+        "mode": "tcp",
+        "mbps": 66.48084323902582
+      },
+      {
+        "seconds": 3.168716878979467,
+        "first_ms": 368.0472709820606,
+        "window_at_first_byte": 34,
+        "received_bytes": 20971537,
+        "mode": "piece-256",
+        "mbps": 52.94644564585826,
+        "peak_active_bytes": 2621440,
+        "waits": 0
+      },
+      {
+        "seconds": 2.815632050973363,
+        "first_ms": 416.79832100635394,
+        "window_at_first_byte": 37,
+        "received_bytes": 20971537,
+        "mode": "piece-512",
+        "mbps": 59.58601584393854,
+        "peak_active_bytes": 3145728,
+        "waits": 0
+      },
+      {
+        "seconds": 2.970839748973958,
+        "first_ms": 486.9478640030138,
+        "window_at_first_byte": 36,
+        "received_bytes": 20971537,
+        "mode": "piece-1024",
+        "mbps": 56.47302115771935,
+        "peak_active_bytes": 3145728,
+        "waits": 0
+      },
+      {
+        "seconds": 3.2849358579842374,
+        "first_ms": 633.5345309926197,
+        "window_at_first_byte": 105,
+        "received_bytes": 20971537,
+        "mode": "piece-2048",
+        "mbps": 51.073233467319966,
+        "peak_active_bytes": 6291456,
+        "waits": 0
+      },
+      {
+        "seconds": 2.5084158399840817,
+        "first_ms": 817.1492730034515,
+        "window_at_first_byte": 123,
+        "received_bytes": 20971537,
+        "mode": "piece-4096",
+        "mbps": 66.8837651739054,
+        "peak_active_bytes": 8388608,
+        "waits": 0
+      },
+      {
+        "seconds": 2.5278991920058616,
+        "first_ms": 1264.911509002559,
+        "window_at_first_byte": 128,
+        "received_bytes": 20971537,
+        "mode": "piece-8192",
+        "mbps": 66.36826995734526,
+        "peak_active_bytes": 16777216,
+        "waits": 0
+      },
+      {
+        "seconds": 3.413133520982228,
+        "first_ms": 2903.803210996557,
+        "window_at_first_byte": 128,
+        "received_bytes": 20971537,
+        "mode": "piece-16384",
+        "mbps": 49.1549173123818,
+        "peak_active_bytes": 20971537,
+        "waits": 0
+      }
+    ],
+    "rtt_ms": [
+      [
+        44.282890972681344,
+        45.239042956382036,
+        44.96368003310636,
+        44.408374989870936,
+        44.378047983627766,
+        44.333386002108455,
+        45.50570098217577,
+        45.273399038705975,
+        45.82365701207891,
+        44.552613981068134
+      ]
+    ]
+  },
+  {
+    "receiver": "unconditional",
+    "transport": "Direct TCP",
+    "bytes": 20971537,
+    "sha256": "83f066c76ab162d642853a55b19e304a3de6af348d055c39a31a1c30bb00cf46",
+    "samples": [
+      {
+        "seconds": 2.4891735689598136,
+        "first_ms": 85.93160199234262,
+        "mode": "tcp",
+        "mbps": 67.40080245593697
+      },
+      {
+        "seconds": 2.8729159309878014,
+        "first_ms": 2481.1801000032574,
+        "window_at_first_byte": 128,
+        "received_bytes": 20971537,
+        "mode": "piece-16384",
+        "mbps": 58.397913489349634,
+        "peak_active_bytes": 20971537,
+        "waits": 0
+      },
+      {
+        "seconds": 3.221920242009219,
+        "first_ms": 1420.0763269909658,
+        "window_at_first_byte": 128,
+        "received_bytes": 20971537,
+        "mode": "piece-8192",
+        "mbps": 52.07214437293943,
+        "peak_active_bytes": 16777216,
+        "waits": 0
+      },
+      {
+        "seconds": 2.8863166220253333,
+        "first_ms": 845.2400999958627,
+        "window_at_first_byte": 121,
+        "received_bytes": 20971537,
+        "mode": "piece-4096",
+        "mbps": 58.126781628785366,
+        "peak_active_bytes": 8388608,
+        "waits": 0
+      },
+      {
+        "seconds": 2.5190019870060496,
+        "first_ms": 623.9477690542117,
+        "window_at_first_byte": 106,
+        "received_bytes": 20971537,
+        "mode": "piece-2048",
+        "mbps": 66.60268505758708,
+        "peak_active_bytes": 4194304,
+        "waits": 0
+      },
+      {
+        "seconds": 2.818568626011256,
+        "first_ms": 475.17269296804443,
+        "window_at_first_byte": 37,
+        "received_bytes": 20971537,
+        "mode": "piece-1024",
+        "mbps": 59.5239351107891,
+        "peak_active_bytes": 4194304,
+        "waits": 0
+      },
+      {
+        "seconds": 3.140428864979185,
+        "first_ms": 416.65909194853157,
+        "window_at_first_byte": 37,
+        "received_bytes": 20971537,
+        "mode": "piece-512",
+        "mbps": 53.42337088762938,
+        "peak_active_bytes": 2621440,
+        "waits": 0
+      },
+      {
+        "seconds": 2.504579429049045,
+        "first_ms": 370.2271150541492,
+        "window_at_first_byte": 36,
+        "received_bytes": 20971537,
+        "mode": "piece-256",
+        "mbps": 66.9862149525443,
+        "peak_active_bytes": 2359296,
+        "waits": 0
+      }
+    ],
+    "rtt_ms": [
+      [
+        42.50078898621723,
+        41.59687500214204,
+        42.5780929508619,
+        43.1260279729031,
+        43.02649898454547,
+        43.079046998173,
+        43.10610698303208,
+        43.8560459879227,
+        45.47944699879736,
+        44.46197400102392
+      ]
+    ]
+  },
+  {
+    "receiver": "baseline",
+    "transport": "Direct TCP",
+    "bytes": 20971537,
+    "sha256": "d2c16770bea7d2ce338b08662e30b6871384f37ab1cf83a81ae92cd9f27be13b",
+    "samples": [
+      {
+        "seconds": 2.3949587360257283,
+        "first_ms": 90.86564200697467,
+        "mode": "tcp",
+        "mbps": 70.0522699937648
+      },
+      {
+        "seconds": 2.7422054709750228,
+        "first_ms": 2119.7081860154867,
+        "window_at_first_byte": 128,
+        "received_bytes": 20971537,
+        "mode": "piece-16384",
+        "mbps": 61.181518954648794,
+        "peak_active_bytes": 20971537,
+        "waits": 0
+      },
+      {
+        "seconds": 3.383960056002252,
+        "first_ms": 1658.7003080057912,
+        "window_at_first_byte": 126,
+        "received_bytes": 20971537,
+        "mode": "piece-8192",
+        "mbps": 49.57868687085009,
+        "peak_active_bytes": 16777216,
+        "waits": 0
+      },
+      {
+        "seconds": 3.7806446529575624,
+        "first_ms": 944.725962006487,
+        "window_at_first_byte": 115,
+        "received_bytes": 20971537,
+        "mode": "piece-4096",
+        "mbps": 44.37663716127177,
+        "peak_active_bytes": 8388608,
+        "waits": 0
+      },
+      {
+        "seconds": 3.9526547910063528,
+        "first_ms": 624.403688008897,
+        "window_at_first_byte": 105,
+        "received_bytes": 20971537,
+        "mode": "piece-2048",
+        "mbps": 42.44547142890889,
+        "peak_active_bytes": 4194304,
+        "waits": 0
+      },
+      {
+        "seconds": 3.703362283005845,
+        "first_ms": 493.9732709899545,
+        "window_at_first_byte": 35,
+        "received_bytes": 20971537,
+        "mode": "piece-1024",
+        "mbps": 45.302696085090304,
+        "peak_active_bytes": 3145728,
+        "waits": 0
+      },
+      {
+        "seconds": 2.4582386820111424,
+        "first_ms": 406.3686589943245,
+        "window_at_first_byte": 37,
+        "received_bytes": 20971537,
+        "mode": "piece-512",
+        "mbps": 68.24898543323773,
+        "peak_active_bytes": 2621440,
+        "waits": 0
+      },
+      {
+        "seconds": 2.478186268999707,
+        "first_ms": 371.21950602158904,
+        "window_at_first_byte": 37,
+        "received_bytes": 20971537,
+        "mode": "piece-256",
+        "mbps": 67.69963101592015,
+        "peak_active_bytes": 2359296,
+        "waits": 0
+      }
+    ],
+    "rtt_ms": [
+      [
+        41.98609496233985,
+        42.3035099520348,
+        43.80845604464412,
+        44.3942190031521,
+        43.79265697207302,
+        43.9048059633933,
+        44.99128297902644,
+        43.81314595229924,
+        44.18456996791065,
+        45.51384499063715
+      ]
+    ]
+  },
+  {
+    "receiver": "baseline",
+    "transport": "Direct TCP",
+    "bytes": 20971537,
+    "sha256": "7ddff0ecb9b456a7276139d1572e664f471425f2f59928b8b59dece881830ced",
+    "samples": [
+      {
+        "seconds": 2.816319764009677,
+        "first_ms": 90.15536902006716,
+        "mode": "tcp",
+        "mbps": 59.57146562119696
+      },
+      {
+        "seconds": 3.10876728099538,
+        "first_ms": 1169.102511019446,
+        "window_at_first_byte": 110,
+        "received_bytes": 20971537,
+        "mode": "piece-4096",
+        "mbps": 53.96746711329316,
+        "peak_active_bytes": 8388608,
+        "waits": 0
+      },
+      {
+        "seconds": 2.452799721970223,
+        "first_ms": 417.46564698405564,
+        "window_at_first_byte": 36,
+        "received_bytes": 20971537,
+        "mode": "piece-512",
+        "mbps": 68.4003241264379,
+        "peak_active_bytes": 2621440,
+        "waits": 0
+      },
+      {
+        "seconds": 2.569646076997742,
+        "first_ms": 1289.6905419765972,
+        "window_at_first_byte": 128,
+        "received_bytes": 20971537,
+        "mode": "piece-8192",
+        "mbps": 65.29004032960738,
+        "peak_active_bytes": 16777216,
+        "waits": 0
+      },
+      {
+        "seconds": 2.563898980966769,
+        "first_ms": 368.1145349983126,
+        "window_at_first_byte": 37,
+        "received_bytes": 20971537,
+        "mode": "piece-256",
+        "mbps": 65.43639092080691,
+        "peak_active_bytes": 2621440,
+        "waits": 0
+      },
+      {
+        "seconds": 3.142359124030918,
+        "first_ms": 2426.576557045337,
+        "window_at_first_byte": 128,
+        "received_bytes": 20971537,
+        "mode": "piece-16384",
+        "mbps": 53.3905544776776,
+        "peak_active_bytes": 20971537,
+        "waits": 0
+      },
+      {
+        "seconds": 3.0281137409619987,
+        "first_ms": 599.9909699894488,
+        "window_at_first_byte": 106,
+        "received_bytes": 20971537,
+        "mode": "piece-2048",
+        "mbps": 55.40488579755282,
+        "peak_active_bytes": 4194304,
+        "waits": 0
+      },
+      {
+        "seconds": 3.5953989689587615,
+        "first_ms": 468.30966998822987,
+        "window_at_first_byte": 37,
+        "received_bytes": 20971537,
+        "mode": "piece-1024",
+        "mbps": 46.66305393322938,
+        "peak_active_bytes": 4194304,
+        "waits": 0
+      }
+    ],
+    "rtt_ms": [
+      [
+        43.45541901420802,
+        43.01872500218451,
+        44.76891900412738,
+        44.11064099986106,
+        43.91826095525175,
+        44.07886101398617,
+        44.38530298648402,
+        44.5739840506576,
+        43.325186998117715,
+        43.52490801829845
+      ]
+    ]
+  },
+  {
+    "receiver": "unconditional",
+    "transport": "Direct TCP",
+    "bytes": 20971537,
+    "sha256": "6e19e0c698908b03670e25e40bd8006d152f0488419a0ff19f8e213a436ef1fa",
+    "samples": [
+      {
+        "seconds": 2.4224297360051423,
+        "first_ms": 88.08364399010316,
+        "mode": "tcp",
+        "mbps": 69.25785854853122
+      },
+      {
+        "seconds": 2.4861990440404043,
+        "first_ms": 848.3895109966397,
+        "window_at_first_byte": 121,
+        "received_bytes": 20971537,
+        "mode": "piece-4096",
+        "mbps": 67.48144176234084,
+        "peak_active_bytes": 8388608,
+        "waits": 0
+      },
+      {
+        "seconds": 3.253340554947499,
+        "first_ms": 414.6162449615076,
+        "window_at_first_byte": 36,
+        "received_bytes": 20971537,
+        "mode": "piece-512",
+        "mbps": 51.56923880743478,
+        "peak_active_bytes": 2621440,
+        "waits": 0
+      },
+      {
+        "seconds": 2.575073573971167,
+        "first_ms": 1274.236262019258,
+        "window_at_first_byte": 128,
+        "received_bytes": 20971537,
+        "mode": "piece-8192",
+        "mbps": 65.15242814645828,
+        "peak_active_bytes": 16777216,
+        "waits": 0
+      },
+      {
+        "seconds": 2.479520195047371,
+        "first_ms": 358.14638499869034,
+        "window_at_first_byte": 37,
+        "received_bytes": 20971537,
+        "mode": "piece-256",
+        "mbps": 67.6632101384416,
+        "peak_active_bytes": 2359296,
+        "waits": 0
+      },
+      {
+        "seconds": 2.9067694999976084,
+        "first_ms": 2155.0862979493104,
+        "window_at_first_byte": 128,
+        "received_bytes": 20971537,
+        "mode": "piece-16384",
+        "mbps": 57.71778464035006,
+        "peak_active_bytes": 20971537,
+        "waits": 0
+      },
+      {
+        "seconds": 2.672586656990461,
+        "first_ms": 650.8484960068017,
+        "window_at_first_byte": 106,
+        "received_bytes": 20971537,
+        "mode": "piece-2048",
+        "mbps": 62.775250172402096,
+        "peak_active_bytes": 4194304,
+        "waits": 0
+      },
+      {
+        "seconds": 2.7574260449619032,
+        "first_ms": 474.01080798590556,
+        "window_at_first_byte": 37,
+        "received_bytes": 20971537,
+        "mode": "piece-1024",
+        "mbps": 60.843806239712926,
+        "peak_active_bytes": 3145728,
+        "waits": 0
+      }
+    ],
+    "rtt_ms": [
+      [
+        41.988223034422845,
+        42.237527028191835,
+        43.11806900659576,
+        43.02787402411923,
+        44.551812985446304,
+        43.574109964538366,
+        42.085625987965614,
+        42.54525201395154,
+        41.919404990039766,
+        44.18467101640999
+      ]
+    ]
+  },
+  {
+    "receiver": "baseline",
+    "transport": "Direct TCP",
+    "bytes": 20971537,
+    "sha256": "d9ad2d777dffbf73162f0fd62dcf5e6ea77eee4352d79063e07e7813fd6f4dfc",
+    "samples": [
+      {
+        "seconds": 2.2886439519934356,
+        "first_ms": 85.52817901363596,
+        "mode": "tcp",
+        "mbps": 73.30642053512446
+      },
+      {
+        "seconds": 3.064922717981972,
+        "first_ms": 618.203628982883,
+        "window_at_first_byte": 106,
+        "received_bytes": 20971537,
+        "mode": "piece-2048",
+        "mbps": 54.73948658335692,
+        "peak_active_bytes": 4194304,
+        "waits": 0
+      },
+      {
+        "seconds": 3.456711126025766,
+        "first_ms": 903.7549030035734,
+        "window_at_first_byte": 100,
+        "received_bytes": 20971537,
+        "mode": "piece-4096",
+        "mbps": 48.53523765316495,
+        "peak_active_bytes": 8388608,
+        "waits": 0
+      }
+    ],
+    "rtt_ms": [
+      [
+        42.43238101480529,
+        44.18805398745462,
+        44.59645599126816,
+        44.714807998389006,
+        44.812838023062795,
+        44.0555980312638,
+        43.08731300989166,
+        42.27575002005324,
+        43.01152197876945,
+        43.79622696433216
+      ]
+    ]
+  },
+  {
+    "receiver": "bounded",
+    "transport": "Direct TCP",
+    "bytes": 20971537,
+    "sha256": "cae28e1dee147d4f9c00c45f7175ac403db04013a1bc27f8886897170e5cf562",
+    "samples": [
+      {
+        "seconds": 2.4286224610405043,
+        "first_ms": 88.17429404007271,
+        "mode": "tcp",
+        "mbps": 69.08125848762867
+      },
+      {
+        "seconds": 2.4544551679864526,
+        "first_ms": 642.5138089689426,
+        "window_at_first_byte": 105,
+        "received_bytes": 20971537,
+        "mode": "piece-2048",
+        "mbps": 68.35419044856069,
+        "peak_active_bytes": 4194304,
+        "waits": 0
+      },
+      {
+        "seconds": 2.9115294240182266,
+        "first_ms": 827.2335139918141,
+        "window_at_first_byte": 123,
+        "received_bytes": 20971537,
+        "mode": "piece-4096",
+        "mbps": 57.6234245190818,
+        "peak_active_bytes": 8388608,
+        "waits": 0
+      }
+    ],
+    "rtt_ms": [
+      [
+        43.71060396078974,
+        42.19691298203543,
+        43.14889700617641,
+        42.067811999004334,
+        41.76737298257649,
+        42.06172999693081,
+        43.602927995380014,
+        42.513892985880375,
+        41.56835097819567,
+        42.84082300728187
+      ]
+    ]
+  },
+  {
+    "receiver": "bounded",
+    "transport": "Direct TCP",
+    "bytes": 20971537,
+    "sha256": "1ce522b2b0fbf2b60521596eeadd415f64319b2879df1ea4a8942f6b57997843",
+    "samples": [
+      {
+        "seconds": 2.3272914909757674,
+        "first_ms": 90.19839798565954,
+        "mode": "tcp",
+        "mbps": 72.08907721724957
+      },
+      {
+        "seconds": 2.8058293380308896,
+        "first_ms": 811.221573036164,
+        "window_at_first_byte": 123,
+        "received_bytes": 20971537,
+        "mode": "piece-4096",
+        "mbps": 59.794191231082266,
+        "peak_active_bytes": 8388608,
+        "waits": 0
+      },
+      {
+        "seconds": 4.2692734799929895,
+        "first_ms": 640.0976660079323,
+        "window_at_first_byte": 106,
+        "received_bytes": 20971537,
+        "mode": "piece-2048",
+        "mbps": 39.29762213318681,
+        "peak_active_bytes": 4194304,
+        "waits": 0
+      }
+    ],
+    "rtt_ms": [
+      [
+        42.91057196678594,
+        46.95583402644843,
+        43.02203300176188,
+        42.96548501588404,
+        42.72081900853664,
+        42.49076097039506,
+        41.483693988993764,
+        41.61611199378967,
+        42.000306013505906,
+        43.08542900253087
+      ]
+    ]
+  },
+  {
+    "receiver": "baseline",
+    "transport": "Direct TCP",
+    "bytes": 20971537,
+    "sha256": "5ce2df528696839a290009bf19167acd2cb3b7a22293b32841044c9e88bd1c1a",
+    "samples": [
+      {
+        "seconds": 2.301392916997429,
+        "first_ms": 88.9700049883686,
+        "mode": "tcp",
+        "mbps": 72.90032691109886
+      },
+      {
+        "seconds": 3.0750901950523257,
+        "first_ms": 1204.0518050198443,
+        "window_at_first_byte": 63,
+        "received_bytes": 20971537,
+        "mode": "piece-4096",
+        "mbps": 54.55849596539888,
+        "peak_active_bytes": 8388608,
+        "waits": 0
+      },
+      {
+        "seconds": 4.042706415988505,
+        "first_ms": 648.990319983568,
+        "window_at_first_byte": 106,
+        "received_bytes": 20971537,
+        "mode": "piece-2048",
+        "mbps": 41.4999949876343,
+        "peak_active_bytes": 4194304,
+        "waits": 0
+      }
+    ],
+    "rtt_ms": [
+      [
+        44.0473310300149,
+        45.25565402582288,
+        42.117976990994066,
+        43.580000987276435,
+        43.34180196747184,
+        41.70423396863043,
+        42.67666605301201,
+        42.380103026516736,
+        42.61558299185708,
+        42.15515498071909
+      ]
+    ]
+  }
+]

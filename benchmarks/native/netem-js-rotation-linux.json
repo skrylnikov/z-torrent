@@ -1,0 +1,1220 @@
+{
+  "mixed-before": {
+    "profile": "mixed",
+    "candidates": 200,
+    "limit": null,
+    "netem": "200 44 0",
+    "mib": 256,
+    "trials": [
+      {
+        "seed": 0,
+        "peak_peers": 55,
+        "seconds": 23.615955251036212,
+        "checkpoints": {
+          "10": {
+            "seconds": 7.5041441729990765,
+            "progress": 27000832,
+            "received": 29097984
+          },
+          "50": {
+            "seconds": 14.475624306011014,
+            "progress": 134217728,
+            "received": 136019968
+          },
+          "80": {
+            "seconds": 19.80560486705508,
+            "progress": 214958080,
+            "received": 216940544
+          },
+          "90": {
+            "seconds": 21.879052884993143,
+            "progress": 241696768,
+            "received": 245137408
+          },
+          "95": {
+            "seconds": 22.665663219988346,
+            "progress": 255066112,
+            "received": 257327104
+          },
+          "99": {
+            "seconds": 23.419256028020754,
+            "progress": 265814016,
+            "received": 267272192
+          }
+        },
+        "received": 268435456,
+        "limit": null,
+        "peer_history": [
+          [
+            0.25,
+            55,
+            0,
+            0
+          ]
+        ],
+        "mbps": 90.93359236043494,
+        "first_payload_ms": 5622.473480994813,
+        "active_mbps": 119.34786582413945,
+        "peak_wire": 55,
+        "connections": 269,
+        "unique": 200,
+        "initial_mbps": 124,
+        "contributors": 200,
+        "sent": 270516224
+      },
+      {
+        "seed": 1,
+        "peak_peers": 55,
+        "seconds": 24.746140958042815,
+        "checkpoints": {
+          "10": {
+            "seconds": 7.743338605039753,
+            "progress": 27000832,
+            "received": 28540928
+          },
+          "50": {
+            "seconds": 15.34190285205841,
+            "progress": 134217728,
+            "received": 136216576
+          },
+          "80": {
+            "seconds": 21.841597620979883,
+            "progress": 215220224,
+            "received": 219955200
+          },
+          "90": {
+            "seconds": 23.253195379977114,
+            "progress": 241696768,
+            "received": 245383168
+          },
+          "95": {
+            "seconds": 23.94291261199396,
+            "progress": 255066112,
+            "received": 258048000
+          },
+          "99": {
+            "seconds": 24.571072402060963,
+            "progress": 265814016,
+            "received": 267436032
+          }
+        },
+        "received": 268435456,
+        "limit": null,
+        "peer_history": [
+          [
+            0.24,
+            55,
+            0,
+            0
+          ]
+        ],
+        "mbps": 86.78054698068145,
+        "first_payload_ms": 5617.955952999182,
+        "active_mbps": 112.26803000042926,
+        "peak_wire": 55,
+        "connections": 269,
+        "unique": 200,
+        "initial_mbps": 95,
+        "contributors": 200,
+        "sent": 269697024
+      },
+      {
+        "seed": 2,
+        "peak_peers": 55,
+        "seconds": 24.144097176962532,
+        "checkpoints": {
+          "10": {
+            "seconds": 7.7405497749568895,
+            "progress": 27262976,
+            "received": 28983296
+          },
+          "50": {
+            "seconds": 14.825255798990838,
+            "progress": 134217728,
+            "received": 136626176
+          },
+          "80": {
+            "seconds": 20.713898813934065,
+            "progress": 214958080,
+            "received": 217006080
+          },
+          "90": {
+            "seconds": 22.650358089944348,
+            "progress": 241696768,
+            "received": 245481472
+          },
+          "95": {
+            "seconds": 23.40436211391352,
+            "progress": 255066112,
+            "received": 258850816
+          },
+          "99": {
+            "seconds": 23.97988237591926,
+            "progress": 265814016,
+            "received": 267681792
+          }
+        },
+        "received": 268435456,
+        "limit": null,
+        "peer_history": [
+          [
+            0.24,
+            55,
+            0,
+            0
+          ]
+        ],
+        "mbps": 88.94445844299595,
+        "first_payload_ms": 5634.365555946715,
+        "active_mbps": 116.0191672126549,
+        "peak_wire": 55,
+        "connections": 268,
+        "unique": 200,
+        "initial_mbps": 101,
+        "contributors": 200,
+        "sent": 270237696
+      }
+    ],
+    "client": "node"
+  },
+  "mixed-after": {
+    "profile": "mixed",
+    "candidates": 200,
+    "limit": null,
+    "netem": "200 44 0",
+    "mib": 256,
+    "trials": [
+      {
+        "seed": 0,
+        "peak_peers": 128,
+        "seconds": 13.116033929982223,
+        "checkpoints": {
+          "10": {
+            "seconds": 2.8088471380760893,
+            "progress": 27000832,
+            "received": 31195136
+          },
+          "50": {
+            "seconds": 7.661908613052219,
+            "progress": 134479872,
+            "received": 138608640
+          },
+          "80": {
+            "seconds": 11.018258357071318,
+            "progress": 214958080,
+            "received": 218578944
+          },
+          "90": {
+            "seconds": 12.148018185980618,
+            "progress": 241696768,
+            "received": 245596160
+          },
+          "95": {
+            "seconds": 12.68974782107398,
+            "progress": 255328256,
+            "received": 258588672
+          },
+          "99": {
+            "seconds": 13.075213046977296,
+            "progress": 265814016,
+            "received": 267649024
+          }
+        },
+        "received": 268435456,
+        "limit": null,
+        "peer_history": [
+          [
+            0.27,
+            48,
+            0,
+            0
+          ],
+          [
+            2.34,
+            64,
+            48,
+            10934808.181818182
+          ],
+          [
+            4.35,
+            96,
+            56,
+            14596469.047619049
+          ],
+          [
+            6.84,
+            128,
+            96,
+            20175523.2
+          ],
+          [
+            8.86,
+            96,
+            128,
+            22296182.2
+          ]
+        ],
+        "mbps": 163.72965024823708,
+        "first_payload_ms": 573.7065210705623,
+        "active_mbps": 171.21891160919265,
+        "peak_wire": 128,
+        "connections": 148,
+        "unique": 148,
+        "initial_mbps": 116,
+        "contributors": 148,
+        "sent": 268435456
+      },
+      {
+        "seed": 1,
+        "peak_peers": 128,
+        "seconds": 12.900161982979625,
+        "checkpoints": {
+          "10": {
+            "seconds": 2.414074209984392,
+            "progress": 27000832,
+            "received": 29556736
+          },
+          "50": {
+            "seconds": 7.410075412015431,
+            "progress": 134479872,
+            "received": 137723904
+          },
+          "80": {
+            "seconds": 10.791974429041147,
+            "progress": 214958080,
+            "received": 218349568
+          },
+          "90": {
+            "seconds": 11.910619386006147,
+            "progress": 241696768,
+            "received": 245088256
+          },
+          "95": {
+            "seconds": 12.49100439704489,
+            "progress": 255066112,
+            "received": 258965504
+          },
+          "99": {
+            "seconds": 12.856380239012651,
+            "progress": 266076160,
+            "received": 267665408
+          }
+        },
+        "received": 268435456,
+        "limit": null,
+        "peer_history": [
+          [
+            0.26,
+            48,
+            0,
+            0
+          ],
+          [
+            2.33,
+            64,
+            48,
+            12794154.545454545
+          ],
+          [
+            4.33,
+            96,
+            56,
+            15736450.952380951
+          ],
+          [
+            6.83,
+            128,
+            96,
+            20517241
+          ],
+          [
+            8.86,
+            96,
+            128,
+            22352585.6
+          ]
+        ],
+        "mbps": 166.4695102924578,
+        "first_payload_ms": 548.708335030824,
+        "active_mbps": 173.86485098914906,
+        "peak_wire": 128,
+        "connections": 148,
+        "unique": 148,
+        "initial_mbps": 136,
+        "contributors": 148,
+        "sent": 268435456
+      },
+      {
+        "seed": 2,
+        "peak_peers": 128,
+        "seconds": 12.362629162962548,
+        "checkpoints": {
+          "10": {
+            "seconds": 2.3949388049077243,
+            "progress": 27000832,
+            "received": 32391168
+          },
+          "50": {
+            "seconds": 6.8660314119188115,
+            "progress": 134217728,
+            "received": 138870784
+          },
+          "80": {
+            "seconds": 10.29110181494616,
+            "progress": 215482368,
+            "received": 220348416
+          },
+          "90": {
+            "seconds": 11.4680514219217,
+            "progress": 243793920,
+            "received": 247152640
+          },
+          "95": {
+            "seconds": 11.860057441983372,
+            "progress": 255066112,
+            "received": 257835008
+          },
+          "99": {
+            "seconds": 12.289722440997139,
+            "progress": 266076160,
+            "received": 267812864
+          }
+        },
+        "received": 268435456,
+        "limit": null,
+        "peer_history": [
+          [
+            0.24,
+            48,
+            0,
+            0
+          ],
+          [
+            1.3,
+            128,
+            48,
+            7591852.5
+          ],
+          [
+            3.81,
+            96,
+            128,
+            17895640.54054054
+          ]
+        ],
+        "mbps": 173.70768140758358,
+        "first_payload_ms": 536.3356289453804,
+        "active_mbps": 181.585518896768,
+        "peak_wire": 128,
+        "connections": 128,
+        "unique": 128,
+        "initial_mbps": 113,
+        "contributors": 128,
+        "sent": 268435456
+      }
+    ],
+    "client": "node"
+  },
+  "uniform-before": {
+    "profile": "uniform",
+    "candidates": 200,
+    "limit": null,
+    "netem": "40 44 0",
+    "mib": 64,
+    "trials": [
+      {
+        "seed": 0,
+        "peak_peers": 55,
+        "seconds": 26.57821481593419,
+        "checkpoints": {
+          "10": {
+            "seconds": 12.659638599026948,
+            "progress": 6815744,
+            "received": 7290880
+          },
+          "50": {
+            "seconds": 18.87162457301747,
+            "progress": 33554432,
+            "received": 33619968
+          },
+          "80": {
+            "seconds": 23.900129833025858,
+            "progress": 53739520,
+            "received": 54345728
+          },
+          "90": {
+            "seconds": 25.21610427799169,
+            "progress": 60555264,
+            "received": 60637184
+          },
+          "95": {
+            "seconds": 26.11392670799978,
+            "progress": 63963136,
+            "received": 64700416
+          },
+          "99": {
+            "seconds": 26.526557259028777,
+            "progress": 66584576,
+            "received": 66863104
+          }
+        },
+        "received": 67108864,
+        "limit": null,
+        "peer_history": [
+          [
+            0.35,
+            55,
+            0,
+            0
+          ]
+        ],
+        "mbps": 20.19966035033078,
+        "first_payload_ms": 10923.328098026104,
+        "active_mbps": 34.29414224926058,
+        "peak_wire": 55,
+        "connections": 273,
+        "unique": 200,
+        "initial_mbps": 48,
+        "contributors": 163,
+        "sent": 70696960
+      },
+      {
+        "seed": 1,
+        "peak_peers": 55,
+        "seconds": 32.33277963101864,
+        "checkpoints": {
+          "10": {
+            "seconds": 17.59989333897829,
+            "progress": 6815744,
+            "received": 7159808
+          },
+          "50": {
+            "seconds": 24.032620106008835,
+            "progress": 33554432,
+            "received": 33685504
+          },
+          "80": {
+            "seconds": 29.040894048986956,
+            "progress": 53739520,
+            "received": 54214656
+          },
+          "90": {
+            "seconds": 30.442357143037952,
+            "progress": 60817408,
+            "received": 60882944
+          },
+          "95": {
+            "seconds": 31.089882025960833,
+            "progress": 63963136,
+            "received": 63963136
+          },
+          "99": {
+            "seconds": 31.7005406570388,
+            "progress": 66584576,
+            "received": 66830336
+          }
+        },
+        "received": 67108864,
+        "limit": null,
+        "peer_history": [
+          [
+            0.25,
+            55,
+            0,
+            0
+          ]
+        ],
+        "mbps": 16.60453935995499,
+        "first_payload_ms": 15907.644852995872,
+        "active_mbps": 32.68593647818016,
+        "peak_wire": 55,
+        "connections": 373,
+        "unique": 200,
+        "initial_mbps": 48,
+        "contributors": 157,
+        "sent": 71270400
+      },
+      {
+        "seed": 2,
+        "peak_peers": 55,
+        "seconds": 26.487242222065106,
+        "checkpoints": {
+          "10": {
+            "seconds": 12.391800618963316,
+            "progress": 6815744,
+            "received": 7323648
+          },
+          "50": {
+            "seconds": 18.618427157052793,
+            "progress": 33554432,
+            "received": 33718272
+          },
+          "80": {
+            "seconds": 23.798492986010388,
+            "progress": 53739520,
+            "received": 54362112
+          },
+          "90": {
+            "seconds": 25.141484541003592,
+            "progress": 60555264,
+            "received": 60751872
+          },
+          "95": {
+            "seconds": 25.89499350299593,
+            "progress": 63963136,
+            "received": 64339968
+          },
+          "99": {
+            "seconds": 26.46271593705751,
+            "progress": 66584576,
+            "received": 67043328
+          }
+        },
+        "received": 67108864,
+        "limit": null,
+        "peer_history": [
+          [
+            0.24,
+            55,
+            0,
+            0
+          ]
+        ],
+        "mbps": 20.269037731408726,
+        "first_payload_ms": 10799.616978038102,
+        "active_mbps": 34.22257375789948,
+        "peak_wire": 55,
+        "connections": 272,
+        "unique": 200,
+        "initial_mbps": 48,
+        "contributors": 162,
+        "sent": 71483392
+      }
+    ],
+    "client": "node"
+  },
+  "uniform-after": {
+    "profile": "uniform",
+    "candidates": 200,
+    "limit": null,
+    "netem": "40 44 0",
+    "mib": 64,
+    "trials": [
+      {
+        "seed": 0,
+        "peak_peers": 64,
+        "seconds": 14.787866574013606,
+        "checkpoints": {
+          "10": {
+            "seconds": 2.1889410259900615,
+            "progress": 6815744,
+            "received": 7208960
+          },
+          "50": {
+            "seconds": 7.748979632044211,
+            "progress": 33554432,
+            "received": 33652736
+          },
+          "80": {
+            "seconds": 12.027125412016176,
+            "progress": 53739520,
+            "received": 54001664
+          },
+          "90": {
+            "seconds": 13.581548645044677,
+            "progress": 60555264,
+            "received": 61407232
+          },
+          "95": {
+            "seconds": 14.156697264057584,
+            "progress": 63963136,
+            "received": 64143360
+          },
+          "99": {
+            "seconds": 14.777182214078493,
+            "progress": 66846720,
+            "received": 67092480
+          }
+        },
+        "received": 67108864,
+        "limit": null,
+        "peer_history": [
+          [
+            0.25,
+            48,
+            0,
+            0
+          ],
+          [
+            2.8,
+            64,
+            48,
+            3765410
+          ],
+          [
+            5.31,
+            48,
+            64,
+            4416692.6
+          ]
+        ],
+        "mbps": 36.30482526420894,
+        "first_payload_ms": 649.8684519901872,
+        "active_mbps": 37.973616021612784,
+        "peak_wire": 64,
+        "connections": 65,
+        "unique": 65,
+        "initial_mbps": 48,
+        "contributors": 65,
+        "sent": 67108864
+      },
+      {
+        "seed": 1,
+        "peak_peers": 64,
+        "seconds": 14.809646278969012,
+        "checkpoints": {
+          "10": {
+            "seconds": 2.3195116029819474,
+            "progress": 6815744,
+            "received": 7716864
+          },
+          "50": {
+            "seconds": 7.813409260008484,
+            "progress": 33816576,
+            "received": 33849344
+          },
+          "80": {
+            "seconds": 12.086772143025883,
+            "progress": 53739520,
+            "received": 54181888
+          },
+          "90": {
+            "seconds": 13.554580496973358,
+            "progress": 60555264,
+            "received": 61161472
+          },
+          "95": {
+            "seconds": 14.215313434950076,
+            "progress": 63963136,
+            "received": 64307200
+          },
+          "99": {
+            "seconds": 14.788696010946296,
+            "progress": 66584576,
+            "received": 67043328
+          }
+        },
+        "received": 67108864,
+        "limit": null,
+        "peer_history": [
+          [
+            0.29,
+            48,
+            0,
+            0
+          ],
+          [
+            2.34,
+            64,
+            48,
+            3558884.090909091
+          ],
+          [
+            4.84,
+            48,
+            64,
+            4191168.936170213
+          ]
+        ],
+        "mbps": 36.25143382137381,
+        "first_payload_ms": 674.1295829415321,
+        "active_mbps": 37.98028211808327,
+        "peak_wire": 64,
+        "connections": 65,
+        "unique": 65,
+        "initial_mbps": 48,
+        "contributors": 65,
+        "sent": 67108864
+      },
+      {
+        "seed": 2,
+        "peak_peers": 64,
+        "seconds": 14.782231657998636,
+        "checkpoints": {
+          "10": {
+            "seconds": 2.1883262200281024,
+            "progress": 6815744,
+            "received": 7208960
+          },
+          "50": {
+            "seconds": 7.7911057389574125,
+            "progress": 33554432,
+            "received": 33865728
+          },
+          "80": {
+            "seconds": 12.007854874944314,
+            "progress": 53739520,
+            "received": 53919744
+          },
+          "90": {
+            "seconds": 13.401610621018335,
+            "progress": 60555264,
+            "received": 60555264
+          },
+          "95": {
+            "seconds": 14.120033671031706,
+            "progress": 63963136,
+            "received": 63979520
+          },
+          "99": {
+            "seconds": 14.706565611995757,
+            "progress": 66584576,
+            "received": 66764800
+          }
+        },
+        "received": 67108864,
+        "limit": null,
+        "peer_history": [
+          [
+            0.26,
+            48,
+            0,
+            0
+          ],
+          [
+            2.31,
+            64,
+            48,
+            3557567.727272727
+          ],
+          [
+            4.31,
+            48,
+            64,
+            4129449.285714286
+          ]
+        ],
+        "mbps": 36.3186644899791,
+        "first_payload_ms": 648.7743420293555,
+        "active_mbps": 37.98581620884748,
+        "peak_wire": 64,
+        "connections": 65,
+        "unique": 65,
+        "initial_mbps": 48,
+        "contributors": 65,
+        "sent": 67108864
+      }
+    ],
+    "client": "node"
+  },
+  "late-before": {
+    "profile": "late",
+    "candidates": 500,
+    "limit": null,
+    "netem": "100 44 0",
+    "mib": 128,
+    "trials": [
+      {
+        "seed": 0,
+        "peak_peers": 55,
+        "seconds": 19.937645301921293,
+        "checkpoints": {
+          "10": {
+            "seconds": 7.773201623000205,
+            "progress": 13631488,
+            "received": 13762560
+          },
+          "50": {
+            "seconds": 13.948300345917232,
+            "progress": 67108864,
+            "received": 69435392
+          },
+          "80": {
+            "seconds": 17.873229952994734,
+            "progress": 107479040,
+            "received": 109772800
+          },
+          "90": {
+            "seconds": 18.938915465958416,
+            "progress": 120848384,
+            "received": 122486784
+          },
+          "95": {
+            "seconds": 19.553141798940487,
+            "progress": 127664128,
+            "received": 129826816
+          },
+          "99": {
+            "seconds": 19.885356868966483,
+            "progress": 132907008,
+            "received": 133840896
+          }
+        },
+        "received": 134217728,
+        "limit": null,
+        "peer_history": [
+          [
+            0.25,
+            55,
+            0,
+            0
+          ]
+        ],
+        "mbps": 53.854996803284926,
+        "first_payload_ms": 5741.957186954096,
+        "active_mbps": 75.63858935925073,
+        "peak_wire": 55,
+        "connections": 216,
+        "unique": 216,
+        "initial_mbps": 48,
+        "contributors": 161,
+        "sent": 137871360
+      },
+      {
+        "seed": 1,
+        "peak_peers": 55,
+        "seconds": 19.056356070912443,
+        "checkpoints": {
+          "10": {
+            "seconds": 7.43605708994437,
+            "progress": 13631488,
+            "received": 14942208
+          },
+          "50": {
+            "seconds": 12.830585508956574,
+            "progress": 67108864,
+            "received": 68534272
+          },
+          "80": {
+            "seconds": 17.01654659595806,
+            "progress": 107741184,
+            "received": 110149632
+          },
+          "90": {
+            "seconds": 18.045033618924208,
+            "progress": 121110528,
+            "received": 122322944
+          },
+          "95": {
+            "seconds": 18.66367783898022,
+            "progress": 127664128,
+            "received": 129712128
+          },
+          "99": {
+            "seconds": 18.983489984995686,
+            "progress": 132907008,
+            "received": 133578752
+          }
+        },
+        "received": 134217728,
+        "limit": null,
+        "peer_history": [
+          [
+            0.25,
+            55,
+            0,
+            0
+          ]
+        ],
+        "mbps": 56.345600386789364,
+        "first_payload_ms": 5731.245311908424,
+        "active_mbps": 80.58033013154905,
+        "peak_wire": 55,
+        "connections": 216,
+        "unique": 216,
+        "initial_mbps": 48,
+        "contributors": 161,
+        "sent": 139264000
+      },
+      {
+        "seed": 2,
+        "peak_peers": 55,
+        "seconds": 19.598783446941525,
+        "checkpoints": {
+          "10": {
+            "seconds": 7.69305594090838,
+            "progress": 13631488,
+            "received": 14647296
+          },
+          "50": {
+            "seconds": 13.58065840601921,
+            "progress": 67108864,
+            "received": 69320704
+          },
+          "80": {
+            "seconds": 17.610801164992154,
+            "progress": 107479040,
+            "received": 110575616
+          },
+          "90": {
+            "seconds": 18.64034027897287,
+            "progress": 121110528,
+            "received": 122863616
+          },
+          "95": {
+            "seconds": 19.205988515983336,
+            "progress": 127664128,
+            "received": 129597440
+          },
+          "99": {
+            "seconds": 19.54495228792075,
+            "progress": 132907008,
+            "received": 133693440
+          }
+        },
+        "received": 134217728,
+        "limit": null,
+        "peer_history": [
+          [
+            0.24,
+            55,
+            0,
+            0
+          ]
+        ],
+        "mbps": 54.7861466456257,
+        "first_payload_ms": 5721.261568949558,
+        "active_mbps": 77.37273509204995,
+        "peak_wire": 55,
+        "connections": 214,
+        "unique": 214,
+        "initial_mbps": 48,
+        "contributors": 159,
+        "sent": 138035200
+      }
+    ],
+    "client": "node"
+  },
+  "late-after": {
+    "profile": "late",
+    "candidates": 500,
+    "limit": null,
+    "netem": "100 44 0",
+    "mib": 128,
+    "trials": [
+      {
+        "seed": 0,
+        "peak_peers": 128,
+        "seconds": 12.446711560012773,
+        "checkpoints": {
+          "10": {
+            "seconds": 2.424621433019638,
+            "progress": 13631488,
+            "received": 15220736
+          },
+          "50": {
+            "seconds": 6.886534115998074,
+            "progress": 67108864,
+            "received": 68304896
+          },
+          "80": {
+            "seconds": 10.253986931056716,
+            "progress": 107479040,
+            "received": 108347392
+          },
+          "90": {
+            "seconds": 11.375160672003403,
+            "progress": 120848384,
+            "received": 121716736
+          },
+          "95": {
+            "seconds": 11.992096236092038,
+            "progress": 127664128,
+            "received": 129040384
+          },
+          "99": {
+            "seconds": 12.393570619053207,
+            "progress": 133169152,
+            "received": 133824512
+          }
+        },
+        "received": 134234112,
+        "limit": null,
+        "peer_history": [
+          [
+            0.26,
+            48,
+            0,
+            0
+          ],
+          [
+            1.33,
+            128,
+            48,
+            3285080
+          ],
+          [
+            3.83,
+            96,
+            128,
+            8653338.378378378
+          ]
+        ],
+        "mbps": 86.26710909326303,
+        "first_payload_ms": 668.8054560218006,
+        "active_mbps": 91.16576533380241,
+        "peak_wire": 128,
+        "connections": 128,
+        "unique": 128,
+        "initial_mbps": 48,
+        "contributors": 128,
+        "sent": 134234112
+      },
+      {
+        "seed": 1,
+        "peak_peers": 96,
+        "seconds": 13.253961594076827,
+        "checkpoints": {
+          "10": {
+            "seconds": 2.9522664790274575,
+            "progress": 13631488,
+            "received": 13746176
+          },
+          "50": {
+            "seconds": 7.734019953059033,
+            "progress": 67108864,
+            "received": 68665344
+          },
+          "80": {
+            "seconds": 11.12055027403403,
+            "progress": 107479040,
+            "received": 109068288
+          },
+          "90": {
+            "seconds": 12.259861621074378,
+            "progress": 120848384,
+            "received": 122617856
+          },
+          "95": {
+            "seconds": 12.821289999992587,
+            "progress": 127664128,
+            "received": 129302528
+          },
+          "99": {
+            "seconds": 13.170903115067631,
+            "progress": 132907008,
+            "received": 133464064
+          }
+        },
+        "received": 134217728,
+        "limit": null,
+        "peer_history": [
+          [
+            0.28,
+            48,
+            0,
+            0
+          ],
+          [
+            2.83,
+            64,
+            48,
+            4880186.296296297
+          ],
+          [
+            5.33,
+            96,
+            64,
+            8037184.6
+          ],
+          [
+            7.84,
+            64,
+            96,
+            11213608
+          ]
+        ],
+        "mbps": 81.01289688962531,
+        "first_payload_ms": 667.0497329905629,
+        "active_mbps": 85.30621615930937,
+        "peak_wire": 96,
+        "connections": 104,
+        "unique": 104,
+        "initial_mbps": 48,
+        "contributors": 104,
+        "sent": 134217728
+      },
+      {
+        "seed": 2,
+        "peak_peers": 128,
+        "seconds": 13.2206717900699,
+        "checkpoints": {
+          "10": {
+            "seconds": 2.9252091840608045,
+            "progress": 13631488,
+            "received": 14958592
+          },
+          "50": {
+            "seconds": 7.774962061084807,
+            "progress": 67371008,
+            "received": 69582848
+          },
+          "80": {
+            "seconds": 11.044018342043273,
+            "progress": 107479040,
+            "received": 108806144
+          },
+          "90": {
+            "seconds": 12.1857017200673,
+            "progress": 121110528,
+            "received": 122421248
+          },
+          "95": {
+            "seconds": 12.733384913997725,
+            "progress": 127664128,
+            "received": 128942080
+          },
+          "99": {
+            "seconds": 13.153779180021957,
+            "progress": 133431296,
+            "received": 133922816
+          }
+        },
+        "received": 134217728,
+        "limit": null,
+        "peer_history": [
+          [
+            0.25,
+            48,
+            0,
+            0
+          ],
+          [
+            2.31,
+            64,
+            48,
+            4653883.636363637
+          ],
+          [
+            4.81,
+            96,
+            64,
+            7432349.14893617
+          ],
+          [
+            6.81,
+            128,
+            96,
+            10136806.2
+          ],
+          [
+            8.83,
+            96,
+            128,
+            11243729
+          ]
+        ],
+        "mbps": 81.21688829810387,
+        "first_payload_ms": 639.7888390347362,
+        "active_mbps": 85.34709592156659,
+        "peak_wire": 128,
+        "connections": 136,
+        "unique": 136,
+        "initial_mbps": 48,
+        "contributors": 136,
+        "sent": 134217728
+      }
+    ],
+    "client": "node"
+  }
+}

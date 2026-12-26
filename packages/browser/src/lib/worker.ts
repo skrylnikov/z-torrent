@@ -2,8 +2,8 @@ import { handleFetch } from './worker-server.js'
 
 const sw = self as unknown as ServiceWorkerGlobalScope
 
-sw.addEventListener('install', () => {
-  sw.skipWaiting()
+sw.addEventListener('install', (event: ExtendableEvent) => {
+  event.waitUntil(sw.skipWaiting())
 })
 
 sw.addEventListener('fetch', (event: FetchEvent) => {
@@ -11,6 +11,6 @@ sw.addEventListener('fetch', (event: FetchEvent) => {
   if (res) event.respondWith(res)
 })
 
-sw.addEventListener('activate', () => {
-  void sw.clients.claim()
+sw.addEventListener('activate', (event: ExtendableEvent) => {
+  event.waitUntil(sw.clients.claim())
 })

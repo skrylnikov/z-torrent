@@ -6,9 +6,9 @@ Public domain and Creative Commons samples for testing.
 
 Stable raw `.torrent` files (no dead third-party hosts):
 
-- **Sintel** — [.torrent (GitHub raw)](https://github.com/skrylnikov/z-torrent/raw/main/packages/fixtures/fixtures/sintel.torrent) — [(magnet)](magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel&tr=udp%3A%2F%2Fexplodie.org%3A6969&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337&tr=wss%3A%2F%2Ftracker.openwebtorrent.com)
+- **Sintel** — [.torrent (GitHub raw)](https://github.com/skrylnikov/z-torrent/raw/main/tests/fixtures/data/sintel.torrent) — [(magnet)](magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel&tr=udp%3A%2F%2Fexplodie.org%3A6969&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337&tr=wss%3A%2F%2Ftracker.openwebtorrent.com)
 
-- **Big Buck Bunny** — [.torrent (GitHub raw)](https://github.com/skrylnikov/z-torrent/raw/main/packages/fixtures/fixtures/bunny.torrent) — [(magnet)](magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c&dn=Big+Buck+Bunny&tr=udp%3A%2F%2Fexplodie.org%3A6969&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337&tr=wss%3A%2F%2Ftracker.openwebtorrent.com)
+- **Big Buck Bunny** — [.torrent (GitHub raw)](https://github.com/skrylnikov/z-torrent/raw/main/tests/fixtures/data/bunny.torrent) — [(magnet)](magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c&dn=Big+Buck+Bunny&tr=udp%3A%2F%2Fexplodie.org%3A6969&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337&tr=wss%3A%2F%2Ftracker.openwebtorrent.com)
 
 ## Other open movies (verify links if stale)
 

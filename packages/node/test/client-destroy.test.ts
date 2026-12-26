@@ -1,4 +1,3 @@
-// @ts-expect-error - no types available
 import { fixtures } from '@z-torrent/fixtures'
 import { test, expect } from 'vitest'
 import { ZTorrent } from '../dist/index.js'
@@ -20,7 +19,7 @@ test('after client.destroy(), throw on client.add() or client.seed()', async () 
   })
 
   await new Promise<void>((resolve, reject) =>
-    client.destroy((err) => {
+    client.destroy((err?: Error | null) => {
       if (err) reject(err)
       else resolve()
     })
@@ -50,7 +49,7 @@ test('after client.destroy(), no "torrent" or "ready" events emitted', async () 
     throw err
   })
 
-  client.add(fixtures.leaves.torrent, { name: 'leaves' }, () => {
+  client.add(fixtures.leaves.torrent, {}, () => {
     throw new Error('unexpected "torrent" event (from add)')
   })
   client.seed(fixtures.leaves.content, { name: 'leaves' }, () => {
@@ -61,7 +60,7 @@ test('after client.destroy(), no "torrent" or "ready" events emitted', async () 
   })
 
   await new Promise<void>((resolve, reject) =>
-    client.destroy((err) => {
+    client.destroy((err?: Error | null) => {
       if (err) reject(err)
       else resolve()
     })

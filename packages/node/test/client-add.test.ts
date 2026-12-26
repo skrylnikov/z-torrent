@@ -1,4 +1,3 @@
-// @ts-expect-error - no types available
 import { fixtures } from '@z-torrent/fixtures'
 import { test, expect } from 'vitest'
 import { ZTorrent } from '../dist/index.js'
@@ -13,10 +12,10 @@ test('client.add: magnet uri, utf-8 string', async () => {
     natPmp: false,
   })
 
-  client.on('error', (err) => {
+  client.on('error', (err: Error) => {
     throw err
   })
-  client.on('warning', (err) => {
+  client.on('warning', (err: Error) => {
     throw err
   })
 
@@ -29,14 +28,14 @@ test('client.add: magnet uri, utf-8 string', async () => {
       expectSameMagnet(torrent.magnetURI, fixtures.leaves.magnetURI)
 
       await new Promise<void>((res, rej) =>
-        client.remove(fixtures.leaves.magnetURI, (err) => {
+        client.remove(fixtures.leaves.magnetURI, (err?: Error | null) => {
           if (err) rej(err)
           else res()
         })
       )
       expect(client.torrents.length).toBe(0)
 
-      client.destroy((err) => {
+      client.destroy((err?: Error | null) => {
         if (err) reject(err)
         else resolve()
       })
@@ -53,10 +52,10 @@ test('client.add: torrent file, buffer', async () => {
     natPmp: false,
   })
 
-  client.on('error', (err) => {
+  client.on('error', (err: Error) => {
     throw err
   })
-  client.on('warning', (err) => {
+  client.on('warning', (err: Error) => {
     throw err
   })
 
@@ -69,14 +68,14 @@ test('client.add: torrent file, buffer', async () => {
       expectSameMagnet(torrent.magnetURI, fixtures.leaves.magnetURI)
 
       await new Promise<void>((res, rej) =>
-        client.remove(fixtures.leaves.torrent, (err) => {
+        client.remove(fixtures.leaves.torrent, (err?: Error | null) => {
           if (err) rej(err)
           else res()
         })
       )
       expect(client.torrents.length).toBe(0)
 
-      client.destroy((err) => {
+      client.destroy((err?: Error | null) => {
         if (err) reject(err)
         else resolve()
       })
@@ -93,10 +92,10 @@ test('client.add: info hash, hex string', async () => {
     natPmp: false,
   })
 
-  client.on('error', (err) => {
+  client.on('error', (err: Error) => {
     throw err
   })
-  client.on('warning', (err) => {
+  client.on('warning', (err: Error) => {
     throw err
   })
 
@@ -112,14 +111,14 @@ test('client.add: info hash, hex string', async () => {
       )
 
       await new Promise<void>((res, rej) =>
-        client.remove(fixtures.leaves.parsedTorrent.infoHash, (err) => {
+        client.remove(fixtures.leaves.parsedTorrent.infoHash, (err?: Error | null) => {
           if (err) rej(err)
           else res()
         })
       )
       expect(client.torrents.length).toBe(0)
 
-      client.destroy((err) => {
+      client.destroy((err?: Error | null) => {
         if (err) reject(err)
         else resolve()
       })
@@ -136,10 +135,10 @@ test('client.add: info hash, buffer', async () => {
     natPmp: false,
   })
 
-  client.on('error', (err) => {
+  client.on('error', (err: Error) => {
     throw err
   })
-  client.on('warning', (err) => {
+  client.on('warning', (err: Error) => {
     throw err
   })
 
@@ -156,14 +155,17 @@ test('client.add: info hash, buffer', async () => {
       ).toBeTruthy()
 
       await new Promise<void>((res, rej) =>
-        client.remove(Buffer.from(fixtures.leaves.parsedTorrent.infoHash, 'hex'), (err) => {
-          if (err) rej(err)
-          else res()
-        })
+        client.remove(
+          Buffer.from(fixtures.leaves.parsedTorrent.infoHash, 'hex'),
+          (err?: Error | null) => {
+            if (err) rej(err)
+            else res()
+          }
+        )
       )
       expect(client.torrents.length).toBe(0)
 
-      client.destroy((err) => {
+      client.destroy((err?: Error | null) => {
         if (err) reject(err)
         else resolve()
       })
@@ -180,10 +182,10 @@ test('client.add: parsed torrent, from `parse-torrent`', async () => {
     natPmp: false,
   })
 
-  client.on('error', (err) => {
+  client.on('error', (err: Error) => {
     throw err
   })
-  client.on('warning', (err) => {
+  client.on('warning', (err: Error) => {
     throw err
   })
 
@@ -196,14 +198,14 @@ test('client.add: parsed torrent, from `parse-torrent`', async () => {
       expectSameMagnet(torrent.magnetURI, fixtures.leaves.magnetURI)
 
       await new Promise<void>((res, rej) =>
-        client.remove(fixtures.leaves.parsedTorrent, (err) => {
+        client.remove(fixtures.leaves.parsedTorrent, (err?: Error | null) => {
           if (err) rej(err)
           else res()
         })
       )
       expect(client.torrents.length).toBe(0)
 
-      client.destroy((err) => {
+      client.destroy((err?: Error | null) => {
         if (err) reject(err)
         else resolve()
       })
@@ -220,15 +222,14 @@ test('client.add: parsed torrent, with string type announce property', async () 
     natPmp: false,
   })
 
-  client.on('error', (err) => {
+  client.on('error', (err: Error) => {
     throw err
   })
-  client.on('warning', (err) => {
+  client.on('warning', (err: Error) => {
     throw err
   })
 
-  const parsedTorrent = Object.assign({}, fixtures.leaves.parsedTorrent)
-  parsedTorrent.announce = 'http://tracker.local:80'
+  const parsedTorrent = { ...fixtures.leaves.parsedTorrent, announce: 'http://tracker.local:80' }
 
   const torrent = client.add(parsedTorrent)
   expect(client.torrents.length).toBe(1)
@@ -242,14 +243,14 @@ test('client.add: parsed torrent, with string type announce property', async () 
       expect(torrent.announce).toEqual(['http://tracker.local:80'])
 
       await new Promise<void>((res, rej) =>
-        client.remove(fixtures.leaves.parsedTorrent, (err) => {
+        client.remove(fixtures.leaves.parsedTorrent, (err?: Error | null) => {
           if (err) rej(err)
           else res()
         })
       )
       expect(client.torrents.length).toBe(0)
 
-      client.destroy((err) => {
+      client.destroy((err?: Error | null) => {
         if (err) reject(err)
         else resolve()
       })
@@ -266,10 +267,10 @@ test('client.add: parsed torrent, with array type announce property', async () =
     natPmp: false,
   })
 
-  client.on('error', (err) => {
+  client.on('error', (err: Error) => {
     throw err
   })
-  client.on('warning', (err) => {
+  client.on('warning', (err: Error) => {
     throw err
   })
 
@@ -288,14 +289,14 @@ test('client.add: parsed torrent, with array type announce property', async () =
       expect(torrent.announce).toEqual(['http://tracker.local:80', 'http://tracker.local:81'])
 
       await new Promise<void>((res, rej) =>
-        client.remove(fixtures.leaves.parsedTorrent, (err) => {
+        client.remove(fixtures.leaves.parsedTorrent, (err?: Error | null) => {
           if (err) rej(err)
           else res()
         })
       )
       expect(client.torrents.length).toBe(0)
 
-      client.destroy((err) => {
+      client.destroy((err?: Error | null) => {
         if (err) reject(err)
         else resolve()
       })
@@ -312,16 +313,16 @@ test('client.add: invalid torrent id: empty string', async () => {
     natPmp: false,
   })
 
-  client.on('warning', (err) => {
+  client.on('warning', (err: Error) => {
     throw err
   })
 
   await new Promise<void>((resolve, reject) => {
-    client.on('error', (err) => {
+    client.on('error', (err: Error) => {
       expect(err instanceof Error).toBeTruthy()
       expect(err.message.includes('Invalid torrent identifier')).toBeTruthy()
 
-      client.destroy((err) => {
+      client.destroy((err?: Error | null) => {
         if (err) reject(err)
         else resolve()
       })
@@ -339,16 +340,16 @@ test('client.add: invalid torrent id: short buffer', async () => {
     natPmp: false,
   })
 
-  client.on('warning', (err) => {
+  client.on('warning', (err: Error) => {
     throw err
   })
 
   await new Promise<void>((resolve, reject) => {
-    client.on('error', (err) => {
+    client.on('error', (err: Error) => {
       expect(err instanceof Error).toBeTruthy()
       expect(err.message.includes('Invalid torrent identifier')).toBeTruthy()
 
-      client.destroy((err) => {
+      client.destroy((err?: Error | null) => {
         if (err) reject(err)
         else resolve()
       })
@@ -366,10 +367,10 @@ test('client.add: paused torrent', async () => {
     natPmp: false,
   })
 
-  client.on('error', (err) => {
+  client.on('error', (err: Error) => {
     throw err
   })
-  client.on('warning', (err) => {
+  client.on('warning', (err: Error) => {
     throw err
   })
 
@@ -381,14 +382,14 @@ test('client.add: paused torrent', async () => {
       expect(torrent.paused).toBe(true)
 
       await new Promise<void>((res, rej) =>
-        client.remove(fixtures.leaves.magnetURI, (err) => {
+        client.remove(fixtures.leaves.magnetURI, (err?: Error | null) => {
           if (err) rej(err)
           else res()
         })
       )
       expect(client.torrents.length).toBe(0)
 
-      client.destroy((err) => {
+      client.destroy((err?: Error | null) => {
         if (err) reject(err)
         else resolve()
       })

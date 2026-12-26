@@ -180,7 +180,7 @@ Total cold start: **5-15 seconds** in optimistic conditions, potentially 30+ sec
 
 **Impact:** Medium. Most static sites are <10MB, but sites with media assets could be larger.
 
-**Mitigation:** `@z-torrent/create` already uses streaming hashing via `block-iterator`. The actual bottleneck would be in the seed server's upload endpoint, not the torrent creation. Use multipart streaming on the server side.
+**Mitigation:** `@z-torrent/node/create` already uses streaming hashing via `block-iterator`. The actual bottleneck would be in the seed server's upload endpoint, not the torrent creation. Use multipart streaming on the server side.
 
 ### 9. Browser Peer Discovery Reliability
 
@@ -372,18 +372,18 @@ Recommended phase order for development:
 
 1. Modify `server-base.ts` — hosting mode (remove forced download, fix caching, relax CSP, directory index)
 2. Modify `worker-server.ts` — increase timeouts, improve MIME handling
-3. Create manifest types in `packages/publish/src/types.ts`
+3. Create manifest types in `tools/publish/src/types.ts`
 
 ### Phase 2: Publish CLI
 
-4. Create `packages/publish/` package scaffolding
+4. Create `tools/publish/` package scaffolding
 5. Implement config loading + manifest generation
 6. Implement torrent creation wrapper
 7. CLI entry point with dry-run mode
 
 ### Phase 3: Seed Server API
 
-8. Add API routes to `examples/seed-server/`
+8. Add API routes to `apps/seed-server/`
 9. SQLite storage for deployments
 10. API key validation + rate limiting
 11. TTL cleanup job
@@ -391,7 +391,7 @@ Recommended phase order for development:
 
 ### Phase 4: Web Portal
 
-13. Create `examples/web-portal/` with Vite + Svelte
+13. Create `apps/web-portal/` with Vite + Svelte
 14. Landing page component
 15. Torrent loader logic
 16. Viewer component (iframe)

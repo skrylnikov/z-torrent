@@ -1,0 +1,1026 @@
+{
+  "fastbase": {
+    "transport": "Loopback TCP",
+    "bytes": 67108881,
+    "seed": "native",
+    "sha256": "682495ae3cfcc0465f109be5381b8aa49297699638e3972663404f41b15b8b4d",
+    "samples": [
+      {
+        "seconds": 0.5805212470004335,
+        "first_ms": 22.70249102730304,
+        "first_verified_bytes": 262144,
+        "remaining_seconds": 0.5577232779469341,
+        "window_at_first_byte": 54,
+        "received_bytes": 67108881,
+        "memory": {
+          "active_bytes": 0,
+          "buffer_limit": 67108864,
+          "cache_bytes": 65536,
+          "cache_limit": 8388608,
+          "evictions": 0,
+          "hits": 0,
+          "idle_bytes": 2621457,
+          "misses": 1,
+          "peak_active_bytes": 2621440,
+          "waits": 0
+        },
+        "piece_kib": 256,
+        "receiver": "native",
+        "mode": "piece-256",
+        "round": 1,
+        "mbps": 924.8086108372861,
+        "active_mbps": 958.8516691800736
+      },
+      {
+        "seconds": 0.5808505709283054,
+        "first_ms": 21.90891094505787,
+        "first_verified_bytes": 262144,
+        "remaining_seconds": 0.5588602980133146,
+        "window_at_first_byte": 52,
+        "received_bytes": 67108881,
+        "memory": {
+          "active_bytes": 0,
+          "buffer_limit": 67108864,
+          "cache_bytes": 65536,
+          "cache_limit": 8388608,
+          "evictions": 0,
+          "hits": 0,
+          "idle_bytes": 2621457,
+          "misses": 1,
+          "peak_active_bytes": 2621440,
+          "waits": 0
+        },
+        "piece_kib": 256,
+        "receiver": "native",
+        "mode": "piece-256",
+        "round": 2,
+        "mbps": 924.2842735645106,
+        "active_mbps": 956.9008532204933
+      },
+      {
+        "seconds": 0.5778177879983559,
+        "first_ms": 20.502781961113214,
+        "first_verified_bytes": 524288,
+        "remaining_seconds": 0.557127507054247,
+        "window_at_first_byte": 53,
+        "received_bytes": 67108881,
+        "memory": {
+          "active_bytes": 0,
+          "buffer_limit": 67108864,
+          "cache_bytes": 65536,
+          "cache_limit": 8388608,
+          "evictions": 0,
+          "hits": 0,
+          "idle_bytes": 2621457,
+          "misses": 1,
+          "peak_active_bytes": 2621440,
+          "waits": 0
+        },
+        "piece_kib": 256,
+        "receiver": "native",
+        "mode": "piece-256",
+        "round": 3,
+        "mbps": 929.1355495645065,
+        "active_mbps": 956.112805875395
+      },
+      {
+        "seconds": 0.5794937830651179,
+        "first_ms": 21.187398000620306,
+        "first_verified_bytes": 262144,
+        "remaining_seconds": 0.5581707030069083,
+        "window_at_first_byte": 52,
+        "received_bytes": 67108881,
+        "memory": {
+          "active_bytes": 0,
+          "buffer_limit": 67108864,
+          "cache_bytes": 65536,
+          "cache_limit": 8388608,
+          "evictions": 0,
+          "hits": 0,
+          "idle_bytes": 2621457,
+          "misses": 1,
+          "peak_active_bytes": 2621440,
+          "waits": 0
+        },
+        "piece_kib": 256,
+        "receiver": "native",
+        "mode": "piece-256",
+        "round": 4,
+        "mbps": 926.4483307488247,
+        "active_mbps": 958.0830615421627
+      },
+      {
+        "seconds": 0.5794821509625763,
+        "first_ms": 21.137643954716623,
+        "first_verified_bytes": 262144,
+        "remaining_seconds": 0.5582567830570042,
+        "window_at_first_byte": 53,
+        "received_bytes": 67108881,
+        "memory": {
+          "active_bytes": 0,
+          "buffer_limit": 67108864,
+          "cache_bytes": 65536,
+          "cache_limit": 8388608,
+          "evictions": 0,
+          "hits": 0,
+          "idle_bytes": 2621457,
+          "misses": 1,
+          "peak_active_bytes": 2621440,
+          "waits": 0
+        },
+        "piece_kib": 256,
+        "receiver": "native",
+        "mode": "piece-256",
+        "round": 5,
+        "mbps": 926.466927597692,
+        "active_mbps": 957.9353305329988
+      }
+    ],
+    "rtt_ms": [
+      [
+        2.1614599972963333,
+        2.0760500337928534,
+        2.083044033497572,
+        2.078905003145337,
+        2.1399190882220864,
+        2.1117270225659013,
+        2.078113961033523,
+        2.077623037621379,
+        2.0660209702327847,
+        2.078984980471432
+      ],
+      [
+        2.0898159127682447,
+        2.0879420917481184,
+        2.105906023643911,
+        2.077172975987196,
+        2.1284479880705476,
+        2.11115600541234,
+        2.1023800363764167,
+        2.090275986120105,
+        2.08404497243464,
+        2.0851880544796586
+      ],
+      [
+        2.11676605977118,
+        2.12015095166862,
+        2.103250939399004,
+        2.086961059831083,
+        2.105996012687683,
+        2.0960670663043857,
+        2.0814600866287947,
+        2.1416828967630863,
+        2.098030992783606,
+        2.1071070805191994
+      ],
+      [
+        2.1395180374383926,
+        2.0790660055354238,
+        2.0998240215703845,
+        2.1124379709362984,
+        2.1224759984761477,
+        2.1235489984974265,
+        2.094766008667648,
+        2.1045629400759935,
+        2.091298927552998,
+        2.0961270201951265
+      ],
+      [
+        2.1289190044626594,
+        2.1063870517537,
+        2.080448088236153,
+        2.0818710327148438,
+        2.0731540862470865,
+        2.0774230360984802,
+        2.0957370288670063,
+        2.1111860405653715,
+        2.10930104367435,
+        2.0816709147766232
+      ]
+    ],
+    "distinct_ips": true,
+    "netem": {
+      "mbps": 1000.0,
+      "rtt_ms": 2.0,
+      "loss_percent": 0.0
+    },
+    "seeds": 1,
+    "seed_mbps": null,
+    "drop_ms": null
+  },
+  "fastfinal": {
+    "transport": "Loopback TCP",
+    "bytes": 67108881,
+    "seed": "native",
+    "sha256": "3b7b5c03d7f42570e522afcd6642d4ebc3a46a9d11b8a0f73e38742b07421c29",
+    "samples": [
+      {
+        "seconds": 0.57932373508811,
+        "first_ms": 21.48588397540152,
+        "first_verified_bytes": 262144,
+        "remaining_seconds": 0.5576896250713617,
+        "window_at_first_byte": 54,
+        "received_bytes": 67108881,
+        "memory": {
+          "active_bytes": 0,
+          "buffer_limit": 67108864,
+          "cache_bytes": 65536,
+          "cache_limit": 8388608,
+          "evictions": 0,
+          "hits": 0,
+          "idle_bytes": 2621457,
+          "misses": 1,
+          "peak_active_bytes": 2621440,
+          "waits": 0
+        },
+        "piece_kib": 256,
+        "receiver": "native",
+        "mode": "piece-256",
+        "round": 1,
+        "mbps": 926.7202696577704,
+        "active_mbps": 958.9095295283116
+      },
+      {
+        "seconds": 0.5784477320266888,
+        "first_ms": 20.102144102565944,
+        "first_verified_bytes": 262144,
+        "remaining_seconds": 0.5582268160069361,
+        "window_at_first_byte": 47,
+        "received_bytes": 67108881,
+        "memory": {
+          "active_bytes": 0,
+          "buffer_limit": 67108864,
+          "cache_bytes": 65536,
+          "cache_limit": 8388608,
+          "evictions": 0,
+          "hits": 0,
+          "idle_bytes": 2621457,
+          "misses": 1,
+          "peak_active_bytes": 2621440,
+          "waits": 0
+        },
+        "piece_kib": 256,
+        "receiver": "native",
+        "mode": "piece-256",
+        "round": 2,
+        "mbps": 928.1236977435836,
+        "active_mbps": 957.9867549633359
+      },
+      {
+        "seconds": 0.5828585349954665,
+        "first_ms": 20.962408045306802,
+        "first_verified_bytes": 262144,
+        "remaining_seconds": 0.5617798699531704,
+        "window_at_first_byte": 44,
+        "received_bytes": 67108881,
+        "memory": {
+          "active_bytes": 0,
+          "buffer_limit": 67108864,
+          "cache_bytes": 65536,
+          "cache_limit": 8388608,
+          "evictions": 0,
+          "hits": 0,
+          "idle_bytes": 2621457,
+          "misses": 1,
+          "peak_active_bytes": 2621440,
+          "waits": 0
+        },
+        "piece_kib": 256,
+        "receiver": "native",
+        "mode": "piece-256",
+        "round": 3,
+        "mbps": 921.1000882129586,
+        "active_mbps": 951.9278361550731
+      },
+      {
+        "seconds": 0.5776216119993478,
+        "first_ms": 20.394981023855507,
+        "first_verified_bytes": 262144,
+        "remaining_seconds": 0.5570962579222396,
+        "window_at_first_byte": 53,
+        "received_bytes": 67108881,
+        "memory": {
+          "active_bytes": 0,
+          "buffer_limit": 67108864,
+          "cache_bytes": 65536,
+          "cache_limit": 8388608,
+          "evictions": 0,
+          "hits": 0,
+          "idle_bytes": 2621457,
+          "misses": 1,
+          "peak_active_bytes": 2621440,
+          "waits": 0
+        },
+        "piece_kib": 256,
+        "receiver": "native",
+        "mode": "piece-256",
+        "round": 4,
+        "mbps": 929.4511092507497,
+        "active_mbps": 959.9308708238434
+      },
+      {
+        "seconds": 0.5791463440982625,
+        "first_ms": 20.26283403392881,
+        "first_verified_bytes": 262144,
+        "remaining_seconds": 0.5587872309843078,
+        "window_at_first_byte": 44,
+        "received_bytes": 67108881,
+        "memory": {
+          "active_bytes": 0,
+          "buffer_limit": 67108864,
+          "cache_bytes": 65536,
+          "cache_limit": 8388608,
+          "evictions": 0,
+          "hits": 0,
+          "idle_bytes": 2621457,
+          "misses": 1,
+          "peak_active_bytes": 2621440,
+          "waits": 0
+        },
+        "piece_kib": 256,
+        "receiver": "native",
+        "mode": "piece-256",
+        "round": 5,
+        "mbps": 927.0041216195785,
+        "active_mbps": 957.0259775943551
+      }
+    ],
+    "rtt_ms": [
+      [
+        2.0908580627292395,
+        2.1097720600664616,
+        2.086299005895853,
+        2.095145988278091,
+        2.1093819523230195,
+        2.0803279476240277,
+        2.0807390101253986,
+        2.145049045793712,
+        2.152102068066597,
+        2.0934819476678967
+      ],
+      [
+        2.116324962116778,
+        2.097961027175188,
+        2.18757800757885,
+        2.1308119175955653,
+        2.14671203866601,
+        2.1087409695610404,
+        2.0924509735777974,
+        2.102938946336508,
+        2.0778930047526956,
+        2.1092320093885064
+      ],
+      [
+        2.095406991429627,
+        2.11021292489022,
+        2.1186990197747946,
+        2.10479402448982,
+        2.1105549531057477,
+        2.1157930605113506,
+        2.1377750672399998,
+        2.1355709759518504,
+        2.1038230042904615,
+        2.1034919191151857
+      ],
+      [
+        2.097570919431746,
+        2.075810101814568,
+        2.0963880233466625,
+        2.110184053890407,
+        2.0998340332880616,
+        2.0816809264943004,
+        2.12024396751076,
+        2.083724015392363,
+        2.1223259391263127,
+        2.1365630673244596
+      ],
+      [
+        2.087901928462088,
+        2.078515011817217,
+        2.083473955281079,
+        2.0936729852110147,
+        2.103411010466516,
+        2.0939429523423314,
+        2.1091820672154427,
+        2.095215953886509,
+        2.12338799610734,
+        2.114030998200178
+      ]
+    ],
+    "distinct_ips": true,
+    "netem": {
+      "mbps": 1000.0,
+      "rtt_ms": 2.0,
+      "loss_percent": 0.0
+    },
+    "seeds": 1,
+    "seed_mbps": null,
+    "drop_ms": null
+  },
+  "late128": {
+    "profile": "late",
+    "candidates": 500,
+    "limit": 128,
+    "netem": "100 44 0",
+    "mib": 128,
+    "trials": [
+      {
+        "seed": 0,
+        "peak_peers": 128,
+        "seconds": 11.661556075909175,
+        "limit": 128,
+        "peer_history": [
+          [
+            0.0,
+            128,
+            0,
+            0
+          ]
+        ],
+        "mbps": 92.07534715012613,
+        "first_payload_ms": 143.67902395315468,
+        "active_mbps": 93.22393520580705,
+        "peak_wire": 128,
+        "connections": 128,
+        "unique": 128,
+        "initial_mbps": 48,
+        "contributors": 128,
+        "sent": 136101888
+      },
+      {
+        "seed": 1,
+        "peak_peers": 128,
+        "seconds": 11.655176131986082,
+        "limit": 128,
+        "peer_history": [
+          [
+            0.0,
+            128,
+            0,
+            0
+          ]
+        ],
+        "mbps": 92.12574840917746,
+        "first_payload_ms": 135.05584804806858,
+        "active_mbps": 93.20578236470934,
+        "peak_wire": 128,
+        "connections": 128,
+        "unique": 128,
+        "initial_mbps": 48,
+        "contributors": 128,
+        "sent": 136282112
+      },
+      {
+        "seed": 2,
+        "peak_peers": 128,
+        "seconds": 11.604250589036383,
+        "limit": 128,
+        "peer_history": [
+          [
+            0.0,
+            128,
+            0,
+            0
+          ]
+        ],
+        "mbps": 92.53004455233533,
+        "first_payload_ms": 135.5065390234813,
+        "active_mbps": 93.62331387967387,
+        "peak_wire": 128,
+        "connections": 128,
+        "unique": 128,
+        "initial_mbps": 48,
+        "contributors": 128,
+        "sent": 135987200
+      }
+    ],
+    "client": "native"
+  },
+  "late48": {
+    "profile": "late",
+    "candidates": 500,
+    "limit": 48,
+    "netem": "100 44 0",
+    "mib": 128,
+    "trials": [
+      {
+        "seed": 0,
+        "peak_peers": 48,
+        "seconds": 21.354897359968163,
+        "limit": 48,
+        "peer_history": [
+          [
+            0.0,
+            48,
+            0,
+            0
+          ]
+        ],
+        "mbps": 50.28082345236806,
+        "first_payload_ms": 249.38262498471886,
+        "active_mbps": 50.874941335603594,
+        "peak_wire": 48,
+        "connections": 62,
+        "unique": 62,
+        "initial_mbps": 48,
+        "contributors": 62,
+        "sent": 134217728
+      },
+      {
+        "seed": 1,
+        "peak_peers": 48,
+        "seconds": 17.180896352045238,
+        "limit": 48,
+        "peer_history": [
+          [
+            0.0,
+            48,
+            0,
+            0
+          ]
+        ],
+        "mbps": 62.49626340782739,
+        "first_payload_ms": 243.56372805777937,
+        "active_mbps": 63.39497770028532,
+        "peak_wire": 48,
+        "connections": 60,
+        "unique": 60,
+        "initial_mbps": 48,
+        "contributors": 60,
+        "sent": 134234112
+      },
+      {
+        "seed": 2,
+        "peak_peers": 48,
+        "seconds": 19.25039952294901,
+        "limit": 48,
+        "peer_history": [
+          [
+            0.0,
+            48,
+            0,
+            0
+          ]
+        ],
+        "mbps": 55.777638418358976,
+        "first_payload_ms": 243.69904899504036,
+        "active_mbps": 56.49280502270309,
+        "peak_wire": 48,
+        "connections": 66,
+        "unique": 66,
+        "initial_mbps": 48,
+        "contributors": 66,
+        "sent": 134299648
+      }
+    ],
+    "client": "native"
+  },
+  "lateauto": {
+    "profile": "late",
+    "candidates": 500,
+    "limit": null,
+    "netem": "100 44 0",
+    "mib": 128,
+    "trials": [
+      {
+        "seed": 0,
+        "peak_peers": 128,
+        "seconds": 12.715423606918193,
+        "limit": null,
+        "peer_history": [
+          [
+            0.0,
+            48,
+            0,
+            0
+          ],
+          [
+            1.0,
+            64,
+            48,
+            4718592
+          ],
+          [
+            3.01,
+            96,
+            64,
+            8911716
+          ],
+          [
+            6.03,
+            128,
+            96,
+            11810242
+          ],
+          [
+            8.04,
+            96,
+            128,
+            11353194
+          ]
+        ],
+        "mbps": 84.44404663135246,
+        "first_payload_ms": 250.20314496941864,
+        "active_mbps": 86.13901593459137,
+        "peak_wire": 128,
+        "connections": 140,
+        "unique": 140,
+        "initial_mbps": 48,
+        "contributors": 140,
+        "sent": 134905856
+      },
+      {
+        "seed": 1,
+        "peak_peers": 96,
+        "seconds": 12.710836876998655,
+        "limit": null,
+        "peer_history": [
+          [
+            0.0,
+            48,
+            0,
+            0
+          ],
+          [
+            1.0,
+            64,
+            48,
+            4718592
+          ],
+          [
+            3.01,
+            96,
+            64,
+            11909857
+          ],
+          [
+            5.02,
+            64,
+            84,
+            11858477
+          ]
+        ],
+        "mbps": 84.47451842789576,
+        "first_payload_ms": 246.60852400120348,
+        "active_mbps": 86.14587229876784,
+        "peak_wire": 96,
+        "connections": 108,
+        "unique": 108,
+        "initial_mbps": 48,
+        "contributors": 96,
+        "sent": 135741440
+      },
+      {
+        "seed": 2,
+        "peak_peers": 96,
+        "seconds": 13.211873329011723,
+        "limit": null,
+        "peer_history": [
+          [
+            0.0,
+            48,
+            0,
+            0
+          ],
+          [
+            1.0,
+            64,
+            48,
+            4718592
+          ],
+          [
+            3.01,
+            96,
+            64,
+            11242045
+          ],
+          [
+            5.02,
+            64,
+            84,
+            11861753
+          ]
+        ],
+        "mbps": 81.27097477101819,
+        "first_payload_ms": 244.55798999406397,
+        "active_mbps": 82.8037104001931,
+        "peak_wire": 96,
+        "connections": 108,
+        "unique": 108,
+        "initial_mbps": 48,
+        "contributors": 96,
+        "sent": 134512640
+      }
+    ],
+    "client": "native"
+  },
+  "mixed128": {
+    "profile": "mixed",
+    "candidates": 200,
+    "limit": 128,
+    "netem": "200 44 0",
+    "mib": 256,
+    "trials": [
+      {
+        "seed": 0,
+        "peak_peers": 128,
+        "seconds": 12.66357492201496,
+        "limit": 128,
+        "peer_history": [
+          [
+            0.0,
+            128,
+            0,
+            0
+          ]
+        ],
+        "mbps": 169.57957458495488,
+        "first_payload_ms": 131.88627001363784,
+        "active_mbps": 171.36426762861245,
+        "peak_wire": 128,
+        "connections": 144,
+        "unique": 144,
+        "initial_mbps": 116,
+        "contributors": 144,
+        "sent": 270106624
+      },
+      {
+        "seed": 1,
+        "peak_peers": 128,
+        "seconds": 11.713746708934195,
+        "limit": 128,
+        "peer_history": [
+          [
+            0.0,
+            128,
+            0,
+            0
+          ]
+        ],
+        "mbps": 183.33021033843013,
+        "first_payload_ms": 129.1961339302361,
+        "active_mbps": 185.37479154639246,
+        "peak_wire": 128,
+        "connections": 128,
+        "unique": 128,
+        "initial_mbps": 129,
+        "contributors": 128,
+        "sent": 269975552
+      },
+      {
+        "seed": 2,
+        "peak_peers": 128,
+        "seconds": 11.812086661928333,
+        "limit": 128,
+        "peer_history": [
+          [
+            0.0,
+            128,
+            0,
+            0
+          ]
+        ],
+        "mbps": 181.80391910953193,
+        "first_payload_ms": 135.62915695365518,
+        "active_mbps": 183.91568222511654,
+        "peak_wire": 128,
+        "connections": 144,
+        "unique": 144,
+        "initial_mbps": 117,
+        "contributors": 144,
+        "sent": 269172736
+      }
+    ],
+    "client": "native"
+  },
+  "mixed48": {
+    "profile": "mixed",
+    "candidates": 200,
+    "limit": 48,
+    "netem": "200 44 0",
+    "mib": 256,
+    "trials": [
+      {
+        "seed": 0,
+        "peak_peers": 48,
+        "seconds": 17.23402895196341,
+        "limit": 48,
+        "peer_history": [
+          [
+            0.0,
+            48,
+            0,
+            0
+          ]
+        ],
+        "mbps": 124.60717421246672,
+        "first_payload_ms": 131.0631459346041,
+        "active_mbps": 125.56206171230318,
+        "peak_wire": 48,
+        "connections": 66,
+        "unique": 66,
+        "initial_mbps": 116,
+        "contributors": 66,
+        "sent": 268435456
+      },
+      {
+        "seed": 1,
+        "peak_peers": 48,
+        "seconds": 17.095000928035006,
+        "limit": 48,
+        "peer_history": [
+          [
+            0.0,
+            48,
+            0,
+            0
+          ]
+        ],
+        "mbps": 125.62056340565778,
+        "first_payload_ms": 128.14641906879842,
+        "active_mbps": 126.56934418015743,
+        "peak_wire": 48,
+        "connections": 60,
+        "unique": 60,
+        "initial_mbps": 136,
+        "contributors": 60,
+        "sent": 268435456
+      },
+      {
+        "seed": 2,
+        "peak_peers": 48,
+        "seconds": 17.990607521031052,
+        "limit": 48,
+        "peer_history": [
+          [
+            0.0,
+            48,
+            0,
+            0
+          ]
+        ],
+        "mbps": 119.36693330058964,
+        "first_payload_ms": 129.88593999762088,
+        "active_mbps": 120.2349881698198,
+        "peak_wire": 48,
+        "connections": 66,
+        "unique": 66,
+        "initial_mbps": 113,
+        "contributors": 66,
+        "sent": 268435456
+      }
+    ],
+    "client": "native"
+  },
+  "mixedauto": {
+    "profile": "mixed",
+    "candidates": 200,
+    "limit": null,
+    "netem": "200 44 0",
+    "mib": 256,
+    "trials": [
+      {
+        "seed": 0,
+        "peak_peers": 128,
+        "seconds": 13.57097092201002,
+        "limit": null,
+        "peer_history": [
+          [
+            0.0,
+            48,
+            0,
+            0
+          ],
+          [
+            1.01,
+            64,
+            48,
+            12141527
+          ],
+          [
+            3.02,
+            96,
+            64,
+            19754778
+          ],
+          [
+            5.03,
+            128,
+            96,
+            23843635
+          ],
+          [
+            7.04,
+            96,
+            128,
+            24207032
+          ]
+        ],
+        "mbps": 158.24097334974854,
+        "first_payload_ms": 128.9470799965784,
+        "active_mbps": 159.7589524642842,
+        "peak_wire": 128,
+        "connections": 140,
+        "unique": 140,
+        "initial_mbps": 116,
+        "contributors": 140,
+        "sent": 269729792
+      },
+      {
+        "seed": 1,
+        "peak_peers": 128,
+        "seconds": 13.570916432072408,
+        "limit": null,
+        "peer_history": [
+          [
+            0.0,
+            48,
+            0,
+            0
+          ],
+          [
+            1.0,
+            64,
+            48,
+            14322368
+          ],
+          [
+            3.01,
+            96,
+            64,
+            19539689
+          ],
+          [
+            5.02,
+            128,
+            96,
+            23806869
+          ],
+          [
+            7.03,
+            96,
+            128,
+            24254611
+          ]
+        ],
+        "mbps": 158.24160871883421,
+        "first_payload_ms": 126.12971803173423,
+        "active_mbps": 159.7261223755478,
+        "peak_wire": 128,
+        "connections": 140,
+        "unique": 140,
+        "initial_mbps": 136,
+        "contributors": 140,
+        "sent": 268435456
+      },
+      {
+        "seed": 2,
+        "peak_peers": 128,
+        "seconds": 13.422072369023226,
+        "limit": null,
+        "peer_history": [
+          [
+            0.0,
+            48,
+            0,
+            0
+          ],
+          [
+            1.01,
+            64,
+            48,
+            11834490
+          ],
+          [
+            3.02,
+            96,
+            64,
+            18636668
+          ],
+          [
+            5.03,
+            128,
+            96,
+            23816765
+          ],
+          [
+            7.04,
+            96,
+            128,
+            24291573
+          ]
+        ],
+        "mbps": 159.99642893866175,
+        "first_payload_ms": 129.59819403477013,
+        "active_mbps": 161.55635284518917,
+        "peak_wire": 128,
+        "connections": 140,
+        "unique": 140,
+        "initial_mbps": 113,
+        "contributors": 140,
+        "sent": 269582336
+      }
+    ],
+    "client": "native"
+  }
+}

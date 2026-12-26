@@ -4,7 +4,7 @@
 
 `@z-torrent/publish` is a CLI tool and library for deploying static websites as torrents. It reads a config file, creates a torrent from the build output, generates a manifest, pushes to seed servers, and outputs the deployment URL.
 
-Location: `packages/publish/`
+Location: `tools/publish/`
 
 ## Usage
 
@@ -56,7 +56,7 @@ console.log(result.magnetURI) // magnet:?xt=urn:btih:08ada5a...
 ## Project Structure
 
 ```
-packages/publish/
+tools/publish/
   package.json
   tsconfig.json
   tsdown.config.ts
@@ -280,8 +280,8 @@ main().catch((err) => {
 ## Core Library (`src/index.ts`)
 
 ```typescript
-import { createTorrent } from '@z-torrent/create'
-import { parseTorrent } from '@z-torrent/parse'
+import { createTorrent } from '@z-torrent/node/create'
+import { parseTorrent } from '@z-torrent/core/parse'
 import { generateManifest } from './manifest.js'
 import { pushToServer, waitForReady } from './server.js'
 import type { PublishConfig, PublishResult } from './types.js'
@@ -478,8 +478,8 @@ Small pieces are critical for web hosting — they allow the browser to start re
     "dev": "tsdown --watch"
   },
   "dependencies": {
-    "@z-torrent/create": "workspace:*",
-    "@z-torrent/parse": "workspace:*"
+    "@z-torrent/node/create": "workspace:*",
+    "@z-torrent/core/parse": "workspace:*"
   },
   "devDependencies": {
     "tsdown": "^0.21.0",

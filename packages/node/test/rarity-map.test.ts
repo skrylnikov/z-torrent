@@ -1,9 +1,8 @@
-// @ts-expect-error - no types available
 import { fixtures } from '@z-torrent/fixtures'
 import crypto from 'crypto'
 import MemoryChunkStore from 'memory-chunk-store'
 import { test, expect } from 'vitest'
-import Wire from '@z-torrent/protocol'
+import Wire from '@z-torrent/core/protocol'
 import { Torrent, RarityMap } from '@z-torrent/core'
 
 test('Rarity map usage', async () => {
@@ -21,7 +20,7 @@ test('Rarity map usage', async () => {
     removeTorrentFromClient() {},
     platform: {
       tmpDir: '/tmp',
-      defaultStore: MemoryChunkStore as any,
+      defaultStore: MemoryChunkStore,
       fsConcurrency: 2,
       utpSupport: false,
       idleCallback: null,
@@ -31,7 +30,7 @@ test('Rarity map usage', async () => {
         destroy() {},
       }),
     },
-  } as any
+  } as unknown as ConstructorParameters<typeof Torrent>[1]
   const opts = {}
   const torrent = new Torrent(torrentId, client, opts)
 
@@ -64,7 +63,7 @@ test('Rarity map usage', async () => {
       rarityMap.recalculate()
       validateInitial()
 
-      function setPiece(wire: any, index: number) {
+      function setPiece(wire: (typeof torrent.wires)[number], index: number) {
         wire.peerPieces.set(index)
         wire.emit('have', index)
       }
@@ -79,14 +78,14 @@ test('Rarity map usage', async () => {
 
       function removeWire(index: number) {
         const wire = torrent.wires.splice(index, 1)[0]
-        wire.destroy()
+        wire!.destroy()
       }
 
-      setPiece(torrent.wires[0], 0)
-      setPiece(torrent.wires[1], 0)
+      setPiece(torrent.wires[0]!, 0)
+      setPiece(torrent.wires[1]!, 0)
 
-      setPiece(torrent.wires[0], 1)
-      setPiece(torrent.wires[1], 3)
+      setPiece(torrent.wires[0]!, 1)
+      setPiece(torrent.wires[1]!, 3)
 
       let piece = rarityMap.getRarestPiece()
       expect(piece).toBe(2)
@@ -122,7 +121,7 @@ test('Rarity map usage', async () => {
       expect(piece).toBe(2)
 
       torrent.wires.forEach((wire) => {
-        wire.destroy()
+        wire!.destroy()
       })
       torrent.destroy()
       resolve()

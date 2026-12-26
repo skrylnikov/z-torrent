@@ -1,0 +1,332 @@
+use super::*;
+impl Render for Desktop {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let expanded = transition(
+            "sidebar-expansion",
+            if self.collapsed { 0.0_f32 } else { 1.0 },
+            Transition::new(std::time::Duration::from_millis(270))
+                .easing(cx.theme().motion_tokens().easing_move.clone()),
+            window,
+            cx,
+        )
+        .clamp(0., 1.);
+        let compact = expanded < 0.5;
+        let state = self.state.borrow().clone();
+        #[cfg(target_os = "macos")]
+        if let Some(video) = &self.video {
+            if state
+                .extensions
+                .packages
+                .iter()
+                .any(|p| p.running && p.id == video.package)
+            {
+                return div()
+                    .size_full()
+                    .bg(rgb(0x101114))
+                    .text_color(rgb(0xffffff))
+                    .child(
+                        line()
+                            .h(px(60.))
+                            .pl(px(90.))
+                            .pr_4()
+                            .w_full()
+                            .child(
+                                Button::new("back-video")
+                                    .label(tr!("‹ Назад", "‹ Back"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.video = None;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .flex_1()
+                                    .truncate()
+                                    .child(video.title.clone()),
+                            ),
+                    );
+            }
+            self.video = None;
+        }
+        let slots = &state.extensions.sidebar;
+        if self.slot.as_ref().is_some_and(|s| !slots.contains(s)) {
+            self.slot = None;
+            self.section_panel = None;
+            self.cards.clear();
+            self.filter = 0;
+        }
+        let sidebar = self.sidebar(&state, expanded, cx);
+        #[cfg(target_os = "macos")]
+        if self.audio.as_ref().is_some_and(|a| {
+            !state
+                .extensions
+                .packages
+                .iter()
+                .any(|p| p.running && p.id == a.package)
+        }) {
+            self.audio = None;
+        }
+        let wrap = |frame: Div| {
+            #[cfg(target_os = "macos")]
+            if let Some(a) = &self.audio {
+                return div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .child(frame.h_auto().min_h_0().flex_1())
+                    .child(a.bar(cx));
+            }
+            frame
+        };
+        let frame = div()
+            .size_full()
+            .flex()
+            .p_2()
+            .pl_0()
+            .text_size(px(12.))
+            .text_color(rgb(0x202530))
+            .bg(if cfg!(target_os = "macos") {
+                rgba(0xf6f6f719)
+            } else {
+                rgba(0xf6f6f7ee)
+            })
+            .child(sidebar);
+        if self.preferences {
+            return wrap(frame.child(self.preferences_view(cx)));
+        }
+        if let Some(slot) = &self.slot {
+            return wrap(frame.child(self.section_view(slot, window, cx)));
+        }
+        if self.filter == 4 {
+            return wrap(frame.child(statistics::view(&state, self.prefs.accent)));
+        }
+        let rows = &state.rows;
+        let query = self.search.read(cx).value().trim().to_lowercase();
+        let mut indices = Vec::with_capacity(rows.len());
+        let (mut down, mut up) = (0, 0);
+        let mut fixed_height = true;
+        for (index, (_, s, _)) in rows.iter().enumerate() {
+            if self.filter != 0 && category(s) != self.filter {
+                continue;
+            }
+            if !query.is_empty() && !s.name.to_lowercase().contains(&query) {
+                continue;
+            }
+            indices.push(index);
+            down += s.download_bps;
+            up += s.upload_bps;
+            fixed_height &= s.error.is_none();
+        }
+        let empty = indices.is_empty();
+        let inspector = state.inspector.as_ref().and_then(|(id, info, activity)| {
+            let index = indices.iter().find(|&&i| rows[i].0 == *id)?;
+            Some(self.inspector(*id, &rows[*index].1, info, activity, cx))
+        });
+        let header = line()
+            .h(px(60.))
+            .flex_none()
+            .child(
+                tool(
+                    "sidebar",
+                    if self.collapsed {
+                        IconName::PanelLeftOpen
+                    } else {
+                        IconName::PanelLeftClose
+                    },
+                    if self.collapsed {
+                        tr!("Развернуть меню", "Expand menu")
+                    } else {
+                        tr!("Свернуть меню", "Collapse menu")
+                    },
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.collapsed = !this.collapsed;
+                    cx.notify();
+                })),
+            )
+            .child(
+                drag()
+                    .flex_1()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .text_size(px(19.))
+                    .font_weight(FontWeight::BOLD)
+                    .child(filters()[self.filter]),
+            )
+            .when(compact, |d| {
+                d.child(
+                    div()
+                        .w(px(170.))
+                        .opacity(1. - expanded * 2.)
+                        .child(self.search_box(cx)),
+                )
+            })
+            .child(
+                Button::new("magnet")
+                    .ghost()
+                    .icon(IconName::Copy)
+                    .when(!compact, |b| {
+                        b.label(tr!("Magnet из буфера", "Paste magnet"))
+                    })
+                    .opacity((expanded * 2. - 1.).abs())
+                    .tooltip(tr!(
+                        "Добавить magnet-ссылку из буфера обмена",
+                        "Add magnet link from clipboard"
+                    ))
+                    .on_click(cx.listener(|this, _, _, cx| this.paste(cx))),
+            )
+            .child(
+                Button::new("add")
+                    .primary()
+                    .rounded(px(16.))
+                    .icon(IconName::Plus)
+                    .label(tr!("Добавить", "Add"))
+                    .tooltip(tr!("Выбрать файлы .torrent", "Select .torrent files"))
+                    .on_click(cx.listener(|this, _, _, cx| this.pick(cx))),
+            );
+        let queue = if fixed_height && indices.len() > 8 {
+            let snapshot = rows.clone();
+            uniform_list(
+                "virtual-queue",
+                indices.len(),
+                cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                    range
+                        .map(|index| {
+                            let (id, s, n) = &snapshot[indices[index]];
+                            this.row(*id, s, *n, cx)
+                        })
+                        .collect::<Vec<_>>()
+                }),
+            )
+            .w_full()
+            .flex_1()
+            .min_h_0()
+            .into_any_element()
+        } else {
+            div()
+                .id("queue")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .when(empty, |d| {
+                    d.child(
+                        div()
+                            .size_full()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .justify_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_size(px(17.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(if !query.is_empty() {
+                                        tr!("Ничего не найдено", "No matches")
+                                    } else if rows.is_empty() {
+                                        tr!("Нет загрузок", "No downloads")
+                                    } else {
+                                        tr!("Здесь пока пусто", "Nothing here yet")
+                                    }),
+                            )
+                            .child(div().text_color(rgb(MUTED)).child(if query.is_empty() {
+                                tr!(
+                                    "Выберите .torrent или добавьте magnet-ссылку из буфера.",
+                                    "Choose a .torrent file or paste a magnet link."
+                                )
+                            } else {
+                                tr!(
+                                    "Измените запрос или выберите другую категорию.",
+                                    "Change your search or select another category."
+                                )
+                            })),
+                    )
+                })
+                .children(indices.into_iter().map(|index| {
+                    let (id, s, n) = &rows[index];
+                    self.row(*id, s, *n, cx)
+                }))
+                .into_any_element()
+        };
+        let footer = line()
+            .h_10()
+            .flex_none()
+            .text_color(rgb(MUTED))
+            .border_t_1()
+            .border_color(rgba(0x26395416))
+            .child(if state.port == 0 {
+                tr!("Запуск…", "Starting…").into()
+            } else {
+                tf!(
+                    "Порт {} · {}   ·   Узлы DHT: {}",
+                    "Port {} · {}   ·   DHT nodes: {}",
+                    state.port,
+                    if self.active_utp {
+                        tr!("TCP и µTP", "TCP and µTP")
+                    } else {
+                        "TCP"
+                    },
+                    state.nodes
+                )
+            })
+            .child(div().flex_1())
+            .when(!query.is_empty() || self.filter != 0, |d| {
+                d.child(tr!("В списке", "In view"))
+            })
+            .child(icon(IconName::ArrowDown, self.prefs.accent))
+            .child(tf!("{}/с", "{}/s", bytes(down)))
+            .child(icon(IconName::ArrowUp, self.prefs.accent))
+            .child(tf!("{}/с", "{}/s", bytes(up)));
+        #[cfg(not(target_os = "macos"))]
+        let update_notice = matches!(
+            self.package_update,
+            package_update::State::Offer(_) | package_update::State::Downloading
+        )
+        .then(|| line().child(self.update_control(cx)));
+        #[cfg(target_os = "macos")]
+        let update_notice: Option<Div> = None;
+        let pane = div()
+            .min_w_0()
+            .flex_1()
+            .h_full()
+            .flex()
+            .flex_col()
+            .px_5()
+            .rounded(px(16.))
+            .bg(rgb(0xffffff))
+            .shadow_sm()
+            .child(header)
+            .children(update_notice)
+            .children(
+                self.message
+                    .clone()
+                    .or_else(|| state.error.clone())
+                    .map(|e| {
+                        line()
+                            .child(div().flex_1().text_color(rgb(0xb22d29)).child(e))
+                            .child(
+                                tool("close", IconName::Close, tr!("Закрыть", "Close")).on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.message = None;
+                                        let _ = this.tx.send(Command::Clear);
+                                        cx.notify()
+                                    }),
+                                ),
+                            )
+                    }),
+            )
+            .when(state.pending > 0, |d| {
+                d.child(tf!(
+                    "Получение метаданных…  {}",
+                    "Fetching metadata…  {}",
+                    state.pending
+                ))
+            })
+            .child(queue)
+            .children(inspector)
+            .child(footer);
+        wrap(frame.child(pane))
+    }
+}

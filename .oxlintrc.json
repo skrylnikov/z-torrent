@@ -1,0 +1,107 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "oxc", "unicorn"],
+  "categories": {
+    "correctness": "error"
+  },
+  "env": {
+    "node": true,
+    "browser": true
+  },
+  "ignorePatterns": ["**/dist/**", "**/*.min.js", "**/node_modules/**", "**/.astro/**"],
+  "rules": {
+    "typescript/no-explicit-any": "warn",
+    "unicorn/no-new-array": "off",
+    "no-unused-vars": [
+      "warn",
+      {
+        "argsIgnorePattern": "^_",
+        "varsIgnorePattern": "^_"
+      }
+    ],
+    "typescript/no-this-alias": "warn",
+    "typescript/no-require-imports": "warn",
+    "typescript/no-unused-expressions": "warn",
+    "typescript/no-unsafe-function-type": "warn",
+    "no-empty": "warn",
+    "prefer-const": "warn",
+    "prefer-rest-params": "warn",
+    "typescript/no-floating-promises": "warn",
+    "typescript/unbound-method": "warn",
+    "typescript/no-redundant-type-constituents": "warn",
+    "typescript/restrict-template-expressions": "warn",
+    "typescript/no-base-to-string": "warn",
+    "typescript/no-duplicate-type-constituents": "warn",
+    "typescript/no-meaningless-void-operator": "warn"
+  },
+  "overrides": [
+    {
+      "files": ["**/src/**/*"],
+      "rules": {
+        "typescript/no-explicit-any": "error"
+      }
+    },
+    {
+      "files": ["**/src/**/*", "**/test/**/*", "**/e2e/**/*", "scripts/**/*.ts"],
+      "rules": {
+        "typescript/no-unsafe-argument": "error",
+        "typescript/no-unsafe-assignment": "error",
+        "typescript/no-unsafe-call": "error",
+        "typescript/no-unsafe-member-access": "error",
+        "typescript/no-unsafe-return": "error"
+      }
+    },
+    {
+      "files": ["packages/core/src/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              "@z-torrent/**",
+              "@thaunknown/simple-peer",
+              "@thaunknown/simple-peer/**",
+              "node-datachannel",
+              "webrtc-polyfill",
+              "webrtc-polyfill/**",
+              "node-datachannel/**"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/node/src/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              "@z-torrent/**",
+              "!@z-torrent/core",
+              "!@z-torrent/core/**",
+              "!@z-torrent/native"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/browser/src/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              "@z-torrent/**",
+              "!@z-torrent/core",
+              "!@z-torrent/core/**",
+              "node-datachannel",
+              "node-datachannel/**"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

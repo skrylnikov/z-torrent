@@ -1,0 +1,169 @@
+--- a/packages/core/src/lib/request-scheduler.ts
++++ b/packages/core/src/lib/request-scheduler.ts
+@@ -3,6 +3,7 @@
+ import type { SelectionItem, Selections } from '../selections.js'
+ 
+ const PIPELINE_DURATION = 0.5
++const MAX_REFILL_BLOCKS = 16
+ 
+ interface RequestSource {
+   pieceLength: number
+@@ -22,11 +23,13 @@
+ }
+ 
+ export class RequestScheduler<W extends RequestPeer = RequestPeer> {
++  private _full = new WeakSet<W>()
+   private _cursors = new WeakMap<SelectionItem, number>()
+ 
+   constructor(private readonly _request: (wire: W, piece: number) => boolean) {}
+ 
+   reset(): void {
++    this._full = new WeakSet()
+     this._cursors = new WeakMap()
+   }
+ 
+@@ -42,11 +45,24 @@
+     const target = isWebSeed
+       ? Math.min(1 + Math.ceil(bytes / torrent.pieceLength), torrent.maxWebConns)
+       : Math.min(cap, Math.max(4, 2 + Math.ceil(bytes / Piece.BLOCK_LENGTH)))
+-    if ((wire.requests?.length ?? 0) >= target || !torrent.bitfield) return false
++    const pending = wire.requests?.length ?? 0
++    const batch = wire.type === 'webrtc' ? Math.min(MAX_REFILL_BLOCKS, Math.floor(target / 4)) : 0
++    if (pending >= target) {
++      if (batch > 1) this._full.add(wire)
++      return false
++    }
++
++    // Only wait after reaching the high watermark. Once the queue drains
++    // by a batch, keep filling across round-robin passes until full again.
++    const waiting = batch > 1 && pending > target - batch && this._full.has(wire)
++    if (!waiting && wire.type === 'webrtc') this._full.delete(wire)
++
++    if (!torrent.bitfield) return false
+ 
+     // Stream from the beginning of each range, then fill regular selections backwards.
+     const order = [2, 1, 0] as const
+     for (const priority of order) {
++      if (waiting && priority !== 2) return false
+       const wantStream = priority !== 0
+       for (let i = 0; i < selections.length; i++) {
+         const next = selections.get(i)
+@@ -61,7 +77,10 @@
+             // A different peer may have this piece. Never skip it for the whole selection.
+             if (wire.peerChoking && !wire.peerAllowedFastSet?.includes(piece)) continue
+             if (!wire.peerPieces?.get(piece)) continue
+-            if (this._request(wire, piece)) return true
++            if (this._request(wire, piece)) {
++              if (batch > 1 && pending + 1 >= target) this._full.add(wire)
++              return true
++            }
+           }
+           // Only advance past a contiguous run of verified or fully reserved pieces.
+           if (piece === cursor) {
+--- a/packages/core/src/lib/torrent.ts
++++ b/packages/core/src/lib/torrent.ts
+@@ -1072,7 +1072,7 @@
+       }
+     }
+     if (anyProgress) {
+-      queueMicrotask(() => this.#updateWireWrapper())
++      this.#deferUpdate()
+     }
+     this.#checkIdle()
+   }
+--- a/packages/core/test/request-scheduler.test.ts
++++ b/packages/core/test/request-scheduler.test.ts
+@@ -71,3 +71,93 @@
+   scheduler.schedule(peer, ranges, source)
+   expect(requested).toEqual([80])
+ })
++
++test('WebRTC refills a quarter of reqq across passes once the queue has drained', () => {
++  const ranges = new Selections()
++  ranges.insert({ from: 0, to: 10, offset: 0 })
++  const requests = { length: 0 }
++  const wire = {
++    ...peer,
++    type: 'webrtc',
++    requests,
++    downloadSpeed: (): number => 1e9,
++    peerExtendedHandshake: { reqq: 16 },
++  }
++  const scheduler = new RequestScheduler(() => {
++    requests.length++
++    return true
++  })
++  const fill = (): boolean => scheduler.schedule(wire, ranges, source)
++  for (let i = 0; i < 16; i++) expect(fill()).toBe(true)
++  for (const length of [15, 14, 13]) {
++    requests.length = length
++    expect(fill()).toBe(false)
++  }
++  requests.length = 12
++  for (let i = 0; i < 4; i++) expect(fill()).toBe(true)
++  expect(requests.length).toBe(16)
++  expect(fill()).toBe(false)
++})
++
++test('WebRTC waits for at most 16 slots per peer and resets after cancellation', () => {
++  const ranges = new Selections()
++  ranges.insert({ from: 0, to: 10, offset: 0 })
++  const wire = {
++    ...peer,
++    type: 'webrtc',
++    requests: { length: 128 },
++    downloadSpeed: (): number => 1e9,
++  }
++  const scheduler = new RequestScheduler(() => true)
++  const fill = (): boolean => scheduler.schedule(wire, ranges, source)
++  expect(fill()).toBe(false)
++  wire.requests.length = 113
++  expect(fill()).toBe(false)
++  expect(scheduler.schedule({ ...wire }, ranges, source)).toBe(true)
++  wire.requests.length = 112
++  expect(fill()).toBe(true)
++  wire.requests.length = 128
++  expect(fill()).toBe(false)
++  wire.requests.length = 127
++  scheduler.reset()
++  expect(fill()).toBe(true)
++})
++
++test('only urgent streaming can use the first free WebRTC slot while waiting', () => {
++  const ranges = new Selections()
++  ranges.insert({ from: 20, to: 40, offset: 0, isStreamSelection: true, priority: 1 })
++  const wire = {
++    ...peer,
++    type: 'webrtc',
++    requests: { length: 128 },
++    downloadSpeed: (): number => 1e9,
++  }
++  const requested: number[] = []
++  const scheduler = new RequestScheduler((_, index) => {
++    requested.push(index)
++    return true
++  })
++  expect(scheduler.schedule(wire, ranges, source)).toBe(false)
++  wire.requests.length--
++  expect(scheduler.schedule(wire, ranges, source)).toBe(false)
++  ranges.insert({ from: 4, to: 6, offset: 0, isStreamSelection: true, priority: 2 })
++  expect(scheduler.schedule(wire, ranges, source)).toBe(true)
++  wire.requests.length++
++  expect(scheduler.schedule(wire, ranges, source)).toBe(false)
++  expect(requested).toEqual([4])
++})
++
++test('startup and non-WebRTC peers refill immediately', () => {
++  const ranges = new Selections()
++  ranges.insert({ from: 0, to: 10, offset: 0 })
++  const scheduler = new RequestScheduler(() => true)
++  for (const type of ['webrtc', 'tcpOutgoing', 'utpIncoming', 'webSeed']) {
++    const speed = type === 'webrtc' ? 0 : 1e9
++    const requests = { length: speed ? 128 : 4 }
++    const wire = { ...peer, type, requests, downloadSpeed: (): number => speed }
++    const torrent = { ...source, maxWebConns: 128 }
++    expect(scheduler.schedule(wire, ranges, torrent)).toBe(false)
++    requests.length--
++    expect(scheduler.schedule(wire, ranges, torrent)).toBe(true)
++  }
++})

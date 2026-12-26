@@ -3,8 +3,9 @@
  * No DHT, LSD, HTTP or UDP trackers (Node.js-only).
  */
 
-import { Client } from '@z-torrent/tracker/client'
 import type { Discovery, DiscoveryOptions } from '@z-torrent/core'
+
+import { Client } from '../tracker.js'
 
 function isWebSocketUrl(url: string): boolean {
   try {
@@ -38,9 +39,11 @@ export class BrowserDiscovery implements Discovery {
         peerId: opts.peerId,
         port: opts.port,
         announce: wsAnnounce,
-        getAnnounceOpts: trackerOpts.getAnnounceOpts as (() => Record<string, unknown>) | undefined,
-        rtcConfig: trackerOpts.rtcConfig as ConstructorParameters<typeof RTCPeerConnection>[0],
-        wrtc: trackerOpts.wrtc as unknown | (() => unknown) | undefined,
+        getAnnounceOpts: trackerOpts['getAnnounceOpts'] as
+          | (() => Record<string, unknown>)
+          | undefined,
+        rtcConfig: trackerOpts['rtcConfig'] as ConstructorParameters<typeof RTCPeerConnection>[0],
+        wrtc: trackerOpts['wrtc'],
         userAgent: opts.userAgent,
       })
       tracker.on('trackerError', (err: Error) => this.#emit('trackerError', err))

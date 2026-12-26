@@ -1,0 +1,255 @@
+{
+  "platform": "macOS 27.3 arm64",
+  "rtc": "0.22.0-alpha.2",
+  "sessions": [
+    {
+      "backend": "libdatachannel",
+      "mib": 128,
+      "startup_ms": 1076,
+      "total_s": 3.673,
+      "active_mib_s": 49.28,
+      "cpu_ms_mib": 57.4
+    },
+    {
+      "backend": "rtc",
+      "mib": 128,
+      "startup_ms": 69,
+      "total_s": 0.91,
+      "active_mib_s": 151.81,
+      "cpu_ms_mib": 16.44
+    },
+    {
+      "backend": "rtc",
+      "mib": 128,
+      "startup_ms": 60,
+      "total_s": 0.886,
+      "active_mib_s": 154.81,
+      "cpu_ms_mib": 15.92
+    },
+    {
+      "backend": "libdatachannel",
+      "mib": 128,
+      "startup_ms": 74,
+      "total_s": 2.422,
+      "active_mib_s": 54.44,
+      "cpu_ms_mib": 57.21
+    },
+    {
+      "backend": "libdatachannel",
+      "mib": 128,
+      "startup_ms": 121,
+      "total_s": 2.484,
+      "active_mib_s": 54.15,
+      "cpu_ms_mib": 57.43
+    },
+    {
+      "backend": "rtc",
+      "mib": 128,
+      "startup_ms": 65,
+      "total_s": 0.886,
+      "active_mib_s": 155.95,
+      "cpu_ms_mib": 15.82
+    },
+    {
+      "backend": "rtc",
+      "mib": 128,
+      "startup_ms": 66,
+      "total_s": 0.929,
+      "active_mib_s": 147.8,
+      "cpu_ms_mib": 16.72
+    },
+    {
+      "backend": "libdatachannel",
+      "mib": 128,
+      "startup_ms": 78,
+      "total_s": 2.472,
+      "active_mib_s": 53.41,
+      "cpu_ms_mib": 57.74
+    },
+    {
+      "backend": "libdatachannel",
+      "mib": 128,
+      "startup_ms": 70,
+      "total_s": 2.444,
+      "active_mib_s": 53.89,
+      "cpu_ms_mib": 57.52
+    },
+    {
+      "backend": "rtc",
+      "mib": 128,
+      "startup_ms": 60,
+      "total_s": 0.904,
+      "active_mib_s": 151.64,
+      "cpu_ms_mib": 16.19
+    }
+  ],
+  "chromium_v1": {
+    "bytes": 33554449,
+    "rtc": {
+      "rust_to_browser_mib_s": [34.14, 41.62, 41.19],
+      "browser_to_rust_mib_s": [33.56, 22.76, 34.05]
+    },
+    "libdatachannel": {
+      "rust_to_browser_mib_s": [26.76],
+      "browser_to_rust_timeout_received_bytes": 2654208
+    }
+  },
+  "raw_data_channel": [
+    {
+      "deferred": true,
+      "trial": 1,
+      "chromium": "161.0.8219.4",
+      "backend": "rtc",
+      "mode": "send",
+      "frame": 16384,
+      "high": 524288,
+      "bytes": 33554449,
+      "mib_s": 50.79306210900648,
+      "verify_ms": 31.799999952316284,
+      "total_ms": 675.81
+    },
+    {
+      "deferred": false,
+      "trial": 1,
+      "chromium": "161.0.8219.4",
+      "backend": "rtc",
+      "mode": "send",
+      "frame": 16384,
+      "high": 524288,
+      "bytes": 33554449,
+      "mib_s": 50.12441813394189,
+      "verify_ms": 36.10000026226044,
+      "total_ms": 649.260458
+    },
+    {
+      "deferred": true,
+      "trial": 1,
+      "chromium": "161.0.8219.4",
+      "backend": "rtc",
+      "mode": "send",
+      "frame": 65536,
+      "high": 524288,
+      "bytes": 33554449,
+      "mib_s": 52.771837756026144,
+      "verify_ms": 32.60000002384186,
+      "total_ms": 652.330417
+    },
+    {
+      "deferred": false,
+      "trial": 1,
+      "chromium": "161.0.8219.4",
+      "backend": "rtc",
+      "mode": "send",
+      "frame": 65536,
+      "high": 524288,
+      "bytes": 33554449,
+      "mib_s": 52.2025436661533,
+      "verify_ms": 33.79999899864197,
+      "total_ms": 623.5601670000001
+    },
+    {
+      "deferred": false,
+      "trial": 2,
+      "chromium": "161.0.8219.4",
+      "backend": "rtc",
+      "mode": "send",
+      "frame": 16384,
+      "high": 524288,
+      "bytes": 33554449,
+      "mib_s": 50.234633604611965,
+      "verify_ms": 35.30000042915344,
+      "total_ms": 648.3289580000001
+    },
+    {
+      "deferred": true,
+      "trial": 2,
+      "chromium": "161.0.8219.4",
+      "backend": "rtc",
+      "mode": "send",
+      "frame": 16384,
+      "high": 524288,
+      "bytes": 33554449,
+      "mib_s": 46.340758056003594,
+      "verify_ms": 32.60000002384186,
+      "total_ms": 732.9601659999998
+    },
+    {
+      "deferred": false,
+      "trial": 2,
+      "chromium": "161.0.8219.4",
+      "backend": "rtc",
+      "mode": "send",
+      "frame": 65536,
+      "high": 524288,
+      "bytes": 33554449,
+      "mib_s": 55.64996726570862,
+      "verify_ms": 33.999998688697815,
+      "total_ms": 588.6820420000001
+    },
+    {
+      "deferred": true,
+      "trial": 2,
+      "chromium": "161.0.8219.4",
+      "backend": "rtc",
+      "mode": "send",
+      "frame": 65536,
+      "high": 524288,
+      "bytes": 33554449,
+      "mib_s": 54.38024215061541,
+      "verify_ms": 31.899999976158142,
+      "total_ms": 632.491666
+    },
+    {
+      "deferred": true,
+      "trial": 3,
+      "chromium": "161.0.8219.4",
+      "backend": "rtc",
+      "mode": "send",
+      "frame": 16384,
+      "high": 524288,
+      "bytes": 33554449,
+      "mib_s": 51.7881982047096,
+      "verify_ms": 32.10000002384186,
+      "total_ms": 661.152792
+    },
+    {
+      "deferred": false,
+      "trial": 3,
+      "chromium": "161.0.8219.4",
+      "backend": "rtc",
+      "mode": "send",
+      "frame": 16384,
+      "high": 524288,
+      "bytes": 33554449,
+      "mib_s": 52.024058579935065,
+      "verify_ms": 38.40000009536743,
+      "total_ms": 626.4682499999999
+    },
+    {
+      "deferred": true,
+      "trial": 3,
+      "chromium": "161.0.8219.4",
+      "backend": "rtc",
+      "mode": "send",
+      "frame": 65536,
+      "high": 524288,
+      "bytes": 33554449,
+      "mib_s": 54.743771364018805,
+      "verify_ms": 32.09999990463257,
+      "total_ms": 629.5387079999999
+    },
+    {
+      "deferred": false,
+      "trial": 3,
+      "chromium": "161.0.8219.4",
+      "backend": "rtc",
+      "mode": "send",
+      "frame": 65536,
+      "high": 524288,
+      "bytes": 33554449,
+      "mib_s": 52.93803450188573,
+      "verify_ms": 36.3000009059906,
+      "total_ms": 618.8463340000001
+    }
+  ]
+}

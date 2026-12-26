@@ -4,7 +4,7 @@ declare module "@thaunknown/simple-websocket" {
   export interface SimpleWebSocketOptions {
     url?: string;
     socket?: WebSocket;
-    agent?: any;
+    agent?: unknown;
   }
 
   export interface SimpleWebSocket extends EventEmitter {
@@ -34,7 +34,6 @@ declare module "@thaunknown/simple-websocket" {
     removeListener(event: "error", callback: (err: Error) => void): this;
   }
 
-  export default class Socket implements SimpleWebSocket {
-    constructor(opts?: SimpleWebSocketOptions);
-  }
+  const Socket: new (opts?: SimpleWebSocketOptions) => SimpleWebSocket;
+  export default Socket;
 }

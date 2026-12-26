@@ -1,6 +1,6 @@
 import { fixtures } from '@z-torrent/fixtures'
 import MemoryChunkStore from 'memory-chunk-store'
-import { test, expect } from 'vitest'
+import { test } from 'vitest'
 import { ZTorrent } from '../../dist/index.js'
 
 test('Download using LSD (via .torrent file)', async () => {
@@ -32,10 +32,10 @@ test('Download using LSD (via .torrent file)', async () => {
 
   await new Promise<void>((resolve, reject) => {
     torrent.on('done', () => {
-      client1.destroy((err) => {
+      client1.destroy((err?: Error | null) => {
         if (err) reject(err)
       })
-      client2.destroy((err) => {
+      client2.destroy((err?: Error | null) => {
         if (err) reject(err)
         else resolve()
       })

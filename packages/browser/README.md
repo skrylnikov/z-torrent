@@ -12,7 +12,7 @@ npm install @z-torrent/browser
 
 ## Bundler-friendly entry (default)
 
-The main export (`@z-torrent/browser`) is **unbundled ESM**: dependencies such as `@z-torrent/core`, `@z-torrent/tracker`, and `@thaunknown/simple-peer` stay external so your bundler (Vite, Webpack, etc.) can tree-shake and dedupe. Configure Node polyfills in your bundler where needed (e.g. `vite-plugin-node-polyfills`).
+The main export (`@z-torrent/browser`) is **unbundled ESM**: dependencies such as `@z-torrent/core` and `@thaunknown/simple-peer` stay external so your bundler (Vite, Webpack, etc.) can tree-shake and dedupe. Configure Node polyfills in your bundler where needed (e.g. `vite-plugin-node-polyfills`).
 
 ```javascript
 import { ZTorrent } from '@z-torrent/browser'
@@ -66,7 +66,7 @@ Copy `node_modules/@z-torrent/browser/dist/sw.min.js` into your static/public di
 
 ### MIME and `<video>`
 
-Playback in `<video>` needs a correct `Content-Type` on the service worker response. Built-in overrides include Matroska (e.g. `.mkv` → `video/x-matroska`); see `@z-torrent/utils/streaming-mime`.
+Playback in `<video>` needs a correct `Content-Type` on the service worker response. Built-in overrides include Matroska (e.g. `.mkv` → `video/x-matroska`); see `@z-torrent/core/utils/streaming-mime`.
 
 ## Example (full flow)
 

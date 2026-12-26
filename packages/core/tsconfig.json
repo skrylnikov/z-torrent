@@ -4,9 +4,14 @@
     "rootDir": ".",
     "outDir": "dist",
     "skipLibCheck": true,
-    "lib": ["ESNext", "DOM"],
-    "noUncheckedIndexedAccess": false
+    "lib": ["ESNext", "DOM"]
   },
-  "include": ["src/**/*", "test/**/*", "types/**/*.d.ts"],
+  "include": [
+    "src/**/*",
+    "test/**/*",
+    "types/**/*.d.ts",
+    "../../types/rc4.d.ts",
+    "../../types/@thaunknown/simple-websocket.d.ts"
+  ],
   "exclude": ["node_modules", "dist"]
 }

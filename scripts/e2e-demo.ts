@@ -27,14 +27,14 @@ const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
 const ROOT = resolve(__dirname, '..')
 
-const TRACKER_PORT = parseInt(process.env.ZT_TRACKER_PORT ?? '9000', 10)
-const SEED_API_PORT = parseInt(process.env.ZT_SEED_API_PORT ?? '3001', 10)
-const SEED_HTTP_PORT = parseInt(process.env.ZT_SEED_HTTP_PORT ?? '8081', 10)
-const API_KEY = process.env.ZT_API_KEY ?? 'zt_e2e_test'
+const TRACKER_PORT = parseInt(process.env['ZT_TRACKER_PORT'] ?? '9000', 10)
+const SEED_API_PORT = parseInt(process.env['ZT_SEED_API_PORT'] ?? '3001', 10)
+const SEED_HTTP_PORT = parseInt(process.env['ZT_SEED_HTTP_PORT'] ?? '8081', 10)
+const API_KEY = process.env['ZT_API_KEY'] ?? 'zt_e2e_test'
 
 const SINTEL_WEB_DIR = resolve(ROOT, 'examples/sintel-web')
 const SINTEL_DIST_DIR = resolve(SINTEL_WEB_DIR, 'dist')
-const TRACKER_BIN = resolve(ROOT, 'packages/tracker/dist/bin/cmd.js')
+const TRACKER_BIN = resolve(ROOT, 'packages/node/dist/bin/tracker.js')
 
 let trackerProc: ChildProcess | null = null
 let seedProc: ChildProcess | null = null
@@ -117,11 +117,11 @@ async function main() {
   log('')
 
   log(`[2/8] Starting seed server (API :${SEED_API_PORT}, HTTP :${SEED_HTTP_PORT})...`)
-  seedProc = run(process.execPath, ['examples/seed-server/dist/index.js'], {
+  seedProc = run(process.execPath, ['apps/seed-server/dist/index.js'], {
     API_PORT: String(SEED_API_PORT),
     TORRENT_HTTP_PORT: String(SEED_HTTP_PORT),
-    TORRENT_DOWNLOAD_PATH: resolve(ROOT, 'examples/seed-server/downloads'),
-    DB_PATH: resolve(ROOT, 'examples/seed-server/data/e2e-deployments.db'),
+    TORRENT_DOWNLOAD_PATH: resolve(ROOT, 'apps/seed-server/downloads'),
+    DB_PATH: resolve(ROOT, 'apps/seed-server/data/e2e-deployments.db'),
     TORRENT_TRACKERS: `ws://localhost:${TRACKER_PORT}`,
     TORRENT_MAGNETS: '',
     API_KEYS: JSON.stringify([
@@ -153,16 +153,20 @@ async function main() {
   log('')
 
   log('[3/8] Starting web portal on port 5173...')
-  const PORTAL_DIR = resolve(ROOT, 'examples/web-portal')
-  portalProc = spawn('node', ['./node_modules/vite/bin/vite.js', '--host', '0.0.0.0', '--port', '5173'], {
-    cwd: PORTAL_DIR,
-    env: {
-      ...process.env,
-      BUN_CONFIG_ALLOW_NO_DASHBOARD: '1',
-      VITE_DEV_TRACKER: `ws://localhost:${TRACKER_PORT}`,
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
+  const PORTAL_DIR = resolve(ROOT, 'apps/web-portal')
+  portalProc = spawn(
+    'node',
+    ['./node_modules/vite/bin/vite.js', '--host', '0.0.0.0', '--port', '5173'],
+    {
+      cwd: PORTAL_DIR,
+      env: {
+        ...process.env,
+        BUN_CONFIG_ALLOW_NO_DASHBOARD: '1',
+        VITE_DEV_TRACKER: `ws://localhost:${TRACKER_PORT}`,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }
+  )
   portalProc.stdout?.on('data', (d: Buffer) => {
     for (const line of d.toString().split('\n')) {
       if (line.trim()) console.log(`  [portal] ${line.trim()}`)
@@ -194,7 +198,7 @@ async function main() {
   log('')
 
   log('[5/8] Publishing Sintel demo site...')
-  const { publish, pushToServer } = await import('../packages/publish/dist/index.js')
+  const { publish, pushToServer } = await import('../tools/publish/dist/index.js')
 
   const torrentOutputPath = resolve(ROOT, `/tmp/sintel-demo-${Date.now()}.torrent`)
 
@@ -203,7 +207,7 @@ async function main() {
     result = await publish(SINTEL_WEB_DIR, {
       trackers: [[`ws://localhost:${TRACKER_PORT}`]],
       output: torrentOutputPath,
-      onProgress: (p: any) => {
+      onProgress: (p) => {
         switch (p.phase) {
           case 'scanning':
             log('  Scanning directory...')
@@ -223,8 +227,8 @@ async function main() {
         }
       },
     })
-  } catch (err: any) {
-    log(`FAILED: ${err.message}`)
+  } catch (err) {
+    log(`FAILED: ${err instanceof Error ? err.message : String(err)}`)
     await cleanup()
     return
   }
@@ -237,14 +241,16 @@ async function main() {
   log('')
 
   log('[6/8] Copying site files to seed server downloads...')
-  const downloadsDir = resolve(ROOT, 'examples/seed-server/downloads')
+  const downloadsDir = resolve(ROOT, 'apps/seed-server/downloads')
   // WebTorrent stores a multi-file torrent under `<path>/<info.name>/`, so we
   // must mirror dist into `downloads/<infoHash>/<torrentName>/` for the
   // seed-server to find and verify the already-present bytes. Copying flat to
   // `downloads/<infoHash>/` leaves WebTorrent waiting for a download that never
   // starts (peers stay 0, status never reaches `seeding`).
   const torrentBuf = readFileSync(torrentOutputPath)
-  const torrentName = new TextDecoder().decode(bencode.decode(torrentBuf).info.name)
+  const torrentName = new TextDecoder().decode(
+    (bencode.decode(torrentBuf) as { info: { name: Uint8Array } }).info.name
+  )
   const torrentFilesDir = resolve(downloadsDir, result.infoHash, torrentName)
   mkdirSync(torrentFilesDir, { recursive: true })
   cpSync(SINTEL_DIST_DIR, torrentFilesDir, { recursive: true })
@@ -260,8 +266,8 @@ async function main() {
       result.manifest
     )
     log(`  Uploaded: ${publishRes.infoHash}`)
-  } catch (err: any) {
-    log(`  Upload failed: ${err.message}`)
+  } catch (err) {
+    log(`  Upload failed: ${err instanceof Error ? err.message : String(err)}`)
     await cleanup()
     return
   }
@@ -279,10 +285,10 @@ async function main() {
       })
       if (res.ok) {
         const status = (await res.json()) as Record<string, unknown>
-        const statusStr = String(status.status ?? 'unknown')
+        const statusStr = typeof status['status'] === 'string' ? status['status'] : 'unknown'
         const progress =
-          typeof status.progress === 'number' ? (status.progress * 100).toFixed(0) : '?'
-        const peers = status.peers ?? 0
+          typeof status['progress'] === 'number' ? (status['progress'] * 100).toFixed(0) : '?'
+        const peers = typeof status['peers'] === 'number' ? status['peers'] : 0
         process.stdout.write(`\r  Status: ${statusStr} (${progress}%) peers=${peers}`)
         if (statusStr === 'seeding') {
           seeded = true
@@ -309,11 +315,11 @@ async function main() {
       headers: { Authorization: `Bearer ${API_KEY}` },
     })
     const status = (await res.json()) as Record<string, unknown>
-    log(`  Status:  ${status.status}`)
-    log(`  Ready:  ${status.ready}`)
-    log(`  Peers:  ${status.peers ?? 0}`)
-  } catch (err: any) {
-    log(`  WARNING: Could not verify: ${err.message}`)
+    log(`  Status:  ${typeof status['status'] === 'string' ? status['status'] : 'unknown'}`)
+    log(`  Ready:  ${status['ready'] === true}`)
+    log(`  Peers:  ${typeof status['peers'] === 'number' ? status['peers'] : 0}`)
+  } catch (err) {
+    log(`  WARNING: Could not verify: ${err instanceof Error ? err.message : String(err)}`)
   }
   log('')
 
@@ -330,6 +336,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  log(`Fatal: ${err.message}`)
-  cleanup()
+  log(`Fatal: ${err instanceof Error ? err.message : String(err)}`)
+  return cleanup()
 })

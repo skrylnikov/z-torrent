@@ -29,8 +29,14 @@ pnpm run lint
 # Fix lint issues automatically
 pnpm run lint:fix
 
-# Format code with Prettier
+# Lint with type information after building workspace dependencies
+pnpm run lint:types
+
+# Format code with Oxfmt
 pnpm run format
+
+# Check formatting without modifying files
+pnpm run format:check
 
 # Clean all build artifacts
 pnpm run clean
@@ -69,7 +75,7 @@ pnpm exec vitest run test/node/
 
 ## Code Style Guidelines
 
-### Formatting (Prettier)
+### Formatting (Oxfmt)
 
 - **No semicolons** (`semi: false`)
 - **Single quotes** for strings (`singleQuote: true`)
@@ -172,7 +178,7 @@ Use the `debug` package with namespaces **`@z-torrent/<package>:<scope>`** (matc
 
 ```typescript
 import Debug from 'debug'
-const debug = Debug('@z-torrent/protocol:wire')
+const debug = Debug('@z-torrent/core:protocol:wire')
 
 // In methods
 this._debug('got handshake i=%s p=%s', infoHash, peerId)
@@ -195,27 +201,24 @@ In Node.js, enable with e.g. `DEBUG=@z-torrent/core:*` or `DEBUG=@z-torrent/*`. 
 - Use JSDoc for public APIs
 - Avoid inline comments that explain what code does; prefer self-documenting code
 
+## Rust and application layout
+
+- The root Cargo workspace builds apps/desktop, apps/server, crates/app-core and crates/extension-manager. Run cargo test --workspace --locked and cargo fmt --all --check at the root.
+- crates/engine and extensions retain separate Cargo lockfiles. Run their tests with --manifest-path. Use make -C native for the native builds. Language adapters live in bindings/, integration tests in tests/native/, benchmark runners and results in benchmarks/native/, and Blood in experiments/blood/.
+- apps/site is built with pnpm run build:site. apps/web-portal, apps/seed-server and apps/server/web share the root pnpm workspace and lockfile.
+- The extension catalog lives in extensions/catalog.json. Run python3 extensions/catalog.py to check it.
+
 ## Monorepo Structure
 
 ```
 packages/
-├── node/                 # Node.js client (@z-torrent/node)
-├── browser/              # Browser bundle (@z-torrent/browser)
-├── core/                 # Platform-agnostic core (@z-torrent/core)
-├── protocol/             # Wire protocol (@z-torrent/protocol)
-├── dht/                  # DHT (@z-torrent/dht)
-├── tracker/              # Tracker client/server (@z-torrent/tracker)
-├── lsd/                  # Local peer discovery (@z-torrent/lsd)
-├── discovery/            # Peer discovery (@z-torrent/discovery)
-├── parse/                # Parse torrent / magnet (@z-torrent/parse)
-├── create/               # Create torrent files (@z-torrent/create)
-├── magnet/               # Magnet URI (@z-torrent/magnet)
-├── merkle-tree/          # BEP 52 v2 merkle trees (@z-torrent/merkle-tree)
-├── ut-metadata/          # Metadata extension (@z-torrent/ut-metadata)
-├── ut-pex/               # Peer exchange (@z-torrent/ut-pex)
-├── utils/                # Shared utilities (@z-torrent/utils)
-├── fixtures/             # Test fixtures (@z-torrent/fixtures)
-└── ...                   # Other packages / examples
+├── core/                 # Shared engine, protocol, metainfo, tracker base and extensions
+├── node/                 # TCP/uTP, discovery, DHT, tracker server, creation and CLIs
+└── browser/              # WebRTC, WebSocket tracker client and service worker
+tools/
+├── publish/              # Site publishing CLI
+└── host-sdk/             # Portal SDK
+tests/fixtures/           # Private fixtures and metadata integration tests
 ```
 
 ## Testing
@@ -244,11 +247,9 @@ packages/
 
 ## Before Committing
 
-1. Run lint: `pnpm run lint`
-2. Fix any issues: `pnpm run lint:fix`
-3. Run tests: `pnpm run test`
-4. Build: `pnpm run build`
-5. Format code: `pnpm run format`
+1. Run `pnpm run format` and review any automated changes.
+2. Run `pnpm run check` for formatting, build, TypeScript and type-aware Oxlint checks.
+3. Run `pnpm run test`.
 
 ## Important Notes
 

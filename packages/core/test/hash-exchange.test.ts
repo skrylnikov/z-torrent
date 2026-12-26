@@ -2,7 +2,7 @@ import BitField from 'bitfield'
 import { arr2hex, concat } from 'uint8-util'
 import { expect, test } from 'vitest'
 
-import { BEP52_BLOCK_SIZE, buildFileV2Merkle, sha256Data } from '@z-torrent/merkle-tree'
+import { BEP52_BLOCK_SIZE, buildFileV2Merkle, sha256Data } from '@z-torrent/core/merkle-tree'
 
 import { hashResponse } from '../src/lib/hash-exchange.js'
 
@@ -40,7 +40,7 @@ test('leaf proofs use verified data and exclude inter-file padding', async () =>
   const request = { piecesRoot: piecesRoot!, baseLayer: 0, index: 2, length: 2, proofLayers: 1 }
   const reply = await hashResponse(source, request)
   expect(reply).toEqual(
-    concat([sha256Data(data.subarray(pieceLength)), new Uint8Array(32), pieceSubtreeRoots[0]])
+    concat([sha256Data(data.subarray(pieceLength)), new Uint8Array(32), pieceSubtreeRoots[0]!])
   )
   expect(await hashResponse(source, { ...request, index: 1 })).toBeNull()
   expect(await hashResponse(source, { ...request, proofLayers: 2 })).toBeNull()

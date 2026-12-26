@@ -1,18 +1,18 @@
 # Z-Torrent native engines
 
-Use [ztorrent-rust](https://crates.io/crates/ztorrent-rust) with Tokio, [@z-torrent/native](npm/loader/README.md) with Node.js or the [shared library and C header](https://github.com/skrylnikov/z-torrent/releases/tag/native-v0.1.1) with a host language. Keep the libraries in the same directory. The binary archives include the Rust engine with WebRTC support. Blood is a separate source-only experiment.
+Use [ztorrent-rust](https://crates.io/crates/ztorrent-rust) with Tokio, [@z-torrent/native](../bindings/node/loader/README.md) with Node.js or the [shared library and C header](https://github.com/skrylnikov/z-torrent/releases/tag/native-v0.1.2) with a host language. Keep the libraries in the same directory. The binary archives include the Rust engine with WebRTC support. Blood is a separate source-only experiment.
 
-The [Rust session API](SESSION.md) defaults to the [Z-Torrent engine](rust/src/session/native) for new sessions. It runs multiple v1, [v2 and hybrid](SESSION.md#bittorrent-v2-and-hybrid) torrents over TCP, uTP and opt-in [WebRTC](SESSION.md#browser-peers), discovers peers through DHT and trackers, retrieves magnet metadata, supports [Web Seeds and loopback HTTP playback](SESSION.md#web-seeds-and-http-playback) and streams verified ranges during downloads. See [wire extensions and TCP encryption](SESSION.md#wire-extensions-and-tcp-encryption) and [NAT-PMP](SESSION.md#nat-pmp) for session options. It includes a [Python binding](examples/session.py). The shared direct API described below supports WebRTC and optimized single-peer transfers.
+The [Rust session API](SESSION.md) defaults to the [Z-Torrent engine](../crates/engine/src/session/native) for new sessions. It runs multiple v1, [v2 and hybrid](SESSION.md#bittorrent-v2-and-hybrid) torrents over TCP, uTP and opt-in [WebRTC](SESSION.md#browser-peers), discovers peers through DHT and trackers, retrieves magnet metadata, supports [Web Seeds and loopback HTTP playback](SESSION.md#web-seeds-and-http-playback) and streams verified ranges during downloads. See [wire extensions and TCP encryption](SESSION.md#wire-extensions-and-tcp-encryption) and [NAT-PMP](SESSION.md#nat-pmp) for session options. It includes a [Python binding](../bindings/python/session.py). The shared direct API described below supports WebRTC and optimized single-peer transfers.
 
-The native session supports [piece priorities and adaptive read-ahead](SESSION.md#piece-selection-and-read-ahead). Choose [disk, bounded RAM or a host-provided piece store](SESSION.md#piece-stores). See the [streaming tests](test/streaming.py) for examples using the Python binding.
+The native session supports [piece priorities and adaptive read-ahead](SESSION.md#piece-selection-and-read-ahead). Choose [disk, bounded RAM or a host-provided piece store](SESSION.md#piece-stores). See the [streaming tests](../tests/native/streaming.py) for examples using the Python binding.
 
-Each of the two shared libraries embeds a single-peer BitTorrent transfer in a native application. It runs without a JS runtime. The host gives it a torrent, a peer ID, storage and either a TCP address or a WebTorrent tracker URL. [Rust](rust/src) and [Blood](blood) each implement metainfo, handshakes, signaling, block scheduling, verification and serving. Both use [io.cpp](rust/io.cpp) to adapt POSIX sockets and [libdatachannel](https://github.com/paullouisageneau/libdatachannel/tree/v0.24.2) to blocking reads and writes, including ICE gathering, channel callbacks and backpressure.
+Each of the two shared libraries embeds a single-peer BitTorrent transfer in a native application. It runs without a JS runtime. The host gives it a torrent, a peer ID, storage and either a TCP address or a WebTorrent tracker URL. [Rust](../crates/engine/src) and [Blood](../experiments/blood) each implement metainfo, handshakes, signaling, block scheduling, verification and serving. Both use [io.cpp](../crates/engine/io.cpp) to adapt POSIX sockets and [libdatachannel](https://github.com/paullouisageneau/libdatachannel/tree/v0.24.2) to blocking reads and writes, including ICE gathering, channel callbacks and backpressure.
 
 [Blood](https://blood-lang.org/) is pre-alpha and labels its cryptography unaudited. The Blood engine uses its SHA-1 and SHA-256 for protocol compatibility. Rust uses RustCrypto. Use trusted test data and isolated peers. The API and binary interface may change.
 
 ## Rust applications
 
-The [Rust crate](rust/README.md) exposes the async `Client` and `Torrent` API on the caller's Tokio runtime. A default Cargo build needs no libdatachannel or prior Makefile build. Use `python3 native/test/rust-package.py` from the repository root to verify the Cargo archive in a standalone consumer. The distribution plan is in [PUBLISHING.md](PUBLISHING.md).
+The [Rust crate](../crates/engine/README.md) exposes the async `Client` and `Torrent` API on the caller's Tokio runtime. A default Cargo build needs no libdatachannel or prior Makefile build. Use `python3 tests/native/rust-package.py` from the repository root to verify the Cargo archive in a standalone consumer. The distribution plan is in [PUBLISHING.md](PUBLISHING.md).
 
 ## Build
 
@@ -46,7 +46,7 @@ Use one implementation per client. Both expose the same basic `zt_*` interface. 
 | Rust | `libztorrent_rust.dylib` or `.so` | `ztorrent_rust.h` | `ZT_ENGINE=rust` |
 | Blood | `libztorrent.dylib` or `.so` | `ztorrent.h` | `ZT_ENGINE=blood` (default) |
 
-See [the C example](example.c) (define `ZT_RUST` for Rust) and [the Python ctypes bindings](test/abi.py). The library never retains a caller's buffers after a call. Pass byte slices as a pointer and a byte count, without a trailing NUL. Keep all input memory valid and immutable during calls. Give each writable buffer exclusive access without aliasing any other argument.
+See [the C example](../bindings/c/example.c) (define `ZT_RUST` for Rust) and [the Python ctypes bindings](../tests/native/abi.py). The library never retains a caller's buffers after a call. Pass byte slices as a pointer and a byte count, without a trailing NUL. Keep all input memory valid and immutable during calls. Give each writable buffer exclusive access without aliasing any other argument.
 
 1. Run blocking calls on a worker thread. Rust needs no thread registration. For Blood, call `blood_thread_enter()` once on entry and `blood_thread_leave()` on exit. Check `blood_last_trap_code()` immediately after each export, since a trap can also return zero. Discard the result on a trap.
 2. Call `zt_inspect` with the raw torrent and a 20-byte output buffer. It returns the payload length or zero on rejection. The identifier is SHA-1 of the original info dictionary for v1 and hybrid, or the first 20 bytes of SHA-256 for v2. Apply an application size limit before allocating storage.
@@ -64,7 +64,7 @@ Transfer results are 0 for completion, -1 for invalid arguments or metainfo, -2 
 
 ### Reusing a Rust seed
 
-For repeated uploads, the Rust library can keep a private verified snapshot. See `serve_file` in [example.c](example.c).
+For repeated uploads, the Rust library can keep a private verified snapshot. See `serve_file` in [example.c](../bindings/c/example.c).
 
 1. Call `zt_seed_open` before accepting peers. Supply the metainfo, a trusted local path to a regular file containing the flat payload in torrent order, a maximum payload size in bytes and an output pointer. The library rejects oversized or incorrectly sized inputs with -1. It reads and verifies the entire file once. On error the output is null.
 2. Call `zt_seed_serve` for each connected TCP or WebRTC peer. Multiple workers can share the snapshot with a separate connection per worker. Close each connection with `zt_close`. Changes to the file after preparation do not change the snapshot.
@@ -76,7 +76,7 @@ Both Rust paths check seeds of at least 8 MiB using up to four threads including
 
 Every Rust download starts by verifying pieces on the receiving thread. For payloads of at least 8 MiB with multiple pieces of at least 16 KiB, the receiver measures time spent verifying pieces relative to elapsed time. It can start up to three workers per download, capped at one fewer than the available logical CPUs. Smaller transfers and single-core hosts verify inline. If a thread cannot start, the receiver keeps its current workers and lowers the cap for that download.
 
-The [controller](rust/src/adaptive.rs) samples after 2 MiB of verified data or 64 ms, at piece boundaries. It allows 32 ms to observe the initial traffic burst, shortened to 4 ms if verification occupies at least 55% of the interval. The sum of check durations can exceed wall time when workers run concurrently. Growth thresholds are 0.20, 0.65 and 1.30 times the elapsed time. Lower thresholds of 0.10, 0.40 and 0.95 and a 250 ms quiet period prevent frequent changes around a boundary. The receiver drains pending results before resizing. A completely idle socket triggers no new samples until more pieces arrive.
+The [controller](../crates/engine/src/adaptive.rs) samples after 2 MiB of verified data or 64 ms, at piece boundaries. It allows 32 ms to observe the initial traffic burst, shortened to 4 ms if verification occupies at least 55% of the interval. The sum of check durations can exceed wall time when workers run concurrently. Growth thresholds are 0.20, 0.65 and 1.30 times the elapsed time. Lower thresholds of 0.10, 0.40 and 0.95 and a 250 ms quiet period prevent frequent changes around a boundary. The receiver drains pending results before resizing. A completely idle socket triggers no new samples until more pieces arrive.
 
 The workers borrow completed pieces from the caller's output buffer. Each queue holds up to 16 references, targeting 2 MiB of pending data per worker with at least one piece per queue. The client sends `HAVE` in order after successful checks and waits for every check before reporting success. All workers finish before the C call returns, including on failure.
 
@@ -102,6 +102,6 @@ make -C native test
 make -C native bench-memory
 ```
 
-`check` runs the Rust controller tests, compiles the C example for syntax and exercises both libraries from Python 3, including corrupt data, truncated messages, reordered blocks and a modified v2 layer. It sets the library search path for the Cargo test binary to include `native/dist`. `test` adds [15 transfers](test/interop.mjs) per library against the workspace clients, with local TCP or an actual Chromium data channel and WebSocket tracker. The Python process calls the shared library. JS runs the independent peer and test infrastructure. The receiver checks the full random payload including a short final block.
+`check` runs the Rust controller tests, compiles the C example for syntax and exercises both libraries from Python 3, including corrupt data, truncated messages, reordered blocks and a modified v2 layer. It sets the library search path for the Cargo test binary to include `native/dist`. `test` adds [15 transfers](../tests/native/interop.mjs) per library against the workspace clients, with local TCP or an actual Chromium data channel and WebSocket tracker. The Python process calls the shared library. JS runs the independent peer and test infrastructure. The receiver checks the full random payload including a short final block.
 
-See [benchmarks and results](bench/README.md) for the six-engine TCP comparison, optional dependencies, mixed-engine runs, and the separate in-memory TCP and WebRTC tests.
+See [benchmarks and results](../benchmarks/native/README.md) for the six-engine TCP comparison, optional dependencies, mixed-engine runs, and the separate in-memory TCP and WebRTC tests.

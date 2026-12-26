@@ -1,0 +1,31 @@
+{
+  "name": "seed-server",
+  "private": true,
+  "type": "module",
+  "version": "0.0.1",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.test.json",
+    "test": "vitest run",
+    "dev": "tsx watch src/index.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.13",
+    "@z-torrent/core": "workspace:*",
+    "@z-torrent/node": "workspace:*",
+    "dotenv": "^16.4.5",
+    "prettier-bytes": "^1.0.0",
+    "utp-native": "^2.5.3",
+    "webrtc-polyfill": "^1.1.5"
+  },
+  "devDependencies": {
+    "typescript": "catalog:"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}

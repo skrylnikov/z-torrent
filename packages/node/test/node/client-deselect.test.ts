@@ -52,18 +52,18 @@ function setupClient({
 
             Promise.all([
               new Promise<void>((res) =>
-                client1.destroy((err) => {
+                client1.destroy((err?: Error | null) => {
                   if (err) reject(err)
                   res()
                 })
               ),
               new Promise<void>((res) =>
-                client2.destroy((err) => {
+                client2.destroy((err?: Error | null) => {
                   if (err) reject(err)
                   res()
                 })
               ),
-            ]).then(() => resolve())
+            ]).then(() => resolve(), reject)
           })
         })
       }
@@ -80,7 +80,7 @@ function assertRangesEqual(
   expected.sort((a, b) => a[0] - b[0])
 
   for (let i = 0; i < expected.length; i++) {
-    const actualRange = [sorted[i].from, sorted[i].to]
+    const actualRange = [sorted[i]!.from, sorted[i]!.to]
     const expectedRange = expected[i]
     expect(actualRange).toEqual(expectedRange)
   }

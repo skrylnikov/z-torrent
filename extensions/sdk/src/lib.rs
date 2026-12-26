@@ -1,7 +1,7 @@
 //! ABI v1 for JSON guests. Each request runs in a fresh Wasm instance.
 pub use serde_json;
 pub mod metrics;
-mod panel;
+pub mod panel;
 pub mod sidebar;
 pub use panel::{Panel, Row};
 

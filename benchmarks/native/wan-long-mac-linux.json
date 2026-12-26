@@ -1,0 +1,68 @@
+{
+  "transport": "TCP over OpenSSH reverse forward",
+  "bytes": 25165841,
+  "sha256": "3d3fec74aef0e5dc41499689550890bb9a1f86f45ad769a37465b53ebe0f9e6c",
+  "samples": [
+    {
+      "seconds": 2.782093972025905,
+      "first_ms": 84.87676799995825,
+      "mode": "tcp",
+      "round": 1,
+      "mbps": 72.36517889918544
+    },
+    {
+      "seconds": 2.757583528989926,
+      "first_ms": 221.5711930184625,
+      "received_bytes": 25165841,
+      "memory": {
+        "active_bytes": 0,
+        "buffer_limit": 67108864,
+        "cache_bytes": 65536,
+        "cache_limit": 8388608,
+        "evictions": 0,
+        "hits": 0,
+        "idle_bytes": 2359313,
+        "misses": 1,
+        "peak_active_bytes": 2359296,
+        "waits": 0
+      },
+      "mode": "piece-256",
+      "round": 1,
+      "mbps": 73.00838791771572
+    },
+    {
+      "seconds": 4.266743013984524,
+      "first_ms": 854.6556119690649,
+      "received_bytes": 25165841,
+      "memory": {
+        "active_bytes": 0,
+        "buffer_limit": 67108864,
+        "cache_bytes": 65536,
+        "cache_limit": 8388608,
+        "evictions": 0,
+        "hits": 0,
+        "idle_bytes": 8388608,
+        "misses": 1,
+        "peak_active_bytes": 8388608,
+        "waits": 0
+      },
+      "mode": "piece-4096",
+      "round": 1,
+      "mbps": 47.18510754928027
+    }
+  ],
+  "rtt_ms": [
+    [
+      88.9248019666411,
+      44.75027299486101,
+      44.429656001739204,
+      45.20718601997942,
+      45.33967102179304,
+      45.391049003228545,
+      45.963504002429545,
+      44.790045998524874,
+      45.14919698704034,
+      44.368100992869586
+    ]
+  ]
+}

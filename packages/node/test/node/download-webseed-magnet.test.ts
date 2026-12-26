@@ -1,3 +1,5 @@
+import type { Torrent } from '@z-torrent/core'
+import { listeningPort } from '../common.js'
 import http from 'http'
 import path from 'path'
 import finalhandler from 'finalhandler'
@@ -14,8 +16,8 @@ test('Download using webseed (via magnet uri)', async () => {
     const done = finalhandler(req, res)
     serve(req, res, done)
   })
-  let client1: any
-  let client2: any
+  let client1: ZTorrent
+  let client2: ZTorrent
 
   httpServer.on('error', (err) => {
     throw err
@@ -50,16 +52,16 @@ test('Download using webseed (via magnet uri)', async () => {
             if (gotTorrent && gotListening) cb(null)
           }
 
-          client1.on('torrent', (torrent: any) => {
+          client1.on('torrent', (torrent: Torrent) => {
             expect(torrent.name).toBe('Leaves of Grass by Walt Whitman.epub')
-            expect(torrent.files.map((f: any) => f.name)).toEqual([
+            expect(torrent.files.map((f) => f.name)).toEqual([
               'Leaves of Grass by Walt Whitman.epub',
             ])
             gotTorrent = true
             maybeDone()
           })
 
-          const torrent = client1.add(fixtures.leaves.parsedTorrent, {
+          const torrent = client1.add(fixtures.leaves.parsedTorrent!, {
             store: MemoryChunkStore,
           })
 
@@ -85,10 +87,10 @@ test('Download using webseed (via magnet uri)', async () => {
             throw err
           })
 
-          const webSeedUrl = `http://localhost:${(httpServer.address() as any).port}/${fixtures.leaves.parsedTorrent.name}`
+          const webSeedUrl = `http://localhost:${listeningPort(httpServer)}/${fixtures.leaves.parsedTorrent!.name}`
           const magnetURI = `${fixtures.leaves.magnetURI}&ws=${encodeURIComponent(webSeedUrl)}`
 
-          client2.on('torrent', async (torrent: any) => {
+          client2.on('torrent', async (torrent: Torrent) => {
             let gotBuffer = false
             let torrentDone = false
             function maybeDone() {
@@ -114,7 +116,7 @@ test('Download using webseed (via magnet uri)', async () => {
 
           const torrent = client2.add(magnetURI, { store: MemoryChunkStore })
           torrent.on('infoHash', () => {
-            torrent.addPeer(`127.0.0.1:${client1.address().port}`)
+            torrent.addPeer(`127.0.0.1:${client1.torrentPort}`)
           })
         },
       ],
@@ -123,10 +125,10 @@ test('Download using webseed (via magnet uri)', async () => {
           reject(err)
           return
         }
-        client1.destroy((err) => {
+        client1.destroy((err?: Error | null) => {
           if (err) reject(err)
         })
-        client2.destroy((err) => {
+        client2.destroy((err?: Error | null) => {
           if (err) reject(err)
         })
         httpServer.close(() => {

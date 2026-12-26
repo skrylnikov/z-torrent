@@ -1,0 +1,276 @@
+{
+  "bytes": 536870929,
+  "piece_kib": 256,
+  "samples": [
+    {
+      "seeds": 4,
+      "connected_at_finish": 2,
+      "mib_s": 1340.1449065363024,
+      "receiver_ms_mib": 1.1308319954422406,
+      "extra_bytes": 0,
+      "peak_active_bytes": 11534336,
+      "waits": 0,
+      "contributors": 4
+    },
+    {
+      "seeds": 16,
+      "connected_at_finish": 15,
+      "mib_s": 1279.1183827845637,
+      "receiver_ms_mib": 1.2780995689040182,
+      "extra_bytes": 0,
+      "peak_active_bytes": 46399488,
+      "waits": 0,
+      "contributors": 16
+    },
+    {
+      "seeds": 1,
+      "connected_at_finish": 1,
+      "mib_s": 1215.5310597730997,
+      "receiver_ms_mib": 1.0094550461606395,
+      "extra_bytes": 0,
+      "peak_active_bytes": 5767168,
+      "waits": 0,
+      "contributors": 1
+    },
+    {
+      "seeds": 16,
+      "connected_at_finish": 14,
+      "mib_s": 1845.2625989613894,
+      "receiver_ms_mib": 1.2178007426883792,
+      "extra_bytes": 0,
+      "peak_active_bytes": 39583744,
+      "waits": 0,
+      "contributors": 16
+    },
+    {
+      "seeds": 1,
+      "connected_at_finish": 1,
+      "mib_s": 1986.8189559898,
+      "receiver_ms_mib": 0.8692616912248569,
+      "extra_bytes": 0,
+      "peak_active_bytes": 4456448,
+      "waits": 0,
+      "contributors": 1
+    },
+    {
+      "seeds": 4,
+      "connected_at_finish": 2,
+      "mib_s": 2401.1162165161186,
+      "receiver_ms_mib": 1.0647382475350995,
+      "extra_bytes": 0,
+      "peak_active_bytes": 12320768,
+      "waits": 0,
+      "contributors": 4
+    },
+    {
+      "seeds": 1,
+      "connected_at_finish": 1,
+      "mib_s": 2965.037124583233,
+      "receiver_ms_mib": 0.7814101315066723,
+      "extra_bytes": 0,
+      "peak_active_bytes": 3670016,
+      "waits": 0,
+      "contributors": 1
+    },
+    {
+      "seeds": 4,
+      "connected_at_finish": 3,
+      "mib_s": 2211.3284091701667,
+      "receiver_ms_mib": 0.957320282186487,
+      "extra_bytes": 0,
+      "peak_active_bytes": 11796480,
+      "waits": 0,
+      "contributors": 4
+    },
+    {
+      "seeds": 16,
+      "connected_at_finish": 16,
+      "mib_s": 1876.6804097846518,
+      "receiver_ms_mib": 1.0580507477468575,
+      "extra_bytes": 0,
+      "peak_active_bytes": 31981568,
+      "waits": 0,
+      "contributors": 16
+    },
+    {
+      "seeds": 4,
+      "connected_at_finish": 3,
+      "mib_s": 721.0701224445172,
+      "receiver_ms_mib": 1.00333785885434,
+      "extra_bytes": 0,
+      "peak_active_bytes": 11534336,
+      "waits": 0,
+      "contributors": 4
+    },
+    {
+      "seeds": 16,
+      "connected_at_finish": 14,
+      "mib_s": 752.2191717540717,
+      "receiver_ms_mib": 1.1582577758238057,
+      "extra_bytes": 0,
+      "peak_active_bytes": 37224448,
+      "waits": 0,
+      "contributors": 16
+    },
+    {
+      "seeds": 1,
+      "connected_at_finish": 1,
+      "mib_s": 2049.0847187727773,
+      "receiver_ms_mib": 0.8390917703051864,
+      "extra_bytes": 0,
+      "peak_active_bytes": 4194304,
+      "waits": 0,
+      "contributors": 1
+    },
+    {
+      "seeds": 16,
+      "connected_at_finish": 16,
+      "mib_s": 1867.0130649093755,
+      "receiver_ms_mib": 1.2680487879722762,
+      "extra_bytes": 0,
+      "peak_active_bytes": 41156608,
+      "waits": 0,
+      "contributors": 16
+    },
+    {
+      "seeds": 1,
+      "connected_at_finish": 0,
+      "mib_s": 622.0937008391884,
+      "receiver_ms_mib": 1.0445585606740886,
+      "extra_bytes": 0,
+      "peak_active_bytes": 6291456,
+      "waits": 0,
+      "contributors": 1
+    },
+    {
+      "seeds": 4,
+      "connected_at_finish": 3,
+      "mib_s": 1251.262709014714,
+      "receiver_ms_mib": 1.1287890267569285,
+      "extra_bytes": 0,
+      "peak_active_bytes": 11796480,
+      "waits": 0,
+      "contributors": 4
+    },
+    {
+      "seeds": 1,
+      "connected_at_finish": 1,
+      "mib_s": 2096.6664868491503,
+      "receiver_ms_mib": 0.8395507546656493,
+      "extra_bytes": 0,
+      "peak_active_bytes": 4718592,
+      "waits": 0,
+      "contributors": 1
+    },
+    {
+      "seeds": 4,
+      "connected_at_finish": 4,
+      "mib_s": 1473.5748145482796,
+      "receiver_ms_mib": 0.9075663775119376,
+      "extra_bytes": 0,
+      "peak_active_bytes": 12058624,
+      "waits": 0,
+      "contributors": 4
+    },
+    {
+      "seeds": 16,
+      "connected_at_finish": 14,
+      "mib_s": 2467.0191535383356,
+      "receiver_ms_mib": 1.1023573869688945,
+      "extra_bytes": 0,
+      "peak_active_bytes": 23855104,
+      "waits": 0,
+      "contributors": 16
+    },
+    {
+      "seeds": 4,
+      "connected_at_finish": 3,
+      "mib_s": 3062.732268743346,
+      "receiver_ms_mib": 0.9979491871499736,
+      "extra_bytes": 0,
+      "peak_active_bytes": 10747904,
+      "waits": 0,
+      "contributors": 4
+    },
+    {
+      "seeds": 16,
+      "connected_at_finish": 16,
+      "mib_s": 2159.5574017887448,
+      "receiver_ms_mib": 1.1193495739308326,
+      "extra_bytes": 0,
+      "peak_active_bytes": 37748736,
+      "waits": 0,
+      "contributors": 16
+    },
+    {
+      "seeds": 1,
+      "connected_at_finish": 1,
+      "mib_s": 2349.1011941530855,
+      "receiver_ms_mib": 0.7756640379386239,
+      "extra_bytes": 0,
+      "peak_active_bytes": 3932160,
+      "waits": 0,
+      "contributors": 1
+    },
+    {
+      "seeds": 16,
+      "connected_at_finish": 16,
+      "mib_s": 3384.0808815806217,
+      "receiver_ms_mib": 1.0843339500395985,
+      "extra_bytes": 0,
+      "peak_active_bytes": 25690112,
+      "waits": 0,
+      "contributors": 16
+    },
+    {
+      "seeds": 1,
+      "connected_at_finish": 1,
+      "mib_s": 2784.3578304973285,
+      "receiver_ms_mib": 0.8315780986681025,
+      "extra_bytes": 0,
+      "peak_active_bytes": 4194304,
+      "waits": 0,
+      "contributors": 1
+    },
+    {
+      "seeds": 4,
+      "connected_at_finish": 3,
+      "mib_s": 3159.6901955101725,
+      "receiver_ms_mib": 0.9515761417433752,
+      "extra_bytes": 0,
+      "peak_active_bytes": 8650752,
+      "waits": 0,
+      "contributors": 4
+    },
+    {
+      "seeds": 1,
+      "connected_at_finish": 1,
+      "mib_s": 3388.456523812668,
+      "receiver_ms_mib": 0.7629843508401298,
+      "extra_bytes": 0,
+      "peak_active_bytes": 3932160,
+      "waits": 0,
+      "contributors": 1
+    },
+    {
+      "seeds": 4,
+      "connected_at_finish": 2,
+      "mib_s": 3248.6803988875695,
+      "receiver_ms_mib": 1.0000155933345418,
+      "extra_bytes": 0,
+      "peak_active_bytes": 9437184,
+      "waits": 0,
+      "contributors": 4
+    },
+    {
+      "seeds": 16,
+      "connected_at_finish": 16,
+      "mib_s": 2798.7956480950784,
+      "receiver_ms_mib": 1.14780855740468,
+      "extra_bytes": 0,
+      "peak_active_bytes": 48234496,
+      "waits": 0,
+      "contributors": 16
+    }
+  ]
+}

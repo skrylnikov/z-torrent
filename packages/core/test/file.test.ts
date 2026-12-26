@@ -65,8 +65,8 @@ test('done files return an async iterable directly', () => {
 
   const iterable = file[Symbol.asyncIterator]()
 
-  expect(typeof (iterable as any).then).toBe('undefined')
-  expect(typeof (iterable as any)[Symbol.asyncIterator]).toBe('function')
+  expect(iterable).not.toHaveProperty('then')
+  expect(typeof iterable[Symbol.asyncIterator]).toBe('function')
 })
 
 test('done files still create a stream', () => {
@@ -79,4 +79,31 @@ test('done files still create a stream', () => {
   file.done = true
 
   expect(file.stream()).toBeInstanceOf(ReadableStream)
+})
+
+test('playback windows follow the reader and release both ranges on seek', async () => {
+  const ranges: string[] = []
+  const torrent = createTorrent()
+  Object.assign(torrent, { playbackBps: 4, bitfield: { get: () => true } })
+  torrent.selectStreamPieces = (start, end, near) => {
+    ranges.push(`${start}-${end}-${!!near}`)
+  }
+  torrent.deselectStreamPieces = (start, end) => {
+    ranges.push(`remove ${start}-${end}`)
+  }
+  const file = new File(torrent, { name: 'video', path: 'video', length: 400, offset: 0 })
+  const reader = file[Symbol.asyncIterator]({ start: 5 })[Symbol.asyncIterator]()
+  await reader.next()
+  await reader.next()
+  await reader.return?.()
+  expect(ranges).toEqual([
+    '1-11-true',
+    '12-61-false',
+    'remove 1-11',
+    'remove 12-61',
+    '2-11-true',
+    '12-61-false',
+    'remove 2-11',
+    'remove 12-61',
+  ])
 })

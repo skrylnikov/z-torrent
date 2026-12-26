@@ -103,7 +103,7 @@ This requires generating a nonce per-request and injecting it into HTML response
 
 ## Content Integrity
 
-Torrent content is verified by its info hash (SHA-1 for v1, SHA-256 for v2). The BEP 52 Merkle tree extension (used in `@z-torrent/merkle-tree`) provides per-piece integrity verification. This means:
+Torrent content is verified by its info hash (SHA-1 for v1, SHA-256 for v2). The BEP 52 Merkle tree extension (used in `@z-torrent/core/merkle-tree`) provides per-piece integrity verification. This means:
 
 - A malicious peer cannot serve tampered content without the client detecting the hash mismatch
 - The info hash uniquely identifies the exact content of the torrent

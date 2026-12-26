@@ -25,7 +25,7 @@ Prerequisites: existing z-torrent monorepo with working browser client, Service 
 | 1.7  | SPA fallback routing                        | `packages/core/src/lib/server-base.ts`                              | If manifest `type === 'spa'` and no file matches, serve `routing.fallback` (default: `index.html`)                  |
 | 1.8  | Increase SW stream timeout                  | `packages/browser/src/lib/worker-server.ts:104-109`                 | Change from 5s to 30s for non-document requests                                                                     |
 | 1.9  | Verify MIME coverage in SW                  | `packages/browser/src/lib/worker-server.ts:79`                      | Confirm `BrowserServer` returns correct Content-Type for `.css`, `.js`, `.woff2`, `.svg`, `.wasm`, `.avif`, `.webp` |
-| 1.10 | Define `ZTManifest` type                    | `packages/core/src/types.ts` or new `packages/publish/src/types.ts` | TypeScript interface for `zt-manifest.json` (see `docs/manifest.md`)                                                |
+| 1.10 | Define `ZTManifest` type                    | `packages/core/src/types.ts` or new `tools/publish/src/types.ts` | TypeScript interface for `zt-manifest.json` (see `docs/manifest.md`)                                                |
 
 ### Verification
 
@@ -48,19 +48,19 @@ None — purely modifying existing packages.
 
 | #   | Task                          | File(s)                                             | Description                                                                                            |
 | --- | ----------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| 2.1 | Scaffold `packages/publish/`  | `package.json`, `tsconfig.json`, `tsdown.config.ts` | New workspace package with `@z-torrent/create` and `@z-torrent/parse` deps                             |
+| 2.1 | Scaffold `tools/publish/`  | `package.json`, `tsconfig.json`, `tsdown.config.ts` | New workspace package with `@z-torrent/node/create` and `@z-torrent/core/parse` deps                             |
 | 2.2 | Config loader                 | `src/config.ts`                                     | Load `z-torrent.config.json` (or `.ts`/`.js`/`.mjs`), resolve `$ENV_VAR` placeholders, validate schema |
 | 2.3 | Manifest generator            | `src/manifest.ts`                                   | Build `zt-manifest.json` from config, add `_meta` (timestamp, version, size, file count)               |
-| 2.4 | Torrent creation wrapper      | `src/torrent.ts`                                    | Wrap `@z-torrent/create` with auto piece-length calculation, tracker list, `createdBy` tag             |
+| 2.4 | Torrent creation wrapper      | `src/torrent.ts`                                    | Wrap `@z-torrent/node/create` with auto piece-length calculation, tracker list, `createdBy` tag             |
 | 2.5 | Core `publish()` function     | `src/index.ts`                                      | Orchestrate: scan dir → generate manifest → write manifest to dir → create torrent → clean up manifest |
 | 2.6 | CLI entry point               | `src/cli.ts`                                        | `parseArgs` for `--dir`, `--config`, `--output`, `--dry-run`, `--verbose`, `--help`                    |
 | 2.7 | Type definitions              | `src/types.ts`                                      | `PublishConfig`, `PublishResult`, `PublishProgress` types                                              |
 | 2.8 | Seed server API client (stub) | `src/server.ts`                                     | `pushToServer()` and `waitForReady()` — functional but only used when `--server` is provided           |
-| 2.9 | Add to root workspace         | `package.json` (root)                               | Add `packages/publish` to workspace globs if needed                                                    |
+| 2.9 | Add to root workspace         | `package.json` (root)                               | Add `tools/publish` to workspace globs if needed                                                    |
 
 ### Verification
 
-- Run `pnpm run build` in `packages/publish/` — compiles without errors
+- Run `pnpm run build` in `tools/publish/` — compiles without errors
 - `z-torrent-publish --dry-run --dir examples/sintel-landing/dist` produces a valid `.torrent` file
 - Output `.torrent` contains `zt-manifest.json` in file list
 - `parseTorrent()` on the output returns expected infoHash, file list, tracker list
@@ -79,7 +79,7 @@ Phase 1 (for `ZTManifest` type definition) — but can be developed in parallel 
 
 | #    | Task                                                        | File(s)                            | Description                                                                                                                         |
 | ---- | ----------------------------------------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| 3.1  | Rename `examples/torrent-backup/` → `examples/seed-server/` | Directory rename                   | Update all references in `package.json`, Docker files, root workspace config                                                        |
+| 3.1  | Rename `examples/torrent-backup/` → `apps/seed-server/` | Directory rename                   | Update all references in `package.json`, Docker files, root workspace config                                                        |
 | 3.2  | Add SQLite database                                         | `src/storage/db.ts`                | Initialize `node:sqlite`, create `deployments` table (see `docs/seed-server.md` schema)                                              |
 | 3.3  | Config parsing for API keys                                 | `src/config.ts`                    | Parse `API_KEYS` env var (JSON array), new env vars (`API_PORT`, `DB_PATH`, `MAX_TOTAL_STORAGE`, `DEFAULT_TTL`, `CLEANUP_INTERVAL`) |
 | 3.4  | Auth middleware                                             | `src/api/middleware/auth.ts`       | Extract `Bearer` token from `Authorization` header, look up in API keys config                                                      |
@@ -120,7 +120,7 @@ Phase 2 (publish CLI produces the `.torrent` + manifest that the API consumes). 
 
 | #    | Task                            | File(s)                                                         | Description                                                                         |
 | ---- | ------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| 4.1  | Scaffold `examples/web-portal/` | `package.json`, `vite.config.ts`, `tsconfig.json`, `index.html` | Vite + Svelte 5, `@z-torrent/browser` dep, `zTorrentSW()` plugin                    |
+| 4.1  | Scaffold `apps/web-portal/` | `package.json`, `vite.config.ts`, `tsconfig.json`, `index.html` | Vite + Svelte 5, `@z-torrent/browser` dep, `zTorrentSW()` plugin                    |
 | 4.2  | URL parser                      | `src/lib/url.ts`                                                | Extract infoHash + subpath from URL pathname                                        |
 | 4.3  | Torrent loader                  | `src/lib/torrent-loader.ts`                                     | Singleton ZTorrent client, SW registration, `loadTorrent()` with progress callbacks |
 | 4.4  | Manifest parser                 | `src/lib/manifest.ts`                                           | Parse and validate `zt-manifest.json` from torrent files                            |
@@ -161,12 +161,12 @@ Phase 1 (hosting mode in server-base), Phase 3 (seed server must be running to s
 | 5.1 | Create Sintel demo site                    | `examples/sintel-web/`                              | Simple static HTML page: Sintel poster image, title, description, link to video. Build output < 1MB |
 | 5.2 | Add `z-torrent.config.json` to Sintel demo | `examples/sintel-web/z-torrent.config.json`         | Config for publish CLI                                                                              |
 | 5.3 | Publish Sintel demo to seed server         | Manual / CI                                         | Run `z-torrent-publish` against a running seed server, capture the output URL                       |
-| 5.4 | Wire publish CLI to seed server            | `packages/publish/src/server.ts`                    | Complete `pushToServer()` and `waitForReady()` with actual HTTP calls                               |
-| 5.5 | Add web seed URL to torrent                | `packages/publish/src/torrent.ts`                   | Include seed server HTTP URL in torrent `urlList` for fast first load                               |
-| 5.6 | Add example links to portal landing        | `examples/web-portal/src/components/Landing.svelte` | Sintel demo link with real infoHash                                                                 |
+| 5.4 | Wire publish CLI to seed server            | `tools/publish/src/server.ts`                    | Complete `pushToServer()` and `waitForReady()` with actual HTTP calls                               |
+| 5.5 | Add web seed URL to torrent                | `tools/publish/src/torrent.ts`                   | Include seed server HTTP URL in torrent `urlList` for fast first load                               |
+| 5.6 | Add example links to portal landing        | `apps/web-portal/src/components/Landing.svelte` | Sintel demo link with real infoHash                                                                 |
 | 5.7 | End-to-end test script                     | `scripts/e2e-test.sh` or `test/e2e/`                | Start seed server → publish site → start portal → verify loading via headless browser or HTTP check |
 | 5.8 | Docker compose for full stack              | `docker-compose.yml` (root or `examples/`)          | Seed server + portal + tracker in a single compose file                                             |
-| 5.9 | Update seed server Docker image            | `examples/seed-server/Dockerfile`                   | Ensure API port exposed, data volume mounted                                                        |
+| 5.9 | Update seed server Docker image            | `apps/seed-server/Dockerfile`                   | Ensure API port exposed, data volume mounted                                                        |
 
 ### Verification
 
@@ -196,8 +196,8 @@ Phases 1–4 completed.
 | 6.5  | Piece prioritization from manifest | `packages/core/` or portal                       | Use manifest `priority` patterns to prioritize downloading critical files first (HTML, CSS, JS before images) |
 | 6.6  | Mobile optimizations               | Portal + core                                    | Limit `maxConns` on mobile, prefer web seed over P2P, detect `navigator.connection`                           |
 | 6.7  | Error recovery and retry           | Portal + SW                                      | Retry on piece failure, "no peers" notification with retry, SW crash recovery                                 |
-| 6.8  | Publish-time validation            | `packages/publish/src/index.ts`                  | Validate entry file exists, check for forbidden file types, warn on root-relative paths                       |
-| 6.9  | Content validation on seed server  | `examples/seed-server/src/api/routes/publish.ts` | Basic checks: entry file exists in torrent, manifest valid, no suspicious patterns                            |
+| 6.8  | Publish-time validation            | `tools/publish/src/index.ts`                  | Validate entry file exists, check for forbidden file types, warn on root-relative paths                       |
+| 6.9  | Content validation on seed server  | `apps/seed-server/src/api/routes/publish.ts` | Basic checks: entry file exists in torrent, manifest valid, no suspicious patterns                            |
 | 6.10 | IndexedDB chunk store              | `packages/browser/` or portal                    | Replace `MemoryChunkStore` with IndexedDB-backed store for large sites (reduces RAM)                          |
 | 6.11 | Loading UX polish                  | Portal components                                | Skeleton states, smooth transitions, error illustrations                                                      |
 | 6.12 | Security documentation             | `docs/security.md`                               | Document same-origin XSS risk, mitigation strategies, future SharedWorker plan                                |
@@ -249,17 +249,17 @@ video.src = url    ──HTTP request──► Service Worker
 
 | #   | Task                          | File(s)                                                             | Description                                                                                                                                                                                                           |
 | --- | ----------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 7.1 | Scaffold `packages/host-sdk/` | `package.json`, `tsconfig.json`, `tsdown.config.ts`, `src/index.ts` | New workspace package `@z-torrent/host-sdk`. Standalone IIFE bundle (`z-torrent-host-sdk.min.js`) that sets `window.ZTorrentHost`. ~50 lines of source.                                                               |
-| 7.2 | PostMessage protocol          | `packages/host-sdk/src/index.ts`                                    | Implement `ZTorrentHost.add(magnetURI, opts?)` → `Promise<{ files: Record<string, string> }>`. Messages: `z-torrent:add-torrent`, `z-torrent:torrent-added`, `z-torrent:torrent-progress`, `z-torrent:torrent-error`. |
-| 7.3 | Export portal client accessor | `examples/web-portal/src/lib/torrent-loader.ts`                     | Export `getClient()` so `Viewer.svelte` can use it for SDK message handling.                                                                                                                                          |
-| 7.4 | Web-portal message handler    | `examples/web-portal/src/components/Viewer.svelte`                  | Listen for `message` events. On `z-torrent:add-torrent`: call `client.add()`, wait for metadata, collect file URLs (`/z-torrent/<hash>/<path>`), post back. Send progress updates periodically.                       |
+| 7.1 | Scaffold `tools/host-sdk/` | `package.json`, `tsconfig.json`, `tsdown.config.ts`, `src/index.ts` | New workspace package `@z-torrent/host-sdk`. Standalone IIFE bundle (`z-torrent-host-sdk.min.js`) that sets `window.ZTorrentHost`. ~50 lines of source.                                                               |
+| 7.2 | PostMessage protocol          | `tools/host-sdk/src/index.ts`                                    | Implement `ZTorrentHost.add(magnetURI, opts?)` → `Promise<{ files: Record<string, string> }>`. Messages: `z-torrent:add-torrent`, `z-torrent:torrent-added`, `z-torrent:torrent-progress`, `z-torrent:torrent-error`. |
+| 7.3 | Export portal client accessor | `apps/web-portal/src/lib/torrent-loader.ts`                     | Export `getClient()` so `Viewer.svelte` can use it for SDK message handling.                                                                                                                                          |
+| 7.4 | Web-portal message handler    | `apps/web-portal/src/components/Viewer.svelte`                  | Listen for `message` events. On `z-torrent:add-torrent`: call `client.add()`, wait for metadata, collect file URLs (`/z-torrent/<hash>/<path>`), post back. Send progress updates periodically.                       |
 | 7.5 | Migrate sintel-web to Astro   | `examples/sintel-web/`                                              | Rewrite as Astro app (like `sintel-landing`). Keep current dark-theme card design. Add `z-torrent.config.json` for Astro framework type.                                                                              |
 | 7.6 | Sintel video streaming        | `examples/sintel-web/src/pages/index.astro`                         | Include `@z-torrent/host-sdk` in the page. On "Watch" click: `host.add(SINTEL_MAGNET)` → get file URL → set `<video src>` → play. Native HTML5 video player.                                                          |
 | 7.7 | Update e2e-demo script        | `scripts/e2e-demo.ts`                                               | Build sintel-web (Astro), copy SDK bundle into sintel-web output before publish, update publish flow.                                                                                                                 |
 
 ### Verification
 
-- `pnpm run build` in `packages/host-sdk/` produces `z-torrent-host-sdk.min.js` IIFE bundle
+- `pnpm run build` in `tools/host-sdk/` produces `z-torrent-host-sdk.min.js` IIFE bundle
 - e2e-demo: portal loads sintel-web in iframe → "Watch" button → SDK sends postMessage → portal adds Sintel torrent → file URLs returned → `<video>` streams from torrent via SW
 - Video playback supports seeking (range requests via SW)
 - SDK handles error cases: no peers, invalid magnet, torrent not found
@@ -288,12 +288,12 @@ Phases 1–5 completed (web-portal with SW + seed-server working).
 | ----------------------------- | --------- | -------------- |
 | `server-base.ts` hosting mode | —         | ~100           |
 | `worker-server.ts` changes    | —         | ~30            |
-| `packages/publish/`           | ~500      | —              |
-| `examples/seed-server/` API   | ~800      | ~50            |
-| `examples/web-portal/`        | ~1500     | —              |
+| `tools/publish/`           | ~500      | —              |
+| `apps/seed-server/` API   | ~800      | ~50            |
+| `apps/web-portal/`        | ~1500     | —              |
 | `examples/sintel-web/`        | ~200      | —              |
 | Phase 6 polish                | ~400      | ~100           |
-| `packages/host-sdk/`          | ~50       | —              |
+| `tools/host-sdk/`          | ~50       | —              |
 | sintel-web Astro migration    | ~150      | ~200           |
 | Portal SDK message handler    | ~100      | ~30            |
 | **Total**                     | **~3850** | **~510**       |

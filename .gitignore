@@ -12,8 +12,8 @@ downloads
 # Local tooling / agent state
 .sisyphus/
 
-# Seed server runtime SQLite and uploads (see examples/seed-server README)
-examples/seed-server/data/
+# Seed server runtime SQLite and uploads (see apps/seed-server README)
+apps/seed-server/data/
 
 # Playwright e2e artifacts (sintel-web)
 examples/sintel-web/e2e/.state.json
@@ -22,3 +22,9 @@ examples/sintel-web/test-results/
 examples/sintel-web/playwright-report/
 examples/sintel-web/blob-report/
 examples/sintel-web/playwright/.cache
+/target/
+/crates/engine/target/
+/bindings/**/__pycache__/
+/tests/native/__pycache__/
+/benchmarks/native/__pycache__/
+/experiments/blood/.blood/

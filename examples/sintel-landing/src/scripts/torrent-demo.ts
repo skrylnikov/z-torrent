@@ -19,45 +19,26 @@ function formatRemaining(ms: number): string {
 }
 
 function readExtendedClientV(hs: Record<string, unknown>): string {
-  const v = hs.v
+  const v = hs['v']
   if (typeof v === 'string') return v
   if (v instanceof Uint8Array) return new TextDecoder().decode(v)
   return ''
-}
-
-interface TorrentWire {
-  peerId: string | { toString: () => string }
-  remoteAddress?: string
-  uploaded: number
-  downloaded: number
-  once: (ev: string, fn: (...args: unknown[]) => void) => void
-  on: (ev: string, fn: (...args: unknown[]) => void) => void
-}
-
-interface Discovery {
-  on: (ev: string, fn: (...args: unknown[]) => void) => void
-}
-
-interface Torrent {
-  files: { name: string; streamTo: (el: HTMLMediaElement) => HTMLMediaElement }[]
-  on: (ev: string, fn: (...args: unknown[]) => void) => void
-  discovery: Discovery | null
-  wires: TorrentWire[]
-  numPeers: number
-  progress: number
-  downloaded: number
-  length: number
-  timeRemaining: number
-  done: boolean
 }
 
 export async function initTorrentDemo() {
   const hero = document.querySelector<HTMLElement>('#hero')
   if (!hero) return
 
-  const startDemo = async () => {
+  const startDemo = (): void => {
     hero.classList.add('loading')
-    await runDemo()
+    runDemo().catch((err: unknown) => {
+      hero.classList.remove('loading')
+      console.error('[z-torrent] Could not start demo', err)
+      const message = document.createElement('p')
+      message.setAttribute('role', 'alert')
+      message.textContent = 'Could not start the demo. Reload the page to try again.'
+      hero.appendChild(message)
+    })
   }
 
   if (window.innerWidth <= 899) {
@@ -83,7 +64,7 @@ export async function initTorrentDemo() {
 }
 
 async function runDemo(): Promise<void> {
-  localStorage.setItem('debug', '@z-torrent/*,-@z-torrent/protocol:wire')
+  localStorage.setItem('debug', '@z-torrent/*,-@z-torrent/core:protocol:wire')
 
   if (!globalThis.RTCPeerConnection) {
     await import('webrtc-polyfill')
@@ -108,7 +89,7 @@ async function runDemo(): Promise<void> {
             urls: [
               'stun:turn.z-torrent.xyz:3478',
               'stun:stun.l.google.com:19302',
-              'stun:stun.cloudflare.com:3478'
+              'stun:stun.cloudflare.com:3478',
             ],
           },
           {
@@ -140,7 +121,7 @@ async function runDemo(): Promise<void> {
   const videoContainer = document.querySelector<HTMLElement>('#videoWrap .video')
   const videoOverlay = document.querySelector<HTMLElement>('.videoOverlay')
 
-  client.add(SINTEL_MAGNET, (torrent: Torrent) => {
+  client.add(SINTEL_MAGNET, (torrent) => {
     const file = torrent.files.find((f) => f.name.endsWith('.mp4'))
     if (!file || !videoContainer) return
 
@@ -182,10 +163,9 @@ async function runDemo(): Promise<void> {
       })
     }
 
-    const handleWire = (wire: unknown) => {
-      const w = wire as TorrentWire
-      const rawPeerId = w.peerId
-      const id = typeof rawPeerId === 'string' ? rawPeerId : rawPeerId.toString()
+    const handleWire = (w: (typeof torrent.wires)[number]): void => {
+      const id = w.peerId
+      if (!id) return
       wiredPeers.add(id)
       const shortId = id.slice(0, 6)
       const initialName = w.remoteAddress ?? shortId

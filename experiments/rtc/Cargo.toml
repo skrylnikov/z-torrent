@@ -1,0 +1,18 @@
+[workspace]
+
+[package]
+name = "zt-rtc-compare"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+str0m = "0.26"
+rtc = "=0.22.0-alpha.2"
+bytes = "1"
+base64 = "0.22"
+libc = "0.2"
+anyhow = "1"
+
+[build-dependencies]
+cc = "1"

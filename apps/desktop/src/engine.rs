@@ -1,0 +1,311 @@
+pub use extensions::manager::{
+    Action as ExtensionAction, Entry as ExtensionEntry, Slot, View as ExtensionView,
+    automation::{Automation, Rule},
+    media::Kind,
+    panel::Panel,
+    sidebar::{Icon as SectionIcon, Layout},
+};
+use std::{fs, path::PathBuf, sync::Arc, time::Duration};
+use tokio::{
+    sync::{mpsc, watch},
+    task::JoinSet,
+};
+use ztorrent_extension_manager as extensions;
+use ztorrent_rust::{Client, Error, Status, Torrent};
+
+use crate::ports::{Check, Forwarding, Network, Probe};
+use crate::settings::{self, Settings};
+pub enum Command {
+    Cover(String, tokio::sync::oneshot::Sender<Option<Vec<u8>>>),
+    Extension(
+        ExtensionAction,
+        tokio::sync::oneshot::Sender<Result<extensions::manager::Reply, String>>,
+    ),
+    Configure(Settings),
+    File(PathBuf),
+    Magnet(String),
+    Pause(usize, bool),
+    Remove(usize),
+    Inspect(Option<usize>),
+    CheckPort,
+    Clear,
+    Quit,
+}
+
+#[derive(Clone, Default, PartialEq)]
+pub struct Snapshot {
+    pub extensions: ExtensionView,
+    pub statistics: ([u64; 2], Vec<[u64; 2]>),
+    pub inspector: Option<(
+        usize,
+        Arc<ztorrent_rust::TorrentInfo>,
+        Arc<ztorrent_rust::Activity>,
+    )>,
+    pub rows: Arc<[(usize, Status, usize)]>,
+    pub counts: [usize; 4],
+    pub nodes: usize,
+    pub port: u16,
+    pub network: Network,
+    pub pending: usize,
+    pub error: Option<String>,
+}
+
+pub type Sender = mpsc::UnboundedSender<Command>;
+
+pub async fn run(
+    prefs: Settings,
+    root: PathBuf,
+    commands: mpsc::UnboundedReceiver<Command>,
+    updates: watch::Sender<Snapshot>,
+) -> Result<(), Error> {
+    fs::create_dir_all(&root)?;
+    let lock = fs::File::create(root.join("session.lock"))?;
+    lock.try_lock().map_err(|_| {
+        Error::msg(tr!(
+            "Не удалось заблокировать очередь. Проверьте, запущена ли другая копия.",
+            "Could not lock the queue. Check for another running instance."
+        ))
+    })?;
+    let downloads = settings::default_dir();
+    fs::create_dir_all(&downloads)?;
+    let build = |port| {
+        Client::builder()
+            .download_slots(extensions::download_slots())
+            .listen(([0u16; 8], port).into())
+            .utp(prefs.utp)
+            .trackers(prefs.trackers)
+            .dht(prefs.dht)
+            .peer_exchange(prefs.pex)
+            .web_seeds(prefs.web_seeds)
+            .download_roots(prefs.roots.clone())
+            .download_dir(downloads.clone())
+            .state_dir(root.join("resume"))
+            .build_sqlite()
+    };
+    let client = match build(prefs.port).await {
+        Ok(c) => c,
+        Err(e)
+            if e.downcast_ref::<std::io::Error>()
+                .is_some_and(|e| e.kind() == std::io::ErrorKind::AddrInUse) =>
+        {
+            build(0).await?
+        }
+        Err(e) => return Err(e),
+    };
+    prefs.apply_limits(&client)?;
+    client.set_download_dir(&prefs.downloads)?;
+    let forward = prefs.auto_forward && client.local_addr().port() == prefs.port;
+    serve(client, commands, updates, forward, prefs.utp, root).await;
+    Ok(())
+}
+
+async fn add(client: Arc<Client>, cmd: Command) -> Result<Torrent, Error> {
+    match cmd {
+        Command::File(path) => client.add_file(path).await,
+        Command::Magnet(uri) => {
+            tokio::time::timeout(Duration::from_secs(120), client.add(uri.as_str()))
+                .await
+                .map_err(|_| {
+                    Error::msg(tr!(
+                        "Не удалось получить метаданные за 2 минуты",
+                        "Metadata request timed out after 2 minutes"
+                    ))
+                })?
+        }
+        _ => unreachable!(),
+    }
+}
+
+async fn media_server(
+    player: std::sync::Weak<extensions::manager::media::Player>,
+) -> Result<String, Error> {
+    use axum::{
+        Router,
+        extract::Path,
+        http::{HeaderMap, Method, StatusCode},
+        routing::get,
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let base = format!("http://{}", listener.local_addr()?);
+    let end = player.clone();
+    let router = Router::new().route(
+        "/media/{token}",
+        get(
+            move |Path(token): Path<String>, method: Method, headers: HeaderMap| {
+                let player = player.clone();
+                async move {
+                    let player = player.upgrade().ok_or(StatusCode::GONE)?;
+                    player.serve(&token, method, headers)
+                }
+            },
+        ),
+    );
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, router)
+            .with_graceful_shutdown(async move {
+                while end.strong_count() > 0 {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+            })
+            .await;
+    });
+    Ok(base)
+}
+
+async fn serve(
+    client: Client,
+    mut commands: mpsc::UnboundedReceiver<Command>,
+    updates: watch::Sender<Snapshot>,
+    forward: bool,
+    utp: bool,
+    root: PathBuf,
+) {
+    let client = Arc::new(client);
+    let mut manager = extensions::manager::Manager::new(&root);
+    manager.restore(&client).await;
+    let player = manager.player.clone();
+    let manager = Arc::new(tokio::sync::Mutex::new(manager));
+    let mut changes = JoinSet::new();
+    changes.spawn(extensions::manager::Manager::background(
+        manager.clone(),
+        client.clone(),
+    ));
+    let playback = Arc::new(tokio::sync::OnceCell::new());
+    let mut extensions = manager.lock().await.view();
+    let forwarding = Forwarding::start(&client, forward, utp);
+    let mut probe = Check::default();
+    let mut checks = JoinSet::new();
+    let mut tasks: JoinSet<Result<Torrent, Error>> = JoinSet::new();
+    let mut error = None;
+    let mut selected = None;
+    let mut tick = tokio::time::interval(Duration::from_millis(500));
+    loop {
+        tokio::select! {
+            _ = tick.tick() => {}
+            Some(_) = changes.join_next(), if !changes.is_empty()=>{}
+            Some(result)=checks.join_next(), if !checks.is_empty()=>probe=result.unwrap_or(Check{probe:Probe::Unavailable,..Default::default()}),
+            Some(done) = tasks.join_next(), if !tasks.is_empty() => {
+                match done {
+                    Ok(Ok(_)) => {}
+                    Ok(Err(e)) => error = Some(format!("{e}")),
+                    Err(e) => error = Some(e.to_string()),
+                }
+            }
+            cmd = commands.recv() => match cmd {
+                None | Some(Command::Quit) => break,
+                Some(Command::Inspect(id)) => {
+                    selected = id.and_then(|id| match client.torrent(id)?.info() {
+                        Ok(info) => Some((id, Arc::new(info))),
+                        Err(e) => {
+                            error = Some(e.to_string());
+                            None
+                        }
+                    });
+                }
+                Some(Command::CheckPort)=>if checks.is_empty(){
+                    probe=Check{probe:Probe::Checking,..Default::default()};
+                    checks.spawn(crate::ports::check_tcp(client.local_addr().port()));
+                },
+                Some(Command::Cover(token,reply))=>{
+                    let source=player.artwork(&token);
+                    changes.spawn(async move{
+                        if let Some(source)=source && !reply.is_closed(){let _=reply.send(source.load().await);}
+                    });
+                }
+                Some(Command::Extension(action,reply))=>{
+                    let manager=manager.clone();
+                    let playback=playback.clone();
+                    let player=Arc::downgrade(&player);
+                    let client=client.clone();
+                    changes.spawn(async move{
+                        let result=async {
+                            let mut reply=manager.lock().await.apply(&client,action).await?;
+
+                            if !reply.tracks.is_empty(){
+                                let base=playback.get_or_try_init(||media_server(player)).await?;
+                                for t in &mut reply.tracks{t.url.insert_str(0,base);}
+                            }
+                            Ok::<_,Error>(reply)
+                        }.await;
+                        let _=reply.send(result.map_err(|e|e.to_string()));
+                    });
+                }
+                Some(Command::Clear) => error = None,
+                Some(Command::Configure(prefs)) => {
+                    if let Err(e) = prefs.apply_limits(&client).and_then(|_|client.set_download_dir(&prefs.downloads)) {
+                        error = Some(e.to_string());
+                    }
+                }
+                Some(cmd @ (Command::File(_) | Command::Magnet(_))) => {
+                    tasks.spawn(add(client.clone(), cmd));
+                }
+                Some(Command::Pause(id, pause)) => if let Some(job) = client.torrent(id) {
+                    let result = if pause { job.pause().await } else { job.resume().await };
+                    if let Err(e) = result { error = Some(e.to_string()); }
+                }
+                Some(Command::Remove(id)) => if let Some(job) = client.torrent(id) {
+                    match job.remove().await {
+                        Ok(()) => {}
+                        Err(e) => error = Some(e.to_string()),
+                    }
+                }
+            }
+        }
+        let mut rows: Vec<_> = client
+            .queue_snapshot()
+            .map(|entry| (entry.session_id, entry.status, entry.candidates))
+            .collect();
+        rows.sort_unstable_by_key(|row| std::cmp::Reverse(row.0));
+        if selected
+            .as_ref()
+            .is_some_and(|(id, _)| client.torrent(*id).is_none())
+        {
+            selected = None;
+        }
+        let mut counts = [rows.len(), 0, 0, 0];
+        for (_, status, _) in &rows {
+            counts[crate::category(status)] += 1;
+        }
+        let inspector = selected.as_ref().and_then(|(id, info)| {
+            client
+                .torrent(*id)?
+                .activity()
+                .map(|activity| (*id, info.clone(), Arc::new(activity)))
+                .map_err(|e| error = Some(e.to_string()))
+                .ok()
+        });
+        if let Ok(m) = manager.try_lock() {
+            extensions = m.view();
+        }
+        let next = Snapshot {
+            extensions: extensions.clone(),
+            statistics: client.statistics(),
+            inspector,
+            rows: rows.into(),
+            counts,
+            nodes: client.dht_nodes().unwrap_or_default(),
+            port: client.local_addr().port(),
+            network: forwarding.snapshot(&client, probe),
+            pending: tasks.len(),
+            error: error.clone(),
+        };
+        updates.send_if_modified(|old| {
+            if *old == next {
+                return false;
+            }
+            *old = next;
+            true
+        });
+    }
+    changes.shutdown().await;
+    manager.lock().await.shutdown().await;
+    checks.shutdown().await;
+    forwarding.shutdown().await;
+    tasks.shutdown().await;
+    if let Err(error) = client.shutdown().await {
+        eprintln!("closing torrent session: {error:#}");
+    }
+}
+
+#[cfg(test)]
+mod tests;

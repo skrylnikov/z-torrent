@@ -1,0 +1,61 @@
+{
+  "name": "@z-torrent/fixtures",
+  "description": "Sample torrent and content files for the Z-Torrent test suite",
+  "version": "0.0.13",
+  "private": true,
+  "author": "Dmitriy Skrylnikov <skrylnikovd@ya.ru>",
+  "bugs": {
+    "url": "https://github.com/skrylnikov/z-torrent/issues"
+  },
+  "type": "module",
+  "dependencies": {
+    "@z-torrent/core": "workspace:*"
+  },
+  "keywords": [
+    "sample torrents",
+    "test",
+    "test fixtures",
+    "torrent",
+    "torrent files",
+    "z-torrent",
+    "webtorrent"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "files": [
+    "dist",
+    "data",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/skrylnikov/z-torrent.git",
+    "directory": "tests/fixtures"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit",
+    "size": "size-limit",
+    "test": "vitest run --no-file-parallelism --testTimeout=30000"
+  },
+  "size-limit": [
+    {
+      "path": "dist/index.js",
+      "limit": "20 KB"
+    }
+  ],
+  "devDependencies": {
+    "bencode": "^4.0.0",
+    "uint8-util": "^2.2.6"
+  }
+}

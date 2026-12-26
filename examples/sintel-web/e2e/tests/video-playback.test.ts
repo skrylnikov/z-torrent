@@ -34,9 +34,7 @@ test.describe('Video playback (live, requires internet)', () => {
     await expect
       .poll(
         async () =>
-          await frame
-            .locator('#videoPlayer')
-            .evaluate((v: HTMLVideoElement) => v.readyState),
+          await frame.locator('#videoPlayer').evaluate((v: HTMLVideoElement) => v.readyState),
         { timeout: 45_000, message: 'video readyState >= 2' }
       )
       .toBeGreaterThanOrEqual(2)

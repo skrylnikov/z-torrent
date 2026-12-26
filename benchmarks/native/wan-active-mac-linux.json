@@ -1,0 +1,88 @@
+{
+  "transport": "Direct TCP",
+  "bytes": 16777233,
+  "seed": "native",
+  "sha256": "5efc034a9ecdfff85c72f134bafe51fcc979afd90e6e81c6e722a92fd37ab43d",
+  "samples": [
+    {
+      "seconds": 1.9838397049461491,
+      "first_ms": 88.33974396111444,
+      "mode": "tcp",
+      "round": 1,
+      "mbps": 67.6555992227423
+    },
+    {
+      "seconds": 2.4996640699682757,
+      "first_ms": 392.03515695407987,
+      "first_verified_bytes": 262144,
+      "remaining_seconds": 2.107509229972493,
+      "window_at_first_byte": 31,
+      "received_bytes": 16777233,
+      "memory": {
+        "active_bytes": 0,
+        "buffer_limit": 67108864,
+        "cache_bytes": 65536,
+        "cache_limit": 8388608,
+        "evictions": 0,
+        "hits": 0,
+        "idle_bytes": 3145745,
+        "misses": 1,
+        "peak_active_bytes": 3145728,
+        "waits": 0
+      },
+      "piece_kib": 256,
+      "receiver": "native",
+      "mode": "piece-256",
+      "round": 1,
+      "mbps": 53.6943606193065,
+      "active_mbps": 62.690454742029495
+    },
+    {
+      "first_ms": 454.2071780306287,
+      "seconds": 2.1655279690166935,
+      "first_verified_bytes": 262144,
+      "remaining_seconds": 1.7113207909860648,
+      "version": "2.0.12.0",
+      "piece_kib": 256,
+      "receiver": "rasterbar",
+      "mode": "rasterbar-piece-256",
+      "round": 1,
+      "mbps": 61.979279843217455,
+      "active_mbps": 77.20394253135434
+    },
+    {
+      "first_ms": 10670.045265986118,
+      "seconds": 12.901665974990465,
+      "first_verified_bytes": 262144,
+      "remaining_seconds": 2.2316207090043463,
+      "version": "4.1.1 (56442e2929)",
+      "connected_ms": 430.29591196682304,
+      "interested_ms": 10078.82187195355,
+      "unchoked_ms": 10122.866129968315,
+      "payload_ms": 10521.823310002219,
+      "piece_kib": 256,
+      "receiver": "transmission",
+      "mode": "transmission-piece-256",
+      "round": 1,
+      "mbps": 10.403142063992181,
+      "active_mbps": 59.20392809894053
+    }
+  ],
+  "rtt_ms": [
+    [
+      42.38002601778135,
+      43.68488700129092,
+      41.85713897459209,
+      42.27267601527274,
+      43.84765098802745,
+      43.399466027040035,
+      44.11641199840233,
+      42.190662992652506,
+      43.46957599045709,
+      43.466339993756264
+    ]
+  ],
+  "seeds": 1,
+  "seed_mbps": null,
+  "drop_ms": null
+}

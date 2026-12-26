@@ -1,8 +1,9 @@
-import { DHT } from '@z-torrent/dht'
+import type { Torrent } from '@z-torrent/core'
+import { DHT } from '@z-torrent/node/dht'
 import { fixtures } from '@z-torrent/fixtures'
 import MemoryChunkStore from 'memory-chunk-store'
 import series from 'run-series'
-import { test, expect } from 'vitest'
+import { test } from 'vitest'
 import { ZTorrent } from '../../dist/index.js'
 import { LOCAL_CLIENT_OPTIONS } from '../common.js'
 
@@ -16,13 +17,13 @@ test('private torrent should not use DHT', async () => {
     throw err
   })
 
-  let client: any
+  let client: ZTorrent
 
   await new Promise<void>((resolve, reject) => {
     series(
       [
         (cb) => {
-          dhtServer.listen(cb)
+          dhtServer.listen(() => cb(null))
         },
 
         (cb) => {
@@ -39,7 +40,7 @@ test('private torrent should not use DHT', async () => {
             throw err
           })
 
-          const torrent = client.add(fixtures.bunny.parsedTorrent, {
+          const torrent = client.add(fixtures.bunny.parsedTorrent!, {
             store: MemoryChunkStore,
           })
 
@@ -47,8 +48,8 @@ test('private torrent should not use DHT', async () => {
             throw new Error('client announced to dht')
           })
 
-          client.on('torrent', (t: any) => {
-            if (!t.discovery.dht) {
+          client.on('torrent', (t: Torrent) => {
+            if (t.discovery && 'dht' in t.discovery && !t.discovery.dht) {
               cb(null)
             }
           })
@@ -59,10 +60,10 @@ test('private torrent should not use DHT', async () => {
           reject(err)
           return
         }
-        dhtServer.destroy((err) => {
+        dhtServer.destroy((err?: Error | null) => {
           if (err) reject(err)
         })
-        client.destroy((err) => {
+        client.destroy((err?: Error | null) => {
           if (err) reject(err)
           else resolve()
         })
@@ -81,13 +82,13 @@ test('public torrent should use DHT', async () => {
     throw err
   })
 
-  let client: any
+  let client: ZTorrent
 
   await new Promise<void>((resolve, reject) => {
     series(
       [
         (cb) => {
-          dhtServer.listen(cb)
+          dhtServer.listen(() => cb(null))
         },
 
         (cb) => {
@@ -104,7 +105,7 @@ test('public torrent should use DHT', async () => {
             throw err
           })
 
-          const torrent = client.add(fixtures.leaves.parsedTorrent, {
+          const torrent = client.add(fixtures.leaves.parsedTorrent!, {
             store: MemoryChunkStore,
           })
 
@@ -112,7 +113,7 @@ test('public torrent should use DHT', async () => {
             cb(null)
           })
 
-          client.on('torrent', (t: any) => {
+          client.on('torrent', (t: Torrent) => {
             if (!t.client.dht) {
               throw new Error('dht server is null')
             }
@@ -124,10 +125,10 @@ test('public torrent should use DHT', async () => {
           reject(err)
           return
         }
-        dhtServer.destroy((err) => {
+        dhtServer.destroy((err?: Error | null) => {
           if (err) reject(err)
         })
-        client.destroy((err) => {
+        client.destroy((err?: Error | null) => {
           if (err) reject(err)
           else resolve()
         })
@@ -146,13 +147,13 @@ test('public torrent with forced private option should not use DHT', async () =>
     throw err
   })
 
-  let client: any
+  let client: ZTorrent
 
   await new Promise<void>((resolve, reject) => {
     series(
       [
         (cb) => {
-          dhtServer.listen(cb)
+          dhtServer.listen(() => cb(null))
         },
 
         (cb) => {
@@ -169,7 +170,7 @@ test('public torrent with forced private option should not use DHT', async () =>
             throw err
           })
 
-          const torrent = client.add(fixtures.leaves.parsedTorrent, {
+          const torrent = client.add(fixtures.leaves.parsedTorrent!, {
             private: true,
             store: MemoryChunkStore,
           })
@@ -178,8 +179,8 @@ test('public torrent with forced private option should not use DHT', async () =>
             throw new Error('client announced to dht')
           })
 
-          client.on('torrent', (t: any) => {
-            if (!t.discovery.dht) {
+          client.on('torrent', (t: Torrent) => {
+            if (t.discovery && 'dht' in t.discovery && !t.discovery.dht) {
               cb(null)
             }
           })
@@ -190,10 +191,10 @@ test('public torrent with forced private option should not use DHT', async () =>
           reject(err)
           return
         }
-        dhtServer.destroy((err) => {
+        dhtServer.destroy((err?: Error | null) => {
           if (err) reject(err)
         })
-        client.destroy((err) => {
+        client.destroy((err?: Error | null) => {
           if (err) reject(err)
           else resolve()
         })
@@ -212,13 +213,13 @@ test('private torrent with forced public option should use DHT', async () => {
     throw err
   })
 
-  let client: any
+  let client: ZTorrent
 
   await new Promise<void>((resolve, reject) => {
     series(
       [
         (cb) => {
-          dhtServer.listen(cb)
+          dhtServer.listen(() => cb(null))
         },
 
         (cb) => {
@@ -235,7 +236,7 @@ test('private torrent with forced public option should use DHT', async () => {
             throw err
           })
 
-          const torrent = client.add(fixtures.bunny.parsedTorrent, {
+          const torrent = client.add(fixtures.bunny.parsedTorrent!, {
             private: false,
             store: MemoryChunkStore,
           })
@@ -244,7 +245,7 @@ test('private torrent with forced public option should use DHT', async () => {
             cb(null)
           })
 
-          client.on('torrent', (t: any) => {
+          client.on('torrent', (t: Torrent) => {
             if (!t.client.dht) {
               throw new Error('dht server is null')
             }
@@ -256,10 +257,10 @@ test('private torrent with forced public option should use DHT', async () => {
           reject(err)
           return
         }
-        dhtServer.destroy((err) => {
+        dhtServer.destroy((err?: Error | null) => {
           if (err) reject(err)
         })
-        client.destroy((err) => {
+        client.destroy((err?: Error | null) => {
           if (err) reject(err)
           else resolve()
         })

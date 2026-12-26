@@ -1,9 +1,19 @@
 import http from 'http'
-import pump from 'pump'
-import { Readable } from 'streamx'
-import { ServerBase, type Request, type Response } from '@z-torrent/core'
+import type { Socket } from 'node:net'
+import { pipeline } from 'node:stream'
+
+import { ServerBase, type Request, type ClientWithTorrents } from '@z-torrent/core'
 import type { File } from '@z-torrent/core'
 import type { ZTManifest } from '@z-torrent/core'
+
+function isAsyncBody(body: unknown): body is AsyncIterable<Uint8Array> {
+  return (
+    typeof body === 'object' &&
+    body !== null &&
+    Symbol.asyncIterator in body &&
+    typeof body[Symbol.asyncIterator] === 'function'
+  )
+}
 
 export interface NodeServerOptions {
   origin?: string | false
@@ -17,54 +27,85 @@ export class NodeServer extends ServerBase {
   server: http.Server
   #listenImpl: typeof http.Server.prototype.listen
   #closeImpl: typeof http.Server.prototype.close
-  sockets: Set<any>
+  sockets: Set<Socket>
 
-  constructor(client: any, opts: NodeServerOptions = {}) {
+  constructor(client: ClientWithTorrents, opts: NodeServerOptions = {}) {
     super(client, opts)
 
     this.server = http.createServer()
     this.#listenImpl = this.server.listen.bind(this.server)
-    this.server.listen = this.listen.bind(this) as any
+    this.server.listen = this.listen.bind(this)
     this.#closeImpl = this.server.close.bind(this.server)
-    this.server.close = this.close.bind(this) as any
+    this.server.close = (cb) => {
+      this.close(cb)
+      return this.server
+    }
 
     this.sockets = new Set()
     this.closed = false
     this.pathname = opts?.pathname ?? '/z-torrent'
   }
 
-  createFileBody(file: File, req: Request, range: { start: number; end: number } | null): unknown {
+  createFileBody(
+    file: File,
+    _req: Request,
+    range: { start: number; end: number } | null
+  ): AsyncIterable<Uint8Array> {
     const opts = range ? { start: range.start, end: range.end } : undefined
-    const iterator = file[Symbol.asyncIterator](opts) as AsyncIterable<Uint8Array>
-    return Readable.from(iterator)
+    return file[Symbol.asyncIterator](opts)
   }
 
   wrapRequest(req: http.IncomingMessage, res: http.ServerResponse): void {
     if (
       this.opts.hostname &&
-      req.headers.host !== `${this.opts.hostname}:${(this.server.address() as any).port}`
+      req.headers.host !== `${this.opts.hostname}:${this.address()?.port}`
     ) {
       req.destroy()
       return
     }
 
-    if (!new URL(req.url || '', 'http://example.com').pathname.startsWith(this.pathname)) {
+    const url = URL.parse(req.url || '', 'http://example.com')
+    if (!url?.pathname.startsWith(this.pathname)) {
       req.destroy()
       return
     }
 
-    this.onRequest(req as any, ({ status, headers, body }) => {
-      res.writeHead(status, headers as any)
+    const { origin, host, range, 'access-control-request-headers': requestedHeaders } = req.headers
+    this.onRequest(
+      {
+        url: req.url ?? '',
+        method: req.method ?? '',
+        headers: {
+          origin,
+          host,
+          range,
+          'access-control-request-headers': Array.isArray(requestedHeaders)
+            ? requestedHeaders.join(', ')
+            : requestedHeaders,
+        },
+      },
+      ({ status, headers, body }) => {
+        res.writeHead(status, headers)
 
-      if ((body as any)?._readableState || (body as any)?._writableState) {
-        pump(body as any, res)
-      } else {
-        res.end(body === false ? undefined : (body as any))
+        if (isAsyncBody(body)) {
+          pipeline(body, res, (err) => {
+            if (err && !res.destroyed) res.destroy(err)
+          })
+        } else if (typeof body === 'string' || body instanceof Uint8Array) {
+          res.end(body)
+        } else {
+          res.end()
+        }
       }
+    ).catch(() => {
+      if (res.destroyed || res.writableEnded) return
+      if (res.headersSent) return void res.destroy()
+      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' })
+      res.end('Internal error')
     })
   }
 
-  onConnection(socket: any): void {
+  onConnection(socket: Socket): void {
     socket.setTimeout(36000000)
     this.sockets.add(socket)
     socket.once('close', () => {
@@ -73,14 +114,16 @@ export class NodeServer extends ServerBase {
   }
 
   address(): { port: number; family: string; address: string } | null {
-    return this.server.address() as any
+    const address = this.server.address()
+    return typeof address === 'string' ? null : address
   }
 
-  listen(...args: any[]): http.Server {
+  listen: http.Server['listen'] = (...args: unknown[]): http.Server => {
     this.closed = false
     this.server.on('connection', this.onConnection.bind(this))
     this.server.on('request', this.wrapRequest.bind(this))
-    return this.#listenImpl.apply(this.server, args as any)
+    Reflect.apply(this.#listenImpl, this.server, args)
+    return this.server
   }
 
   override close(cb: () => void = () => {}): void {

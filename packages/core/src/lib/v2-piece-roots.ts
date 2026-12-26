@@ -1,6 +1,7 @@
-import type { V2FileLayoutEntry } from '@z-torrent/parse'
-import { BEP52_BLOCK_SIZE, padPieceRoot } from '@z-torrent/merkle-tree'
 import { hex2arr } from 'uint8-util'
+
+import type { V2FileLayoutEntry } from '../parse/index.js'
+import { BEP52_BLOCK_SIZE, padPieceRoot } from '../merkle-tree/index.js'
 
 export function alignUpByteOffset(offset: number, align: number): number {
   if (align <= 0) return offset

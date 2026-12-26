@@ -4,7 +4,7 @@
 
 The web portal at `z-torrent.xyz` is the user-facing entry point. It's a Vite + Svelte SPA that loads torrents containing websites and renders them in a fullscreen iframe. The portal manages the ZTorrent instance, Service Worker, and status indicator.
 
-Location: `examples/web-portal/`
+Location: `apps/web-portal/`
 
 ## Tech Stack
 
@@ -20,7 +20,7 @@ Location: `examples/web-portal/`
 ## Project Structure
 
 ```
-examples/web-portal/
+apps/web-portal/
   package.json
   vite.config.ts
   tsconfig.json
@@ -629,7 +629,7 @@ server {
 
 The Host SDK (`@z-torrent/host-sdk`) enables sites hosted inside the portal iframe to request additional torrents from the portal's ZTorrent client. The primary use case is video streaming — a hosted site can add a video torrent and get a URL to use as `<video src>`.
 
-Location: `packages/host-sdk/`
+Location: `tools/host-sdk/`
 
 ### PostMessage Protocol
 

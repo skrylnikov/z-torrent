@@ -1,7 +1,7 @@
-import { DHT } from '@z-torrent/dht'
+import { DHT } from '@z-torrent/node/dht'
 import { fixtures } from '@z-torrent/fixtures'
 import series from 'run-series'
-import { test, expect } from 'vitest'
+import { test } from 'vitest'
 import { ZTorrent } from '../../dist/index.js'
 import { getDownloadPath, LIVE_NETWORK, LIVE_TEST_TIMEOUT_MS } from '../common.js'
 
@@ -10,8 +10,8 @@ test.skipIf(!LIVE_NETWORK)(
   { timeout: LIVE_TEST_TIMEOUT_MS },
   async () => {
     let dhtServer: DHT
-    let client1: any
-    let client2: any
+    let client1: ZTorrent
+    let client2: ZTorrent
 
     await new Promise<void>((resolve, reject) => {
       series(
@@ -24,7 +24,7 @@ test.skipIf(!LIVE_NETWORK)(
             dhtServer.on('warning', (err) => {
               throw err
             })
-            dhtServer.listen(cb)
+            dhtServer.listen(() => cb(null))
           },
 
           (cb) => {
@@ -43,8 +43,8 @@ test.skipIf(!LIVE_NETWORK)(
               throw err
             })
 
-            const torrent1 = client1.add(fixtures.leaves.parsedTorrent, {
-              path: getDownloadPath('client_1', fixtures.leaves.parsedTorrent.infoHash),
+            const torrent1 = client1.add(fixtures.leaves.parsedTorrent!, {
+              path: getDownloadPath('client_1', fixtures.leaves.parsedTorrent!.infoHash!),
             })
 
             torrent1.on('peer', () => {
@@ -87,8 +87,8 @@ test.skipIf(!LIVE_NETWORK)(
               throw err
             })
 
-            const torrent2 = client2.add(fixtures.leaves.parsedTorrent, {
-              path: getDownloadPath('client_2', fixtures.leaves.parsedTorrent.infoHash),
+            const torrent2 = client2.add(fixtures.leaves.parsedTorrent!, {
+              path: getDownloadPath('client_2', fixtures.leaves.parsedTorrent!.infoHash!),
             })
 
             torrent2.on('blockedPeer', () => {
@@ -115,13 +115,13 @@ test.skipIf(!LIVE_NETWORK)(
             reject(err)
             return
           }
-          dhtServer!.destroy((err) => {
+          dhtServer!.destroy((err?: Error | null) => {
             if (err) reject(err)
           })
-          client1.destroy((err) => {
+          client1.destroy((err?: Error | null) => {
             if (err) reject(err)
           })
-          client2.destroy((err) => {
+          client2.destroy((err?: Error | null) => {
             if (err) reject(err)
             else resolve()
           })

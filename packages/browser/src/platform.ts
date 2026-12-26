@@ -2,17 +2,11 @@
  * Browser platform adapter for z-torrent-core.
  */
 
-import { IDBChunkStore } from '@z-torrent/utils/idb-chunk-store'
-import { BrowserServer, type BrowserServerOptions } from './lib/server.js'
-import { BrowserDiscovery } from './lib/browser-discovery.js'
+import { IDBChunkStore } from '@z-torrent/core/utils/idb-chunk-store'
 import type { PlatformAdapter, DiscoveryOptions, ClientWithTorrents } from '@z-torrent/core'
 
-const IDLE_CALLBACK =
-  typeof (globalThis as typeof globalThis & { requestIdleCallback?: typeof requestIdleCallback })
-    .requestIdleCallback === 'function'
-    ? (globalThis as typeof globalThis & { requestIdleCallback: typeof requestIdleCallback })
-        .requestIdleCallback
-    : null
+import { BrowserServer, type BrowserServerOptions } from './lib/server.js'
+import { BrowserDiscovery } from './lib/browser-discovery.js'
 
 export function createBrowserPlatformAdapter(): PlatformAdapter {
   return {
@@ -20,16 +14,11 @@ export function createBrowserPlatformAdapter(): PlatformAdapter {
     tmpDir: '/',
     fsConcurrency: 2,
     utpSupport: false,
-    idleCallback: IDLE_CALLBACK,
+    idleCallback: null,
 
-    createConnPool: undefined,
     createServer(client, opts) {
       return new BrowserServer(client as ClientWithTorrents, opts as BrowserServerOptions)
     },
-    createDHT: undefined,
-    loadIPSet: undefined,
-    createNatTraversal: undefined,
-    connectPeer: undefined,
 
     createDiscovery(opts: DiscoveryOptions) {
       return new BrowserDiscovery(opts)

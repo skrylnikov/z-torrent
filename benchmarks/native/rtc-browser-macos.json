@@ -1,0 +1,218 @@
+[
+  {
+    "round": 1,
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 1,
+    "bytes": 33554449,
+    "mib_s": 36.77,
+    "wireBytes": [33554449]
+  },
+  {
+    "round": 1,
+    "chromium": "161.0.8219.4",
+    "direction": "upload",
+    "peers": 1,
+    "bytes": 33554449,
+    "mib_s": 34.59,
+    "wireBytes": [33554449]
+  },
+  {
+    "round": 1,
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 2,
+    "bytes": 33554449,
+    "mib_s": 42.6,
+    "wireBytes": [17285137, 16269312]
+  },
+  {
+    "round": 1,
+    "chromium": "161.0.8219.4",
+    "direction": "upload",
+    "peers": 2,
+    "bytes": 33554449,
+    "mib_s": 38.48,
+    "wireBytes": [33554449, 33554449]
+  },
+  {
+    "round": 1,
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 4,
+    "bytes": 33554449,
+    "mib_s": 47.48,
+    "wireBytes": [11124753, 8241152, 6995968, 7192576]
+  },
+  {
+    "round": 1,
+    "chromium": "161.0.8219.4",
+    "direction": "upload",
+    "peers": 4,
+    "bytes": 33554449,
+    "mib_s": 38.22,
+    "wireBytes": [33554449, 33554449, 33554449, 33554449]
+  },
+  {
+    "round": 1,
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 8,
+    "bytes": 33554449,
+    "mib_s": 48.71,
+    "wireBytes": [10256401, 5095424, 4128768, 3801088, 3670016, 2146304, 2523136, 1933312]
+  },
+  {
+    "round": 1,
+    "chromium": "161.0.8219.4",
+    "direction": "upload",
+    "peers": 8,
+    "bytes": 33554449,
+    "mib_s": 38.62,
+    "wireBytes": [33554449, 33554449, 33554449, 33554449, 33554449, 33554449, 33554449, 33554449]
+  },
+  {
+    "round": 2,
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 8,
+    "bytes": 33554449,
+    "mib_s": 51.21,
+    "wireBytes": [8028177, 6422528, 3670016, 2949120, 3457024, 5160960, 1753088, 2113536]
+  },
+  {
+    "round": 2,
+    "chromium": "161.0.8219.4",
+    "direction": "upload",
+    "peers": 8,
+    "bytes": 33554449,
+    "mib_s": 37.99,
+    "wireBytes": [33554449, 33554449, 33554449, 33554449, 33554449, 33554449, 33554449, 33554449]
+  },
+  {
+    "round": 2,
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 4,
+    "bytes": 33554449,
+    "mib_s": 43.84,
+    "wireBytes": [9650193, 8847360, 7798784, 7258112]
+  },
+  {
+    "round": 2,
+    "chromium": "161.0.8219.4",
+    "direction": "upload",
+    "peers": 4,
+    "bytes": 33554449,
+    "mib_s": 38.41,
+    "wireBytes": [33554449, 33554449, 33554449, 33554449]
+  },
+  {
+    "round": 2,
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 2,
+    "bytes": 33554449,
+    "mib_s": 53.95,
+    "wireBytes": [17760273, 15794176]
+  },
+  {
+    "round": 2,
+    "chromium": "161.0.8219.4",
+    "direction": "upload",
+    "peers": 2,
+    "bytes": 33554449,
+    "mib_s": 34.46,
+    "wireBytes": [33554449, 33554449]
+  },
+  {
+    "round": 2,
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 1,
+    "bytes": 33554449,
+    "mib_s": 40.77,
+    "wireBytes": [33554449]
+  },
+  {
+    "round": 2,
+    "chromium": "161.0.8219.4",
+    "direction": "upload",
+    "peers": 1,
+    "bytes": 33554449,
+    "mib_s": 34.6,
+    "wireBytes": [33554449]
+  },
+  {
+    "round": 3,
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 1,
+    "bytes": 33554449,
+    "mib_s": 41.9,
+    "wireBytes": [33554449]
+  },
+  {
+    "round": 3,
+    "chromium": "161.0.8219.4",
+    "direction": "upload",
+    "peers": 1,
+    "bytes": 33554449,
+    "mib_s": 35.11,
+    "wireBytes": [33554449]
+  },
+  {
+    "round": 3,
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 2,
+    "bytes": 33554449,
+    "mib_s": 40.9,
+    "wireBytes": [19333137, 14221312]
+  },
+  {
+    "round": 3,
+    "chromium": "161.0.8219.4",
+    "direction": "upload",
+    "peers": 2,
+    "bytes": 33554449,
+    "mib_s": 34.07,
+    "wireBytes": [33554449, 33554449]
+  },
+  {
+    "round": 3,
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 4,
+    "bytes": 33554449,
+    "mib_s": 47.41,
+    "wireBytes": [10862609, 9633792, 7274496, 5783552]
+  },
+  {
+    "round": 3,
+    "chromium": "161.0.8219.4",
+    "direction": "upload",
+    "peers": 4,
+    "bytes": 33554449,
+    "mib_s": 35.89,
+    "wireBytes": [33554449, 33554449, 33554449, 33554449]
+  },
+  {
+    "round": 3,
+    "chromium": "161.0.8219.4",
+    "direction": "download",
+    "peers": 8,
+    "bytes": 33554449,
+    "mib_s": 49.06,
+    "wireBytes": [10502161, 4161536, 3112960, 3375104, 4440064, 3391488, 2342912, 2228224]
+  },
+  {
+    "round": 3,
+    "chromium": "161.0.8219.4",
+    "direction": "upload",
+    "peers": 8,
+    "bytes": 33554449,
+    "mib_s": 38.21,
+    "wireBytes": [33554449, 33554449, 33554449, 33554449, 33554449, 33554449, 33554449, 33554449]
+  }
+]

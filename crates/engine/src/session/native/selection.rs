@@ -1,0 +1,239 @@
+use super::*;
+use std::ops::Range;
+
+// Inclusive on the public API. None overrides the file selection with a gap.
+#[derive(Clone, Copy, serde::Serialize, Deserialize)]
+pub(super) struct Span {
+    pub start: usize,
+    pub end: usize,
+    pub priority: Option<u32>,
+}
+
+impl Span {
+    pub fn range(self) -> Range<usize> {
+        self.start..self.end + 1
+    }
+}
+
+pub(super) fn replace(spans: &mut Vec<Span>, new: Span) -> Result<()> {
+    let mut next = Vec::new();
+    for &old in spans.iter() {
+        if old.end < new.start || old.start > new.end {
+            next.push(old);
+            continue;
+        }
+        if old.start < new.start {
+            next.push(Span {
+                end: new.start - 1,
+                ..old
+            });
+        }
+        if old.end > new.end {
+            next.push(Span {
+                start: new.end + 1,
+                ..old
+            });
+        }
+    }
+    next.push(new);
+    next.sort_unstable_by_key(|s| s.start);
+    let mut merged: Vec<Span> = Vec::new();
+    for span in next {
+        if let Some(last) = merged.last_mut()
+            && last.end + 1 == span.start
+            && last.priority == span.priority
+        {
+            last.end = span.end;
+        } else {
+            merged.push(span);
+        }
+    }
+    ensure!(merged.len() <= 1024, "too many piece ranges");
+    *spans = merged;
+    Ok(())
+}
+
+const NEAR_SECONDS: usize = 10;
+const PLAYBACK_SECONDS: usize = 60;
+
+pub(super) fn playback_bytes(rate: u32) -> usize {
+    (rate as usize).saturating_mul(PLAYBACK_SECONDS)
+}
+
+struct Window {
+    next: usize,
+    observed: Instant,
+    since: Instant,
+    start: usize,
+    piece: usize,
+    near_end: usize,
+    bytes: usize,
+    expires: Instant,
+    range: Range<usize>,
+}
+
+#[derive(Default)]
+pub(super) struct Ahead {
+    window: Option<Window>,
+    pub generation: u64,
+    pub limit: usize,
+    pub rebuffer_ms: u32,
+    pub playback_bps: Option<u32>,
+}
+
+impl Ahead {
+    pub fn observe(&mut self, l: &Layout, file: usize, start: usize, len: usize) {
+        if self.limit == 0 {
+            return;
+        }
+        self.generation = self.generation.wrapping_add(1);
+        let now = Instant::now();
+        let end = start + len;
+        let f = &l.files[file];
+        let bytes = if let Some(rate) = self.playback_bps {
+            playback_bytes(rate).min(self.limit)
+        } else {
+            match &self.window {
+                Some(prev) if now < prev.expires && prev.next == start && start > f.offset => {
+                    prev.bytes.saturating_mul(2).max(len).min(self.limit)
+                }
+                _ => len.max(BLOCK).min(self.limit),
+            }
+        };
+        let stop = end.saturating_add(bytes).min(f.offset + f.length);
+        let first = end.div_ceil(l.piece);
+        let last = stop.div_ceil(l.piece);
+        let last = if self.playback_bps.is_some() {
+            last
+        } else {
+            last.min(first.saturating_add(64))
+        };
+        let since = self
+            .window
+            .as_ref()
+            .filter(|w| {
+                now < w.expires && start > f.offset && (w.next == start || w.start == start)
+            })
+            .map_or(now, |w| w.since);
+        self.window = Some(Window {
+            since,
+            next: end,
+            observed: now,
+            start,
+            piece: l.piece,
+            near_end: self.playback_bps.map_or(usize::MAX, |rate| {
+                end.saturating_add((rate as usize).saturating_mul(NEAR_SECONDS))
+                    .div_ceil(l.piece)
+            }),
+            bytes,
+            expires: now + Duration::from_secs(2),
+            range: first..last,
+        });
+    }
+
+    pub fn sequential(&self, start: usize) -> bool {
+        self.rebuffer_ms > 0
+            && self.window.as_ref().is_some_and(|w| {
+                w.next == start
+                    && w.expires > Instant::now()
+                    && w.since.elapsed() >= Duration::from_secs(1)
+            })
+    }
+
+    pub fn refill(&mut self, down: u64) -> Option<(Range<usize>, Instant)> {
+        let w = self.window.as_mut()?;
+        let rate = u64::from(self.playback_bps?);
+        if down == 0 || down >= rate || w.range.is_empty() {
+            return None;
+        }
+        // Cover the shortfall over the next near window, bounded by what
+        // the connection can supply within the caller's pause budget.
+        let bytes = ((rate - down) * NEAR_SECONDS as u64)
+            .min(down * u64::from(self.rebuffer_ms) / 1000)
+            .min(w.bytes as u64);
+        let stop = w
+            .next
+            .saturating_add(bytes as usize)
+            .div_ceil(w.piece)
+            .min(w.range.end);
+        if stop <= w.range.start {
+            return None;
+        }
+        let until = Instant::now() + Duration::from_millis(u64::from(self.rebuffer_ms));
+        w.expires = w.expires.max(until);
+        Some((w.range.start..stop, until))
+    }
+
+    pub fn range(&self) -> Option<Range<usize>> {
+        self.window
+            .as_ref()
+            .filter(|w| !w.range.is_empty() && w.expires > Instant::now())
+            .map(|w| w.range.clone())
+    }
+
+    pub fn near(&self) -> Option<Range<usize>> {
+        let range = self.range()?;
+        Some(range.start..range.end.min(self.window.as_ref()?.near_end))
+    }
+
+    pub fn distant(&self) -> Option<Range<usize>> {
+        self.playback_bps?;
+        let range = self.range()?;
+        Some(range.start.max(self.window.as_ref()?.near_end)..range.end)
+    }
+
+    pub fn deadlines(&self, now: Instant) -> Option<impl Iterator<Item = (usize, Instant)> + '_> {
+        let rate = self.playback_bps?;
+        let w = self.window.as_ref().filter(|w| w.expires > now)?;
+        Some((w.range.start..w.range.end.min(w.near_end)).map(move |i| {
+            let distance = i * w.piece - w.start;
+            (
+                i,
+                w.observed + Duration::from_secs_f64(distance as f64 / rate as f64),
+            )
+        }))
+    }
+
+    pub fn clear(&mut self) {
+        self.window = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refill_covers_near_shortfall_within_time_and_file_limits() {
+        let now = Instant::now();
+        let mut ahead = Ahead {
+            playback_bps: Some(1000),
+            rebuffer_ms: 5000,
+            window: Some(Window {
+                next: 100,
+                since: now,
+                observed: now,
+                start: 0,
+                piece: 100,
+                near_end: 101,
+                bytes: 60000,
+                expires: now + Duration::from_secs(2),
+                range: 1..601,
+            }),
+            ..Default::default()
+        };
+        assert!(!ahead.sequential(0));
+        assert!(!ahead.sequential(100));
+        ahead.window.as_mut().unwrap().since -= Duration::from_secs(1);
+        assert!(ahead.sequential(100));
+        assert!(ahead.refill(0).is_none());
+        assert!(ahead.refill(1000).is_none());
+        assert!(ahead.refill(2000).is_none());
+        assert_eq!(ahead.refill(750).unwrap().0, 1..26);
+        assert_eq!(ahead.refill(200).unwrap().0, 1..11);
+        ahead.window.as_mut().unwrap().range.end = 4;
+        assert_eq!(ahead.refill(750).unwrap().0, 1..4);
+        ahead.clear();
+        assert!(!ahead.sequential(100));
+    }
+}

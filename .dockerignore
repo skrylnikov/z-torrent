@@ -28,8 +28,11 @@ coverage
 
 # IDE and misc
 **/.env*
-examples/seed-server/data
+apps/seed-server/data
 **/.npmrc
 **/.state.json
 .idea
 .vscode
+
+**/target
+native/.deps

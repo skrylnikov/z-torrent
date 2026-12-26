@@ -15,7 +15,7 @@ RUN pnpm run build --filter=@z-torrent/browser && pnpm run build:site
 # --- Runtime stage ---
 FROM nginx:alpine
 
-COPY --from=builder /app/site/dist /usr/share/nginx/html
+COPY --from=builder /app/apps/site/dist /usr/share/nginx/html
 COPY examples/sintel-landing/nginx.conf /etc/nginx/conf.d/default.conf
 
 EXPOSE 80

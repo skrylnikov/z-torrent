@@ -1,4 +1,4 @@
-import Wire from '@z-torrent/protocol'
+import Wire from '../protocol/index.js'
 import type { TorrentWire } from './types.js'
 
 /** Wire extends streamx Duplex but uses BitTorrent event names; avoid strict StreamEvents from @types/streamx. */
@@ -9,6 +9,7 @@ type WireEventTarget = {
 }
 
 export class RarityMap {
+  #closeHandlers = new WeakMap<Wire, () => void>()
   #torrent: TorrentWire | null
   readonly #numPieces: number
   #pieces: number[] | null
@@ -60,7 +61,7 @@ export class RarityMap {
     }
 
     if (candidates.length) {
-      return candidates[(Math.random() * candidates.length) | 0]
+      return candidates[(Math.random() * candidates.length) | 0] ?? -1
     }
     return -1
   }
@@ -80,8 +81,7 @@ export class RarityMap {
   }
 
   #initWire(wire: Wire): void {
-    const w = wire as any
-    w._onClose = () => {
+    const onClose = (): void => {
       this.#cleanupWireEvents(wire)
       if (this.#pieces) {
         for (let i = 0; i < this.#numPieces; ++i) {
@@ -94,7 +94,8 @@ export class RarityMap {
     const streamWire = wire as unknown as WireEventTarget
     streamWire.on('have', this.#onWireHave as (...args: unknown[]) => void)
     streamWire.on('bitfield', this.#onWireBitfield as (...args: unknown[]) => void)
-    streamWire.once('close', w._onClose)
+    this.#closeHandlers.set(wire, onClose)
+    streamWire.once('close', onClose)
   }
 
   recalculate(): void {
@@ -104,7 +105,7 @@ export class RarityMap {
     for (const wire of this.#torrent.wires) {
       const w = wire as Wire
       for (let i = 0; i < this.#numPieces; ++i) {
-        this.#pieces[i] += w.peerPieces?.get(i) ? 1 : 0
+        if (w.peerPieces?.get(i)) this.#pieces[i] = (this.#pieces[i] ?? 0) + 1
       }
     }
   }
@@ -115,8 +116,8 @@ export class RarityMap {
       streamWire.removeListener('have', this.#onWireHave as (...args: unknown[]) => void)
     if (this.#onWireBitfield)
       streamWire.removeListener('bitfield', this.#onWireBitfield as (...args: unknown[]) => void)
-    const w = wire as any
-    if (w._onClose) streamWire.removeListener('close', w._onClose)
-    w._onClose = null
+    const onClose = this.#closeHandlers.get(wire)
+    if (onClose) streamWire.removeListener('close', onClose)
+    this.#closeHandlers.delete(wire)
   }
 }

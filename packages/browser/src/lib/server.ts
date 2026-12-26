@@ -1,3 +1,5 @@
+import Debug from 'debug'
+
 import {
   ServerBase,
   type Request,
@@ -6,7 +8,6 @@ import {
   type ServerOptions,
   type ZTManifest,
 } from '@z-torrent/core'
-import Debug from 'debug'
 
 export interface BrowserServerOptions extends ServerOptions {
   controller: ServiceWorkerRegistration
@@ -102,7 +103,8 @@ export class BrowserServer extends ServerBase {
         if (msg.data) {
           let chunk: Uint8Array | undefined
           try {
-            chunk = asyncIterator ? (await asyncIterator.next()).value : undefined
+            const next = await asyncIterator?.next()
+            if (next && !next.done) chunk = next.value
           } catch (err: unknown) {
             debug('file stream error: %O', err)
           }

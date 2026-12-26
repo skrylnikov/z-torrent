@@ -1,4 +1,3 @@
-// @ts-expect-error - no types available
 import { fixtures } from '@z-torrent/fixtures'
 import { test, expect } from 'vitest'
 import { ZTorrent, FileIterator } from '../dist/index.js'
@@ -35,20 +34,20 @@ test(
           expect(torrent.infoHash).toBe(fixtures.leaves.parsedTorrent.infoHash)
           expectSameMagnet(torrent.magnetURI, fixtures.leaves.magnetURI)
 
-          const iterator = torrent.files[0][Symbol.asyncIterator]()
-          expect(torrent.files[0].done).toBeTruthy()
+          const iterator = torrent.files[0]![Symbol.asyncIterator]()
+          expect(torrent.files[0]!.done).toBeTruthy()
           expect(!(iterator instanceof FileIterator)).toBeTruthy()
-          iterator.return()
+          await iterator[Symbol.asyncIterator]().return?.()
 
           await new Promise<void>((res, rej) =>
-            client.remove(torrent, (err) => {
+            client.remove(torrent, (err?: Error | null) => {
               if (err) rej(err)
               else res()
             })
           )
           expect(client.torrents.length).toBe(0)
 
-          client.destroy((err) => {
+          client.destroy((err?: Error | null) => {
             if (err) reject(err)
             else resolve()
           })
@@ -82,20 +81,20 @@ test('file iterator: use file iterator if not done', async () => {
       expect(torrent.infoHash).toBe(fixtures.leaves.parsedTorrent.infoHash)
       expectSameMagnet(torrent.magnetURI, fixtures.leaves.magnetURI)
 
-      expect(!torrent.files[0].done).toBeTruthy()
-      const iterator = torrent.files[0][Symbol.asyncIterator]()
+      expect(!torrent.files[0]!.done).toBeTruthy()
+      const iterator = torrent.files[0]![Symbol.asyncIterator]()
       expect(iterator instanceof FileIterator).toBeTruthy()
-      iterator.return()
+      await iterator[Symbol.asyncIterator]().return?.()
 
       await new Promise<void>((res, rej) =>
-        client.remove(fixtures.leaves.torrent, (err) => {
+        client.remove(fixtures.leaves.torrent, (err?: Error | null) => {
           if (err) rej(err)
           else res()
         })
       )
       expect(client.torrents.length).toBe(0)
 
-      client.destroy((err) => {
+      client.destroy((err?: Error | null) => {
         if (err) reject(err)
         else resolve()
       })

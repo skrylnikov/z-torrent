@@ -1,0 +1,363 @@
+use std::{fs, path::PathBuf, time::Duration};
+use tokio::time::timeout;
+use ztorrent_rust::{AddOptions, Client, ClientBuilder, Error, Version};
+
+struct Sandbox(PathBuf);
+
+impl Sandbox {
+    fn new() -> Self {
+        let path = std::env::temp_dir().join(format!("zt-test-{:032x}", rand::random::<u128>()));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn client(&self, name: &str) -> ClientBuilder {
+        Client::builder()
+            .download_dir(self.0.join(name))
+            .listen(([127, 0, 0, 1], 0).into())
+            .dht(false)
+            .trackers(false)
+    }
+}
+
+impl Drop for Sandbox {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cross_session_transfer() -> Result<(), Error> {
+    let dir = Sandbox::new();
+    let source = dir.client("source").build().await?;
+    let target = dir.client("target").build().await?;
+    let data: Vec<u8> = (0..524305).map(|i| (i % 251) as u8).collect();
+    for version in [Version::V1, Version::V2, Version::Hybrid] {
+        let name = format!("{version:?}.bin");
+        fs::write(dir.0.join("source").join(&name), &data)?;
+        let seed = source.seed_with(&name, version, vec![]).await?;
+        let copy = target
+            .add_with(
+                seed.metainfo()?.as_slice(),
+                AddOptions {
+                    paused: true,
+                    peers: vec![source.local_addr()],
+                    ..Default::default()
+                },
+            )
+            .await?;
+        assert!(copy.status()?.paused);
+        assert_eq!(copy.files()?[0].length, data.len());
+        assert!(copy.select_files([1]).await.is_err());
+        copy.select_pieces(0..=0, None).await?;
+        copy.select_files([0]).await?;
+        copy.resume().await?;
+        timeout(Duration::from_secs(10), copy.wait()).await??;
+        assert!(copy.status()?.finished);
+        assert_eq!(copy.status()?.progress_bytes, data.len());
+        assert_eq!(copy.read(0, 262140, 16).await?, &data[262140..262156]);
+        assert_eq!(fs::read(dir.0.join("target").join(name))?, data);
+        copy.pause().await?;
+        copy.remove().await?;
+        assert!(copy.status().is_err());
+    }
+    assert!(target.torrents().is_empty());
+    target.close().await;
+    source.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn magnet_and_shutdown() -> Result<(), Error> {
+    let dir = Sandbox::new();
+    let source = dir.client("source").build().await?;
+    fs::write(dir.0.join("source/example"), [7; 16385])?;
+    let seed = source.seed("example").await?;
+    let target = dir.client("magnet").build().await?;
+    let magnet = seed.magnet()?;
+    let copy = timeout(
+        Duration::from_secs(10),
+        target.add_with(
+            magnet.as_str(),
+            AddOptions {
+                peers: vec![source.local_addr()],
+                ..Default::default()
+            },
+        ),
+    )
+    .await??;
+    timeout(Duration::from_secs(10), copy.wait()).await??;
+    assert_eq!(copy.read(0, 16384, 100).await?, [7]);
+    target.close().await;
+    assert!(copy.status().is_err());
+
+    let idle = dir.client("idle").build().await?;
+    let job = idle.add(seed.metainfo()?.as_slice()).await?;
+    let mut wait = std::pin::pin!(job.wait());
+    assert!(timeout(Duration::from_millis(20), &mut wait).await.is_err());
+    drop(idle);
+    assert!(timeout(Duration::from_secs(1), wait).await?.is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn reject_unsafe_roots_and_invalid_input() -> Result<(), Error> {
+    let dir = Sandbox::new();
+    assert!(Client::builder().build().await.is_err());
+    assert!(
+        dir.client("root")
+            .state_dir(dir.0.join("root/state"))
+            .build()
+            .await
+            .is_err()
+    );
+    let client = dir.client("client").build().await?;
+    assert!(client.add("not a magnet").await.is_err());
+    assert!(client.add(b"invalid".as_slice()).await.is_err());
+    fs::write(dir.0.join("outside"), b"outside")?;
+    assert!(client.seed("../outside").await.is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn restore_seed() -> Result<(), Error> {
+    let dir = Sandbox::new();
+    let open = || dir.client("root").state_dir(dir.0.join("state")).build();
+    let client = open().await?;
+    fs::write(dir.0.join("root/sample"), b"verified")?;
+    let seed = client.seed("sample").await?;
+    let magnet = seed.magnet()?;
+    client.close().await;
+    let restored = open().await?;
+    let jobs = restored.torrents();
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0].magnet()?, magnet);
+    assert_eq!(jobs[0].read(0, 0, 8).await?, b"verified");
+    restored.close().await;
+    Ok(())
+}
+
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn sqlite_checkpoint_survives_interrupted_session() -> Result<(), Error> {
+    let dir = Sandbox::new();
+    let state = dir.0.join("state");
+    let open = || dir.client("source").state_dir(&state).build_sqlite();
+    let source = open().await?;
+    let target = dir.client("target").build().await?;
+    let path = dir.0.join("source/example");
+    fs::write(&path, [7; 16385])?;
+    let seed = source.seed("example").await?;
+    let copy = target.add(seed.metainfo()?.as_slice()).await?;
+    copy.add_peer(source.local_addr()).await?;
+    timeout(Duration::from_secs(8), copy.wait()).await??;
+    target.close().await;
+    let sent = seed.status()?.uploaded_bytes;
+    assert!(sent >= 16385);
+    let db = rusqlite::Connection::open(state.join("session.db"))?;
+    timeout(Duration::from_secs(25), async {
+        loop {
+            let count: i64 = db
+                .query_row(
+                    "SELECT count(*) FROM jobs JOIN snapshots USING(hash) WHERE sent >= 16385",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            if count == 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await?;
+    assert!(source.statistics().1.len() >= 15);
+    drop(source);
+    let source = open().await?;
+    assert_eq!(source.statistics().0, [0, sent]);
+    assert!(source.torrents()[0].status()?.finished);
+    drop(source);
+    db.execute("UPDATE snapshots SET data=x'00'", [])?;
+    fs::write(path, [8; 16385])?;
+    let source = open().await?;
+    assert!(!source.torrents()[0].status()?.finished);
+    source.torrents()[0].remove().await?;
+    assert_eq!(source.statistics().0, [0, sent]);
+    source.close().await;
+    let source = open().await?;
+    assert!(source.torrents().is_empty());
+    assert_eq!(source.statistics().0, [0, sent]);
+    source.close().await;
+    Ok(())
+}
+
+#[cfg(feature = "sqlite")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn failed_options_write_preserves_live_and_restored_state() -> Result<(), Error> {
+    let dir = Sandbox::new();
+    let source = dir.client("source").build().await?;
+    fs::write(dir.0.join("source/example"), [7; 16385])?;
+    let meta = source.seed("example").await?.metainfo()?;
+    fs::write(dir.0.join("source/second"), [8; 16385])?;
+    let second = source.seed("second").await?.metainfo()?;
+    source.close().await;
+
+    for slots in [0, 1] {
+        let state = dir.0.join(format!("state-{slots}"));
+        let open = || {
+            dir.client(&format!("target-{slots}"))
+                .state_dir(&state)
+                .download_slots(slots)
+                .build_sqlite()
+        };
+        let client = open().await?;
+        let job = client.add(meta.as_slice()).await?;
+        let other = client.add(second.as_slice()).await?;
+        assert_eq!(other.status()?.queued, slots == 1);
+        let db = rusqlite::Connection::open(state.join("session.db"))?;
+        let fail = || {
+            db.execute_batch(
+                "CREATE TRIGGER reject_options BEFORE UPDATE OF options ON jobs
+                 BEGIN SELECT RAISE(FAIL, 'options rejected'); END;",
+            )
+        };
+        let allow = || db.execute_batch("DROP TRIGGER reject_options;");
+        fail()?;
+        assert!(job.pause().await.is_err());
+        assert!(!job.status()?.paused);
+        assert_eq!(other.status()?.queued, slots == 1);
+        assert!(other.pause().await.is_err());
+        assert_eq!(other.status()?.queued, slots == 1);
+        assert!(job.select_files([]).await.is_err());
+        assert!(!job.status()?.finished);
+        assert!(job.select_pieces(0..=0, None).await.is_err());
+        assert!(!job.status()?.finished);
+        allow()?;
+        job.pause().await?;
+        assert!(!other.status()?.queued);
+        fail()?;
+        assert!(job.resume().await.is_err());
+        assert!(job.status()?.paused);
+        assert!(!other.status()?.queued);
+        allow()?;
+        other.remove().await?;
+        client.close().await;
+
+        let client = open().await?;
+        let job = client.torrents().pop().unwrap();
+        assert!(job.status()?.paused);
+        assert!(!job.status()?.finished);
+        job.resume().await?;
+        job.select_files([]).await?;
+        client.close().await;
+
+        let client = open().await?;
+        let status = client.torrents()[0].status()?;
+        assert!(!status.paused && status.finished);
+        client.close().await;
+    }
+    Ok(())
+}
+
+#[test]
+fn pending_scan_allows_controls_and_protects_output() -> Result<(), Error> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()?
+        .block_on(async {
+            let dir = Sandbox::new();
+            let source = dir.client("source").build().await?;
+            let target = dir.client("target").build().await?;
+            fs::write(dir.0.join("target/live"), b"live")?;
+            let live = target.seed("live").await?;
+            let path = dir.0.join("source/data");
+            fs::write(&path, b"first")?;
+            let seed = source.seed("data").await?;
+            let meta = seed.metainfo()?;
+            seed.remove().await?;
+            fs::write(path, b"other")?;
+            let other = source.seed("data").await?.metainfo()?;
+            fs::write(dir.0.join("target/data"), b"first")?;
+            let options = AddOptions {
+                overwrite: true,
+                paused: true,
+                ..Default::default()
+            };
+            let add = |raw| target.add_with(raw, options.clone());
+
+            // Occupy the only blocking worker to suspend the scan deterministically.
+            let (release, wait) = tokio::sync::oneshot::channel::<()>();
+            let blocker = tokio::task::spawn_blocking(move || wait.blocking_recv());
+            let mut first = Box::pin(add(meta.as_slice()));
+            assert!(futures::poll!(&mut first).is_pending());
+            let start = std::time::Instant::now();
+            let controls = timeout(Duration::from_millis(500), async {
+                live.pause().await?;
+                live.remove_with_files().await
+            })
+            .await;
+            eprintln!("pause and remove: {:?}", start.elapsed());
+            controls??;
+            assert!(target.torrents().is_empty());
+            drop(first);
+            // Without the worker's reservation a non-overwriting add would
+            // immediately fail on the existing output file.
+            let mut probe = Box::pin(target.add(other.as_slice()));
+            assert!(futures::poll!(&mut probe).is_pending());
+            drop(probe);
+            let mut retry = Box::pin(add(meta.as_slice()));
+            assert!(futures::poll!(&mut retry).is_pending());
+            release.send(()).unwrap();
+            blocker.await??;
+            let (registered, duplicate, conflict) =
+                tokio::join!(retry, add(meta.as_slice()), add(other.as_slice()));
+            let registered = registered?;
+            assert!(registered.status()?.finished);
+            assert_eq!(registered.session_id(), duplicate?.session_id());
+            assert!(conflict.is_err());
+            assert_eq!(target.torrents().len(), 1);
+            target.close().await;
+            source.close().await;
+            Ok(())
+        })
+}
+
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn shared_shutdown_retries_failed_checkpoint_and_closes_all_handles() -> Result<(), Error> {
+    use std::sync::Arc;
+
+    let dir = Sandbox::new();
+    let state = dir.0.join("state");
+    let open = || dir.client("source").state_dir(&state).build_sqlite();
+    let client = Arc::new(open().await?);
+    let retained = client.clone();
+    fs::write(dir.0.join("source/example"), b"verified")?;
+    let seed = client.seed("example").await?;
+    let meta = seed.metainfo()?;
+    let db = rusqlite::Connection::open(state.join("session.db"))?;
+    db.execute_batch(
+        "CREATE TRIGGER reject_snapshot BEFORE INSERT ON snapshots
+        BEGIN SELECT RAISE(FAIL, 'test checkpoint failure'); END;",
+    )?;
+    let error = client.shutdown().await.unwrap_err();
+    assert!(format!("{error:#}").contains("test checkpoint failure"));
+    assert!(seed.resume().await.is_err());
+    assert!(retained.add(meta.as_slice()).await.is_err());
+    assert!(retained.set_download_slots(1).await.is_err());
+
+    db.execute_batch("DROP TRIGGER reject_snapshot")?;
+    let before = retained.statistics().1.len();
+    tokio::try_join!(client.shutdown(), retained.shutdown())?;
+    client.shutdown().await?;
+    assert_eq!(retained.statistics().1.len(), before + 1);
+    let count: usize = db.query_row("SELECT count(*) FROM snapshots", [], |row| row.get(0))?;
+    assert_eq!(count, 1);
+    drop(client);
+    let restored = open().await?;
+    assert!(restored.torrents()[0].status()?.finished);
+    assert!(retained.seed("example").await.is_err());
+    restored.shutdown().await?;
+    Ok(())
+}

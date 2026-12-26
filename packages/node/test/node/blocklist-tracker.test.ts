@@ -1,18 +1,18 @@
 import { fixtures } from '@z-torrent/fixtures'
 import series from 'run-series'
-import { test, expect } from 'vitest'
-import { Server as TrackerServer } from '@z-torrent/tracker'
+import { test } from 'vitest'
+import { Server as TrackerServer } from '@z-torrent/node/tracker'
 import { ZTorrent } from '../../dist/index.js'
-import { getDownloadPath, LIVE_NETWORK, LIVE_TEST_TIMEOUT_MS } from '../common.js'
+import { listeningPort, getDownloadPath, LIVE_NETWORK, LIVE_TEST_TIMEOUT_MS } from '../common.js'
 
 test.skipIf(!LIVE_NETWORK)(
   'blocklist blocks peers discovered via tracker',
   { timeout: LIVE_TEST_TIMEOUT_MS },
   async () => {
     const parsedTorrent = Object.assign({}, fixtures.leaves.parsedTorrent)
-    let tracker: any
-    let client1: any
-    let client2: any
+    let tracker: TrackerServer
+    let client1: ZTorrent
+    let client2: ZTorrent
 
     await new Promise<void>((resolve, reject) => {
       series(
@@ -21,9 +21,9 @@ test.skipIf(!LIVE_NETWORK)(
             tracker = new TrackerServer({ udp: false, ws: false })
 
             tracker.listen(() => {
-              const port = tracker.http.address().port
+              const port = listeningPort(tracker.http)
               const announceUrl = `http://127.0.0.1:${port}/announce`
-              parsedTorrent.announce = announceUrl
+              parsedTorrent.announce = [announceUrl]
               cb(null)
             })
 
@@ -88,10 +88,10 @@ test.skipIf(!LIVE_NETWORK)(
             return
           }
           tracker.close(() => {})
-          client1.destroy((err) => {
+          client1.destroy((err?: Error | null) => {
             if (err) reject(err)
           })
-          client2.destroy((err) => {
+          client2.destroy((err?: Error | null) => {
             if (err) reject(err)
             else resolve()
           })

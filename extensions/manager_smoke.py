@@ -49,7 +49,7 @@ def check():
         Path(folder, 'settings.json').write_text(json.dumps(prefs))
 
         def start():
-            return subprocess.Popen([root / 'server/target/debug/z-torrent-server'], env=env)
+            return subprocess.Popen([root / 'target/debug/z-torrent-server'], env=env)
 
         def ready():
             for _ in range(100):
@@ -66,7 +66,10 @@ def check():
             assert not state()['runtime'] and not state()['packages']
             request(address, endpoint, 401, body='{"action":"install_runtime"}')
             assert not Path(folder, 'extensions').exists()
-            command('install_transmission')
+            assert package in [entry['id'] for entry in state()['catalog']]
+            command('install', 400, id='unknown')
+            assert not state()['runtime']
+            command('install', id=package)
             assert state()['runtime']
             item, = state()['packages']
             assert item['id'] == package and not item['enabled'] and not item['writable']

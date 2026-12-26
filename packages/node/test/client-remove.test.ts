@@ -1,4 +1,3 @@
-// @ts-expect-error - no types available
 import { fixtures } from '@z-torrent/fixtures'
 import { test, expect } from 'vitest'
 import { ZTorrent } from '../dist/index.js'
@@ -27,14 +26,14 @@ test('client.remove: remove by Torrent object', async () => {
       expect(torrent.infoHash).toBe(fixtures.leaves.parsedTorrent.infoHash)
 
       await new Promise<void>((res, rej) =>
-        client.remove(torrent, (err) => {
+        client.remove(torrent, (err?: Error | null) => {
           if (err) rej(err)
           else res()
         })
       )
       expect(client.torrents.length).toBe(0)
 
-      client.destroy((err) => {
+      client.destroy((err?: Error | null) => {
         if (err) reject(err)
         else resolve()
       })

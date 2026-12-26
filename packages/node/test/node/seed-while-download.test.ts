@@ -1,5 +1,6 @@
+import type { Torrent } from '@z-torrent/core'
 import fs from 'fs'
-import { DHT } from '@z-torrent/dht'
+import { DHT } from '@z-torrent/node/dht'
 import { fixtures } from '@z-torrent/fixtures'
 import MemoryChunkStore from 'memory-chunk-store'
 import series from 'run-series'
@@ -16,14 +17,14 @@ test('Seed and download a file at the same time', async () => {
     throw err
   })
 
-  let client1: any
-  let client2: any
+  let client1: ZTorrent
+  let client2: ZTorrent
 
   await new Promise<void>((resolve, reject) => {
     series(
       [
         (cb) => {
-          dhtServer.listen(cb)
+          dhtServer.listen(() => cb(null))
         },
 
         (cb) => {
@@ -43,7 +44,7 @@ test('Seed and download a file at the same time', async () => {
             throw err
           })
 
-          const torrent = client1.add(fixtures.leaves.torrent, {
+          const torrent = client1.add(fixtures.leaves.torrent!, {
             store: MemoryChunkStore,
           })
 
@@ -52,11 +53,13 @@ test('Seed and download a file at the same time', async () => {
             maybeDone()
           })
 
-          torrent.load(fs.createReadStream(fixtures.leaves.contentPath), (err) => {
-            if (err) throw err
-            loaded = true
-            maybeDone()
-          })
+          torrent
+            .load(fs.createReadStream(fixtures.leaves.contentPath), (err) => {
+              if (err) throw err
+              loaded = true
+              maybeDone()
+            })
+            .catch(reject)
 
           function maybeDone() {
             if (announced && loaded) cb(null)
@@ -80,7 +83,7 @@ test('Seed and download a file at the same time', async () => {
             throw err
           })
 
-          const torrent = client2.add(fixtures.alice.torrent, {
+          const torrent = client2.add(fixtures.alice.torrent!, {
             store: MemoryChunkStore,
           })
 
@@ -89,11 +92,13 @@ test('Seed and download a file at the same time', async () => {
             maybeDone()
           })
 
-          torrent.load(fs.createReadStream(fixtures.alice.contentPath), (err) => {
-            if (err) throw err
-            loaded = true
-            maybeDone()
-          })
+          torrent
+            .load(fs.createReadStream(fixtures.alice.contentPath), (err) => {
+              if (err) throw err
+              loaded = true
+              maybeDone()
+            })
+            .catch(reject)
 
           function maybeDone() {
             if (announced && loaded) cb(null)
@@ -106,16 +111,16 @@ test('Seed and download a file at the same time', async () => {
           let gotDone1 = false
           let gotDone2 = false
 
-          client1.add(fixtures.alice.magnetURI, { store: MemoryChunkStore })
+          client1.add(fixtures.alice.magnetURI!, { store: MemoryChunkStore })
 
-          client1.on('torrent', async (torrent: any) => {
+          client1.on('torrent', async (torrent: Torrent) => {
             torrent.once('done', () => {
               gotDone1 = true
               maybeDone()
             })
 
             try {
-              const ab = await torrent.files[0].arrayBuffer()
+              const ab = await torrent.files[0]!.arrayBuffer()
               expect(new Uint8Array(ab)).toEqual(new Uint8Array(fixtures.alice.content))
             } catch (err) {
               if (err) throw err
@@ -125,16 +130,16 @@ test('Seed and download a file at the same time', async () => {
             maybeDone()
           })
 
-          client2.add(fixtures.leaves.magnetURI, { store: MemoryChunkStore })
+          client2.add(fixtures.leaves.magnetURI!, { store: MemoryChunkStore })
 
-          client2.on('torrent', async (torrent: any) => {
+          client2.on('torrent', async (torrent: Torrent) => {
             torrent.once('done', () => {
               gotDone2 = true
               maybeDone()
             })
 
             try {
-              const ab = await torrent.files[0].arrayBuffer()
+              const ab = await torrent.files[0]!.arrayBuffer()
               expect(new Uint8Array(ab)).toEqual(new Uint8Array(fixtures.leaves.content))
             } catch (err) {
               if (err) throw err
@@ -154,13 +159,13 @@ test('Seed and download a file at the same time', async () => {
           reject(err)
           return
         }
-        client1.destroy((err) => {
+        client1.destroy((err?: Error | null) => {
           if (err) reject(err)
         })
-        client2.destroy((err) => {
+        client2.destroy((err?: Error | null) => {
           if (err) reject(err)
         })
-        dhtServer.destroy((err) => {
+        dhtServer.destroy((err?: Error | null) => {
           if (err) reject(err)
           else resolve()
         })

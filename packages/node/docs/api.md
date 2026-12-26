@@ -92,11 +92,11 @@ If `opts` is specified, then the default options (shown below) will be overridde
 }
 ```
 
-For possible values of `opts.dht` see [@z-torrent/dht](https://github.com/skrylnikov/z-torrent/tree/main/packages/dht).
+For possible values of `opts.dht` see [@z-torrent/node/dht](https://github.com/skrylnikov/z-torrent/tree/main/packages/node/docs/dht).
 
-For possible values of `opts.tracker` see [@z-torrent/tracker](https://github.com/skrylnikov/z-torrent/tree/main/packages/tracker).
+For possible values of `opts.tracker` see [@z-torrent/node/tracker](https://github.com/skrylnikov/z-torrent/tree/main/packages/node/docs/tracker).
 
-For possible values of `opts.blocklist` see [@z-torrent/utils / load-ip-set](https://github.com/skrylnikov/z-torrent/tree/main/packages/utils).
+For possible values of `opts.blocklist` see [@z-torrent/node/load-ip-set](https://github.com/skrylnikov/z-torrent/tree/main/packages/core/docs/utils).
 
 For `opts.natUpnp` and `opts.natPmp`, if both are set to `true`, PMP will be attempted first, then fallback to UPNP. NodeJS only.
 
@@ -119,7 +119,7 @@ Start downloading a new torrent.
 - magnet uri (string)
 - torrent file (Uint8Array)
 - info hash (hex string or Uint8Array)
-- parsed torrent (from [@z-torrent/parse](https://github.com/skrylnikov/z-torrent/tree/main/packages/parse))
+- parsed torrent (from [@z-torrent/core/parse](https://github.com/skrylnikov/z-torrent/tree/main/packages/core/docs/parse))
 - http/https url to a torrent file (string)
 - filesystem path to a torrent file (string) _(Node.js only)_
 
@@ -191,7 +191,7 @@ Or, an **array of of any of those values**.
 
 If `opts` is specified, it should contain the following types of options:
 
-- options for [@z-torrent/create](https://github.com/skrylnikov/z-torrent/tree/main/packages/create) (to allow configuration of the .torrent file that is created)
+- options for [@z-torrent/node/create](https://github.com/skrylnikov/z-torrent/tree/main/packages/node/docs/create) (to allow configuration of the .torrent file that is created)
 - options for `client.add` (see above)
 
 If `onseed` is specified, it will be called when the client has begun seeding the file.
@@ -636,9 +636,9 @@ Emitted whenever data is uploaded. Useful for reporting the current torrent stat
 ## `torrent.on('wire', function (wire) {})`
 
 Emitted whenever a new peer is connected for this torrent. `wire` is an instance of
-[@z-torrent/protocol](https://github.com/skrylnikov/z-torrent/tree/main/packages/protocol), which is a
+[@z-torrent/core/protocol](https://github.com/skrylnikov/z-torrent/tree/main/packages/core/docs/protocol), which is a
 Node.js-style duplex stream to the remote peer. This event can be used to specify
-[custom BitTorrent protocol extensions](https://github.com/skrylnikov/z-torrent/blob/main/packages/protocol/README.md#extension-api).
+[custom BitTorrent protocol extensions](https://github.com/skrylnikov/z-torrent/blob/main/packages/core/docs/protocol/README.md#extension-api).
 
 Here is a usage example:
 
@@ -651,7 +651,7 @@ torrent1.on('wire', (wire, addr) => {
 })
 ```
 
-See [@z-torrent/protocol](https://github.com/skrylnikov/z-torrent/blob/main/packages/protocol/README.md#extension-api) for more
+See [@z-torrent/core/protocol](https://github.com/skrylnikov/z-torrent/blob/main/packages/core/docs/protocol/README.md#extension-api) for more
 information on how to define a protocol extension.
 
 ## `torrent.on('noPeers', function (announceType) {})`

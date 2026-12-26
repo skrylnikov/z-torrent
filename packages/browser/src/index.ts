@@ -1,7 +1,7 @@
 import SimplePeerLite from '@thaunknown/simple-peer/lite.js'
 
 import type { Server, ZTorrentCoreOpts } from '@z-torrent/core'
-import { ZTorrentCore, FileIterator, VERSION } from '@z-torrent/core'
+import { ZTorrentCore, VERSION } from '@z-torrent/core'
 
 import { createBrowserPlatformAdapter } from './platform.js'
 import type { BrowserServerOptions } from './lib/server.js'

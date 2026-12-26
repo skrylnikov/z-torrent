@@ -1,7 +1,7 @@
 {
   "name": "@z-torrent/core",
   "description": "Z-Torrent core logic — platform-agnostic torrent client",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "type": "module",
   "author": "Dmitriy Skrylnikov <skrylnikovd@ya.ru>",
   "bugs": {
@@ -11,10 +11,87 @@
     ".": {
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
+    },
+    "./magnet": {
+      "types": "./dist/magnet.d.ts",
+      "import": "./dist/magnet.js"
+    },
+    "./manifest": {
+      "types": "./dist/manifest.d.ts",
+      "import": "./dist/manifest.js"
+    },
+    "./merkle-tree": {
+      "types": "./dist/merkle-tree.d.ts",
+      "import": "./dist/merkle-tree.js"
+    },
+    "./parse": {
+      "types": "./dist/parse.d.ts",
+      "import": "./dist/parse.js"
+    },
+    "./protocol": {
+      "types": "./dist/protocol.d.ts",
+      "import": "./dist/protocol.js"
+    },
+    "./ut-metadata": {
+      "types": "./dist/ut-metadata.d.ts",
+      "import": "./dist/ut-metadata.js"
+    },
+    "./ut-pex": {
+      "types": "./dist/ut-pex.d.ts",
+      "import": "./dist/ut-pex.js"
+    },
+    "./utils": {
+      "types": "./dist/utils.d.ts",
+      "import": "./dist/utils.js"
+    },
+    "./utils/addr-ip-port": {
+      "types": "./dist/utils/addr-ip-port.d.ts",
+      "import": "./dist/utils/addr-ip-port.js"
+    },
+    "./utils/piece": {
+      "types": "./dist/utils/piece.d.ts",
+      "import": "./dist/utils/piece.js"
+    },
+    "./utils/once": {
+      "types": "./dist/utils/once.d.ts",
+      "import": "./dist/utils/once.js"
+    },
+    "./utils/string-compact": {
+      "types": "./dist/utils/string-compact.d.ts",
+      "import": "./dist/utils/string-compact.js"
+    },
+    "./utils/idb-chunk-store": {
+      "types": "./dist/utils/idb-chunk-store.d.ts",
+      "import": "./dist/utils/idb-chunk-store.js"
+    },
+    "./utils/ip-set": {
+      "types": "./dist/utils/ip-set.d.ts",
+      "import": "./dist/utils/ip-set.js"
+    },
+    "./utils/piece-length": {
+      "types": "./dist/utils/piece-length.d.ts",
+      "import": "./dist/utils/piece-length.js"
+    },
+    "./utils/netmask": {
+      "types": "./dist/utils/netmask.d.ts",
+      "import": "./dist/utils/netmask.js"
+    },
+    "./utils/streaming-mime": {
+      "types": "./dist/utils/streaming-mime.d.ts",
+      "import": "./dist/utils/streaming-mime.js"
+    },
+    "./tracker": {
+      "types": "./dist/tracker.d.ts",
+      "import": "./dist/tracker.js"
+    },
+    "./tracker/common": {
+      "types": "./dist/tracker/common.d.ts",
+      "import": "./dist/tracker/common.js"
     }
   },
   "files": [
     "dist",
+    "docs/*/LICENSE",
     "README.md",
     "LICENSE",
     "CHANGELOG.md"
@@ -33,12 +110,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@z-torrent/merkle-tree": "workspace:*",
-    "@z-torrent/parse": "workspace:*",
-    "@z-torrent/protocol": "workspace:*",
-    "@z-torrent/utils": "workspace:*",
-    "@z-torrent/ut-metadata": "workspace:*",
-    "@z-torrent/ut-pex": "workspace:*",
+    "@noble/hashes": "^1.8.0",
+    "@thaunknown/simple-websocket": "^9.1.3",
+    "@thaunknown/thirty-two": "^1.0.5",
+    "bencode": "^4.0.0",
+    "bep53-range": "^2.0.0",
     "bitfield": "^5.0.1",
     "cache-chunk-store": "^3.2.2",
     "chunk-store-iterator": "^1.0.4",
@@ -46,28 +122,32 @@
     "escape-html": "^1.0.3",
     "eventemitter3": "^5.0.4",
     "immediate-chunk-store": "^2.2.0",
+    "ipaddr.js": "2.3.0",
     "join-async-iterator": "^1.1.1",
     "lt_donthave": "^2.0.5",
     "memory-chunk-store": "^1.3.5",
     "mime": "^3.0.0",
     "random-iterate": "^1.0.1",
     "range-parser": "^1.2.1",
+    "rc4": "^0.1.5",
     "run-parallel": "^1.2.0",
     "run-parallel-limit": "^1.1.0",
     "speed-limiter": "^1.0.2",
     "streamx": "^2.22.1",
     "throughput": "^1.0.2",
     "uint8-util": "^2.2.6",
-    "unordered-array-remove": "^1.0.2"
+    "unordered-array-remove": "^1.0.2",
+    "zod": "^3.24.0"
   },
   "devDependencies": {
+    "@types/bencode": "^2.0.4",
     "@types/debug": "^4.1.12",
     "@types/escape-html": "^1.0.4",
     "@types/mime": "^3.0.4",
     "@types/range-parser": "^1.2.7",
     "@types/streamx": "^2.9.5",
     "@types/unordered-array-remove": "^1.0.2",
-    "typescript": "^5.9.3"
+    "typescript": "catalog:"
   },
   "engines": {
     "node": ">=24.0.0"

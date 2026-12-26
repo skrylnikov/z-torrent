@@ -2,33 +2,16 @@ import BitField from 'bitfield'
 import debugFactory from 'debug'
 import ltDontHave from 'lt_donthave'
 import { hash } from 'uint8-util'
-import Wire from '@z-torrent/protocol'
-import { once } from '@z-torrent/utils'
 
+import Wire from '../protocol/index.js'
+import { once } from '../utils/once.js'
 import { encodeFilePath } from './file-url.js'
-import { VERSION } from '../version.js'
 import type { TorrentWire } from './types.js'
 
 const debug = debugFactory('@z-torrent/core:webconn')
 
 const SOCKET_TIMEOUT = 60000
 const RETRY_DELAY = 10000
-
-/**
- * WebConn extends Wire; protocol `Wire` uses BitTorrent event names not listed in @types/streamx StreamEvents.
- * `any[]` matches heterogeneous `wire.on` / `wire.once` payloads without fighting strict StreamEvents.
- */
-type WebConnInit = {
-  setKeepAlive(keepAlive: boolean): void
-  use(ext: unknown): void
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- protocol event argument tuples
-  once(event: string, listener: (...args: any[]) => void): void
-  handshake(infoHash: string, peerId: string): void
-  bitfield(field: unknown): void
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- protocol event argument tuples
-  on(event: string, listener: (...args: any[]) => void): void
-  unchoke(): void
-}
 
 export interface FileWireForWebConn {
   path: string
@@ -39,11 +22,13 @@ export interface FileWireForWebConn {
 export class WebConn extends Wire {
   url: string
   connId: string
-  private _torrent: TorrentWire & {
-    path: string | null
-    pieceLength: number
-    files: FileWireForWebConn[]
-  }
+  private _torrent:
+    | null
+    | (TorrentWire & {
+        path: string | null
+        pieceLength: number
+        files: FileWireForWebConn[]
+      })
   lt_donthave!: {
     on: (event: string, listener: () => void) => void
     donthave: (index: number) => void
@@ -63,70 +48,64 @@ export class WebConn extends Wire {
   }
 
   private _init(url: string): void {
-    const wire = this as unknown as WebConnInit
     this.setKeepAlive(true)
 
-    wire.use(ltDontHave())
+    this.use(ltDontHave())
 
-    wire.once('handshake', async (infoHash: string, _peerId: string) => {
+    this.once('handshake', async (infoHash: string, _peerId: string) => {
       const hex = await hash(url, 'hex')
-      if (this.destroyed) return
-      wire.handshake(infoHash, hex)
+      if (this.destroyed || !this._torrent) return
+      this.handshake(infoHash, hex)
 
       const numPieces = this._torrent.pieces.length
       const bitfield = new BitField(numPieces)
       for (let i = 0; i < numPieces; i++) {
         bitfield.set(i, true)
       }
-      wire.bitfield(bitfield)
+      this.bitfield(bitfield)
     })
 
-    wire.once('interested', () => {
+    this.once('interested', () => {
       debug('interested')
-      wire.unchoke()
+      this.unchoke()
     })
 
-    wire.on('uninterested', () => {
+    this.on('uninterested', () => {
       debug('uninterested')
     })
-    wire.on('choke', () => {
+    this.on('choke', () => {
       debug('choke')
     })
-    wire.on('unchoke', () => {
+    this.on('unchoke', () => {
       debug('unchoke')
     })
-    wire.on('bitfield', () => {
+    this.on('bitfield', () => {
       debug('bitfield')
     })
-    ;(this as any).lt_donthave.on('donthave', () => {
+    this.lt_donthave.on('donthave', () => {
       debug('donthave')
     })
 
-    wire.on(
-      'request',
-      (
-        pieceIndex: number,
-        offset: number,
-        length: number,
-        callback: (err: Error | null, data?: Uint8Array) => void
-      ) => {
-        debug('request pieceIndex=%d offset=%d length=%d', pieceIndex, offset, length)
-        this.httpRequest(pieceIndex, offset, length, (err, data) => {
-          if (err) {
-            ;(this as any).lt_donthave.donthave(pieceIndex)
+    this.on('request', (pieceIndex, offset, length, callback) => {
+      debug('request pieceIndex=%d offset=%d length=%d', pieceIndex, offset, length)
+      this.httpRequest(pieceIndex, offset, length, (err, data) => {
+        if (err) {
+          this.lt_donthave.donthave(pieceIndex)
 
-            const retryTimeout = setTimeout(() => {
-              if (this.destroyed) return
+          const retryTimeout = setTimeout(() => {
+            if (this.destroyed) return
 
-              this.have(pieceIndex)
-            }, RETRY_DELAY)
-            if ((retryTimeout as any).unref) (retryTimeout as any).unref()
-          }
+            this.have(pieceIndex)
+          }, RETRY_DELAY)
+          retryTimeout.unref?.()
+        }
 
-          callback(err, data)
-        })
-      }
-    )
+        callback(err, data ?? null)
+      }).catch((error: unknown) => {
+        this.destroy()
+        this.emit('error', error instanceof Error ? error : new Error(String(error)))
+      })
+    })
   }
 
   async httpRequest(
@@ -136,6 +115,7 @@ export class WebConn extends Wire {
     cb: (err: Error | null, data?: Uint8Array) => void
   ): Promise<void> {
     cb = once(cb) as typeof cb
+    if (!this._torrent) return cb(new Error('Web seed is destroyed'))
     const pieceOffset = pieceIndex * this._torrent.pieceLength
     const rangeStart = pieceOffset + offset
     const rangeEnd = rangeStart + length - 1
@@ -218,16 +198,17 @@ export class WebConn extends Wire {
       return cb(e as Error)
     }
 
-    if (chunks.length === 1 && chunks[0].length === length) return cb(null, chunks[0])
+    if (chunks.length === 1 && chunks[0]?.length === length) return cb(null, chunks[0])
     // File data in v2 torrents can be separated by implicit zero padding.
     const result = new Uint8Array(length)
-    for (const [i, chunk] of chunks.entries()) result.set(chunk, requests[i].fileOffsetInRange ?? 0)
+    for (const [i, chunk] of chunks.entries())
+      result.set(chunk, requests[i]!.fileOffsetInRange ?? 0)
     cb(null, result)
   }
 
   override destroy(): this {
     super.destroy()
-    this._torrent = null as any
+    this._torrent = null
     return this
   }
 }

@@ -5,11 +5,10 @@ import {
   buildMerkleLayers,
   padPieceRoot,
   sha256Data,
-} from '@z-torrent/merkle-tree'
-import type { Instance } from '@z-torrent/parse'
-import type Wire from '@z-torrent/protocol'
-import type { HashWirePayload } from '@z-torrent/protocol'
-
+} from '../merkle-tree/index.js'
+import type { Instance } from '../parse/index.js'
+import type Wire from '../protocol/index.js'
+import type { HashWirePayload } from '../protocol/index.js'
 import type { TorrentWire } from './types.js'
 
 const MAX_HASHES = 512
@@ -119,18 +118,22 @@ export async function hashResponse(
   let pieceTree: Uint8Array[][] | undefined
   let currentPiece = -1
   let blockTree: Uint8Array[][] = []
+  function requireNode(value: Uint8Array | undefined): Uint8Array {
+    if (!value) throw new Error('Missing v2 hash tree node')
+    return value
+  }
   async function node(level: number, position: number): Promise<Uint8Array> {
     const start = position * 2 ** level
     if (start >= blocks) return padPieceRoot(2 ** level)
     if (level >= pieceLevel && pieces) {
-      if (level === pieceLevel) return pieces[position]
+      if (level === pieceLevel) return requireNode(pieces[position])
       if (!pieceTree) {
         const padded = pieces.slice()
         const pad = padPieceRoot(blocksPerPiece)
         while (padded.length < 2 ** Math.ceil(Math.log2(pieces.length))) padded.push(pad)
         pieceTree = buildMerkleLayers(padded)
       }
-      return pieceTree[level - pieceLevel][position]
+      return requireNode(pieceTree[level - pieceLevel]?.[position])
     }
     const localPiece = Math.floor(start / blocksPerPiece)
     if (localPiece !== currentPiece) {
@@ -150,7 +153,7 @@ export async function hashResponse(
       blockTree = buildMerkleLayers(leaves)
       currentPiece = localPiece
     }
-    return blockTree[level][(start % blocksPerPiece) / 2 ** level]
+    return requireNode(blockTree[level]?.[(start % blocksPerPiece) / 2 ** level])
   }
 
   const result = []

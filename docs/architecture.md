@@ -220,12 +220,12 @@ interface ServerOptions {
 
 | Component       | Location                | Type                           | Description                                                          |
 | --------------- | ----------------------- | ------------------------------ | -------------------------------------------------------------------- |
-| Web Portal      | `examples/web-portal/`  | Vite + Svelte SPA              | Main user-facing site at z-torrent.xyz                               |
-| Publish CLI     | `packages/publish/`     | npm package + CLI              | Creates torrents from sites, pushes to seed                          |
-| Seed Server API | `examples/seed-server/` | Extension of existing          | REST API for publish/status/stats                                    |
-| Host SDK        | `packages/host-sdk/`    | npm package (IIFE bundle)      | PostMessage SDK for hosted sites to request torrents from the portal |
+| Web Portal      | `apps/web-portal/`  | Vite + Svelte SPA              | Main user-facing site at z-torrent.xyz                               |
+| Publish CLI     | `tools/publish/`     | npm package + CLI              | Creates torrents from sites, pushes to seed                          |
+| Seed Server API | `apps/seed-server/` | Extension of existing          | REST API for publish/status/stats                                    |
+| Host SDK        | `tools/host-sdk/`    | npm package (IIFE bundle)      | PostMessage SDK for hosted sites to request torrents from the portal |
 | Sintel Demo     | `examples/sintel-web/`  | Astro app                      | Demo site with torrent-based video streaming via Host SDK            |
-| Manifest Schema | `packages/publish/`     | TypeScript types + JSON schema | `zt-manifest.json` format                                            |
+| Manifest Schema | `packages/core/src/manifest/`    | Zod schema + TypeScript type   | `zt-manifest.json` format                                            |
 
 ## Technology Stack
 

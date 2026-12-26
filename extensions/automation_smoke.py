@@ -43,7 +43,7 @@ def check():
         threading.Thread(target=seed.serve_forever, daemon=True).start()
 
         def start():
-            return subprocess.Popen([root / 'server/target/debug/z-torrent-server'], env=env)
+            return subprocess.Popen([root / 'target/debug/z-torrent-server'], env=env)
 
         cleaner = 'dev.ztorrent.cleaner'
         watch = 'dev.ztorrent.watch'

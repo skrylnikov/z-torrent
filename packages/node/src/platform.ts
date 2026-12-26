@@ -12,13 +12,13 @@ import FSChunkStore from 'fs-chunk-store'
 import cpus from 'cpus'
 
 import type { DiscoveryOptions, PlatformAdapter } from '@z-torrent/core'
-import { DHT } from '@z-torrent/dht'
-import { Discovery } from '@z-torrent/discovery'
-import { loadIPSet } from '@z-torrent/utils/load-ip-set'
 
+import { DHT } from './dht/index.js'
+import { Discovery } from './discovery/index.js'
+import { loadIPSet } from './load-ip-set.js'
 import { ConnPool } from './lib/conn-pool.js'
 import { NodeServer } from './lib/server.js'
-import utp from './lib/utp.cjs'
+import utp from './lib/utp.js'
 
 let TMP: string
 try {
@@ -27,7 +27,7 @@ try {
   TMP = path.join(typeof os.tmpdir === 'function' ? os.tmpdir() : '/', 'z-torrent')
 }
 
-export function createNodePlatformAdapter(): PlatformAdapter {
+export function createNodePlatformAdapter(tcpHost?: string): PlatformAdapter {
   let pool: ConnPool | undefined
   return {
     defaultStore: FSChunkStore,
@@ -37,7 +37,7 @@ export function createNodePlatformAdapter(): PlatformAdapter {
     idleCallback: null,
 
     createConnPool(client) {
-      pool = new ConnPool(client)
+      pool = new ConnPool(client, tcpHost)
       return pool
     },
 
@@ -46,11 +46,11 @@ export function createNodePlatformAdapter(): PlatformAdapter {
     },
 
     createDHT(opts) {
-      return new DHT(opts as any)
+      return new DHT(opts)
     },
 
     loadIPSet(blocklist, opts, cb) {
-      loadIPSet(blocklist as Parameters<typeof loadIPSet>[0], opts as never, cb as never)
+      loadIPSet(blocklist, opts, cb)
     },
 
     createNatTraversal(opts) {
@@ -59,25 +59,13 @@ export function createNodePlatformAdapter(): PlatformAdapter {
 
     connectPeer(opts, type) {
       if (type === 'utp') {
-        return (pool?.utpServer ?? utp).connect(opts.port, opts.host)
+        return (pool?.utpServer ?? utp)?.connect(opts.port, opts.host) ?? null
       }
       return net.connect(opts)
     },
 
     createDiscovery(opts: DiscoveryOptions) {
-      return new Discovery({
-        infoHash: opts.infoHash,
-        infoHashV2Truncated: opts.infoHashV2Truncated,
-        peerId: opts.peerId,
-        port: opts.port,
-        announce: opts.announce,
-        dht: opts.dht,
-        dhtPort: opts.dhtPort,
-        lsd: opts.lsd,
-        tracker: opts.tracker,
-        userAgent: opts.userAgent,
-        intervalMs: opts.intervalMs,
-      })
+      return new Discovery(opts)
     },
 
     isBrowser: false,

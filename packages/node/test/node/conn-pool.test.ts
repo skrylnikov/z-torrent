@@ -9,17 +9,17 @@ test('client.conn-pool: use TCP when uTP disabled', async () => {
   const client1 = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: false })
   const client2 = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: false })
 
-  client1.on('error', (err) => {
+  client1.on('error', (err: Error) => {
     throw err
   })
-  client1.on('warning', (err) => {
+  client1.on('warning', (err: Error) => {
     throw err
   })
 
-  client2.on('error', (err) => {
+  client2.on('error', (err: Error) => {
     throw err
   })
-  client2.on('warning', (err) => {
+  client2.on('warning', (err: Error) => {
     throw err
   })
 
@@ -37,7 +37,7 @@ test('client.conn-pool: use TCP when uTP disabled', async () => {
       let order = 0
 
       torrent.on('infoHash', () => {
-        torrent.addPeer(`127.0.0.1:${client2.address().port}`)
+        torrent.addPeer(`127.0.0.1:${client2.torrentPort}`)
         expect(++order).toBe(1)
       })
 
@@ -52,10 +52,10 @@ test('client.conn-pool: use TCP when uTP disabled', async () => {
       torrent.on('done', () => {
         expect(++order).toBe(4)
 
-        client1.destroy((err) => {
+        client1.destroy((err?: Error | null) => {
           if (err) reject(err)
         })
-        client2.destroy((err) => {
+        client2.destroy((err?: Error | null) => {
           if (err) reject(err)
           else resolve()
         })
@@ -68,17 +68,17 @@ test('client.conn-pool: use uTP when uTP enabled', async () => {
   const client1 = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: true })
   const client2 = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: true })
 
-  client1.on('error', (err) => {
+  client1.on('error', (err: Error) => {
     throw err
   })
-  client1.on('warning', (err) => {
+  client1.on('warning', (err: Error) => {
     throw err
   })
 
-  client2.on('error', (err) => {
+  client2.on('error', (err: Error) => {
     throw err
   })
-  client2.on('warning', (err) => {
+  client2.on('warning', (err: Error) => {
     throw err
   })
 
@@ -96,7 +96,7 @@ test('client.conn-pool: use uTP when uTP enabled', async () => {
       let order = 0
 
       torrent.on('infoHash', () => {
-        torrent.addPeer(`127.0.0.1:${client2.address().port}`)
+        torrent.addPeer(`127.0.0.1:${client2.torrentPort}`)
         expect(++order).toBe(1)
       })
 
@@ -110,16 +110,16 @@ test('client.conn-pool: use uTP when uTP enabled', async () => {
 
       torrent.on('done', () => {
         if (ZTorrent.UTP_SUPPORT) {
-          expect(torrent.wires[0].type).toBe('utpOutgoing')
-          expect(torrent.wires[0].remotePort).toBe(client2.torrentPort)
-          expect(client2.torrents[0].wires[0].remotePort).toBe(client1.torrentPort)
+          expect(torrent.wires[0]!.type).toBe('utpOutgoing')
+          expect(torrent.wires[0]!.remotePort).toBe(client2.torrentPort)
+          expect(client2.torrents[0]!.wires[0]!.remotePort).toBe(client1.torrentPort)
         }
         expect(++order).toBe(4)
 
-        client1.destroy((err) => {
+        client1.destroy((err?: Error | null) => {
           if (err) reject(err)
         })
-        client2.destroy((err) => {
+        client2.destroy((err?: Error | null) => {
           if (err) reject(err)
           else resolve()
         })
@@ -132,17 +132,17 @@ test('client.conn-pool: adding IPv6 peer when uTP enabled should fallback to TCP
   const client1 = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: true })
   const client2 = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: true })
 
-  client1.on('error', (err) => {
+  client1.on('error', (err: Error) => {
     throw err
   })
-  client1.on('warning', (err) => {
+  client1.on('warning', (err: Error) => {
     throw err
   })
 
-  client2.on('error', (err) => {
+  client2.on('error', (err: Error) => {
     throw err
   })
-  client2.on('warning', (err) => {
+  client2.on('warning', (err: Error) => {
     throw err
   })
 
@@ -160,7 +160,7 @@ test('client.conn-pool: adding IPv6 peer when uTP enabled should fallback to TCP
       let order = 0
 
       torrent.on('infoHash', () => {
-        torrent.addPeer(`[::1]:${client2.address().port}`)
+        torrent.addPeer(`[::1]:${client2.torrentPort}`)
         expect(++order).toBe(1)
       })
 
@@ -175,10 +175,10 @@ test('client.conn-pool: adding IPv6 peer when uTP enabled should fallback to TCP
       torrent.on('done', () => {
         expect(++order).toBe(4)
 
-        client1.destroy((err) => {
+        client1.destroy((err?: Error | null) => {
           if (err) reject(err)
         })
-        client2.destroy((err) => {
+        client2.destroy((err?: Error | null) => {
           if (err) reject(err)
           else resolve()
         })
@@ -197,21 +197,21 @@ test('client.conn-pool: fallback to TCP when uTP server failed', async () => {
   const client1 = new ZTorrent({
     ...LOCAL_CLIENT_OPTIONS,
     utp: true,
-    torrentPort: server.address().port,
+    torrentPort: server.address()!.port,
   })
   const client2 = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: false })
 
-  client1.on('error', (err) => {
+  client1.on('error', (err: Error) => {
     expect(err.toString()).toMatch(/address already in use|Failed to listen/)
   })
-  client1.on('warning', (err) => {
+  client1.on('warning', (err: Error) => {
     throw err
   })
 
-  client2.on('error', (err) => {
+  client2.on('error', (err: Error) => {
     throw err
   })
-  client2.on('warning', (err) => {
+  client2.on('warning', (err: Error) => {
     throw err
   })
 
@@ -229,7 +229,7 @@ test('client.conn-pool: fallback to TCP when uTP server failed', async () => {
       let order = 0
 
       torrent.on('infoHash', () => {
-        torrent.addPeer(`127.0.0.1:${client2.address().port}`)
+        torrent.addPeer(`127.0.0.1:${client2.torrentPort}`)
         expect(++order).toBe(1)
       })
 
@@ -244,10 +244,10 @@ test('client.conn-pool: fallback to TCP when uTP server failed', async () => {
       torrent.on('done', () => {
         expect(++order).toBe(4)
 
-        client1.destroy((err) => {
+        client1.destroy((err?: Error | null) => {
           if (err) reject(err)
         })
-        client2.destroy((err) => {
+        client2.destroy((err?: Error | null) => {
           if (err) reject(err)
           else resolve()
         })
@@ -262,17 +262,17 @@ test('client.conn-pool: fallback to TCP when remote client has uTP disabled', as
   const client1 = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: true })
   const client2 = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: false })
 
-  client1.on('error', (err) => {
+  client1.on('error', (err: Error) => {
     throw err
   })
-  client1.on('warning', (err) => {
+  client1.on('warning', (err: Error) => {
     throw err
   })
 
-  client2.on('error', (err) => {
+  client2.on('error', (err: Error) => {
     throw err
   })
-  client2.on('warning', (err) => {
+  client2.on('warning', (err: Error) => {
     throw err
   })
 
@@ -290,7 +290,7 @@ test('client.conn-pool: fallback to TCP when remote client has uTP disabled', as
       let order = 0
 
       torrent.on('infoHash', () => {
-        torrent.addPeer(`127.0.0.1:${client2.address().port}`)
+        torrent.addPeer(`127.0.0.1:${client2.torrentPort}`)
         expect(++order).toBe(1)
       })
 
@@ -305,10 +305,10 @@ test('client.conn-pool: fallback to TCP when remote client has uTP disabled', as
       torrent.on('done', () => {
         expect(++order).toBe(4)
 
-        client1.destroy((err) => {
+        client1.destroy((err?: Error | null) => {
           if (err) reject(err)
         })
-        client2.destroy((err) => {
+        client2.destroy((err?: Error | null) => {
           if (err) reject(err)
           else resolve()
         })

@@ -1,5 +1,5 @@
 export * from './interfaces.js'
-export type { ZTManifest } from './types/manifest.js'
+export type { ZTManifest } from './manifest/index.js'
 export * from './selections.js'
 export {
   ZTorrentCore,

@@ -8,8 +8,9 @@ on:
       - master
     paths:
       - 'examples/sintel-web/**'
-      - 'packages/publish/**'
-      - 'packages/host-sdk/**'
+      - 'tools/publish/**'
+      - 'packages/node/**'
+      - 'tools/host-sdk/**'
       - 'packages/core/**'
 
 jobs:
@@ -36,4 +37,4 @@ jobs:
         env:
           ZT_SEED_SERVER_URL: ${{ secrets.ZT_SEED_SERVER_URL }}
           ZT_SEED_SERVER_API_KEY: ${{ secrets.ZT_SEED_SERVER_API_KEY }}
-        run: node ../../packages/publish/dist/cli.js --verbose
+        run: node ../../tools/publish/dist/cli.js --verbose

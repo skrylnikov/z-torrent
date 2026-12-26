@@ -5,8 +5,11 @@ on:
     tags: ['desktop-v*']
   pull_request:
     paths:
-      - 'desktop/**'
-      - 'native/rust/**'
+      - 'apps/desktop/**'
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - crates/**
       - extensions/**
       - '.github/workflows/desktop-x64.yml'
 
@@ -22,7 +25,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     defaults:
       run:
-        working-directory: desktop
+        working-directory: apps/desktop
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -44,7 +47,7 @@ jobs:
           sudo apt-get install -y build-essential pkg-config cmake clang libssl-dev libasound2-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb-shape0-dev libxcb-xfixes0-dev libfontconfig1-dev libvulkan-dev libzstd-dev desktop-file-utils dpkg-dev squashfs-tools
       - run: cargo fmt --check
       - run: cargo test --locked
-      - run: cargo test --manifest-path ../native/rust/Cargo.toml --locked --lib --test client
+      - run: cargo test --manifest-path ../../crates/engine/Cargo.toml --locked --lib --test client
       - if: runner.os == 'Linux'
         run: ./dist-linux.sh
       - if: runner.os == 'Windows'
@@ -52,7 +55,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Z-Torrent-${{ runner.os }}-x64
-          path: desktop/target/dist/
+          path: apps/desktop/target/dist/
           if-no-files-found: error
 
   draft:

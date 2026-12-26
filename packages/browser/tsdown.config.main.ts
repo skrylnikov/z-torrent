@@ -3,6 +3,7 @@ import { defineConfig } from 'tsdown'
 export default defineConfig({
   entry: {
     index: 'src/index.ts',
+    tracker: 'src/tracker.ts',
   },
   platform: 'browser',
   format: 'esm',
@@ -11,6 +12,8 @@ export default defineConfig({
   dts: true,
   outDir: 'dist',
   hash: false,
+  fixedExtension: false,
+  outputOptions: { chunkFileNames: 'shared-[name].js' },
   clean: true,
   deps: {
     neverBundle: ['node-datachannel'],

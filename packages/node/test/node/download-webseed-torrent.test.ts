@@ -1,3 +1,5 @@
+import type { Torrent } from '@z-torrent/core'
+import { listeningPort } from '../common.js'
 import http from 'http'
 import path from 'path'
 import finalhandler from 'finalhandler'
@@ -17,7 +19,7 @@ test('Download using webseed (via .torrent file)', { timeout: WEB_SEED_TIMEOUT_M
     const done = finalhandler(req, res)
     serveStatic(path.dirname(fixtures.leaves.contentPath))(req, res, done)
   })
-  let client: any
+  let client: ZTorrent
 
   httpServer.on('error', (err) => {
     throw err
@@ -32,7 +34,7 @@ test('Download using webseed (via .torrent file)', { timeout: WEB_SEED_TIMEOUT_M
 
         (cb) => {
           parsedTorrent.urlList = [
-            `http://localhost:${(httpServer.address() as any).port}/${fixtures.leaves.parsedTorrent.name}`,
+            `http://localhost:${listeningPort(httpServer)}/${fixtures.leaves.parsedTorrent!.name}`,
           ]
 
           client = new ZTorrent({
@@ -50,7 +52,7 @@ test('Download using webseed (via .torrent file)', { timeout: WEB_SEED_TIMEOUT_M
             throw err
           })
 
-          client.on('torrent', async (torrent: any) => {
+          client.on('torrent', async (torrent: Torrent) => {
             let gotBuffer = false
             let torrentDone = false
             function maybeDone() {
@@ -82,7 +84,7 @@ test('Download using webseed (via .torrent file)', { timeout: WEB_SEED_TIMEOUT_M
           reject(err)
           return
         }
-        client.destroy((err) => {
+        client.destroy((err?: Error | null) => {
           if (err) reject(err)
         })
         httpServer.close(() => {})
@@ -95,10 +97,10 @@ test('Download using webseed (via .torrent file)', { timeout: WEB_SEED_TIMEOUT_M
 test('Disable webseeds', async () => {
   const parsedTorrent = Object.assign({}, fixtures.leaves.parsedTorrent)
 
-  const httpServer = http.createServer((req, res) => {
+  const httpServer = http.createServer((_req, _res) => {
     throw new Error('webseed http server should not get any requests')
   })
-  let client: any
+  let client: ZTorrent
 
   httpServer.on('error', (err) => {
     throw err
@@ -113,7 +115,7 @@ test('Disable webseeds', async () => {
 
         (cb) => {
           parsedTorrent.urlList = [
-            `http://localhost:${(httpServer.address() as any).port}/${fixtures.leaves.parsedTorrent.name}`,
+            `http://localhost:${listeningPort(httpServer)}/${fixtures.leaves.parsedTorrent!.name}`,
           ]
 
           client = new ZTorrent({
@@ -140,7 +142,7 @@ test('Disable webseeds', async () => {
           reject(err)
           return
         }
-        client.destroy((err) => {
+        client.destroy((err?: Error | null) => {
           if (err) reject(err)
         })
         httpServer.close(() => {

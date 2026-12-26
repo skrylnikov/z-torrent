@@ -8,9 +8,9 @@ declare module 'run-parallel' {
 
 declare module 'run-parallel-limit' {
   function parallelLimit(
-    tasks: Array<(cb: (err?: Error | null | undefined) => void) => void>,
+    tasks: Array<(cb: (err?: Error | null) => void) => void>,
     limit: number,
-    callback?: (err?: Error | null | undefined) => void
+    callback?: (err?: Error | null) => void
   ): void
   export default parallelLimit
 }
@@ -35,20 +35,20 @@ declare module 'chunk-store-iterator' {
 }
 
 declare module 'lt_donthave' {
-  function ltDontHave(): import('@z-torrent/protocol').ProtocolExtensionConstructor
+  function ltDontHave(): import('../src/protocol/index.js').ProtocolExtensionConstructor
   export default ltDontHave
 }
 
 declare module 'cache-chunk-store' {
-  export default class CacheChunkStore {
-    constructor(...args: unknown[])
-  }
+  type Store = import('../src/interfaces.js').ChunkStore
+  const CacheChunkStore: new (store: Store, opts: { max: number }) => Store
+  export default CacheChunkStore
 }
 
 declare module 'immediate-chunk-store' {
-  export default class ImmediateChunkStore {
-    constructor(...args: unknown[])
-  }
+  type Store = import('../src/interfaces.js').ChunkStore
+  const ImmediateChunkStore: new (store: Store) => Store
+  export default ImmediateChunkStore
 }
 
 declare module 'memory-chunk-store' {
@@ -58,7 +58,9 @@ declare module 'memory-chunk-store' {
 }
 
 declare module 'join-async-iterator' {
-  function joinAsyncIterator<T>(iterables: AsyncIterable<T>[]): AsyncIterable<T>
+  function joinAsyncIterator<T>(
+    iterables: (AsyncIterable<T> | Iterable<T> | (() => AsyncIterable<T> | Iterable<T>))[]
+  ): AsyncIterable<T>
   export default joinAsyncIterator
 }
 

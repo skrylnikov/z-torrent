@@ -1,3 +1,4 @@
+import type { Torrent } from '@z-torrent/core'
 import { fixtures } from '@z-torrent/fixtures'
 import MemoryChunkStore from 'memory-chunk-store'
 import { test, expect } from 'vitest'
@@ -8,8 +9,8 @@ const DOWNLOAD_SPEED_LIMIT = 200 * 1000
 const UPLOAD_SPEED_LIMIT = 200 * 1000
 
 function testSpeed(
-  downloaderOpts: Record<string, any>,
-  uploaderOpts: Record<string, any>,
+  downloaderOpts: import('../../dist/index.js').ZTorrentNodeOpts,
+  uploaderOpts: import('../../dist/index.js').ZTorrentNodeOpts,
   cb: (downloadSpeeds: number[], uploadSpeeds: number[]) => void
 ) {
   return new Promise<void>((resolve, reject) => {
@@ -39,7 +40,7 @@ function testSpeed(
         name: 'Leaves of Grass by Walt Whitman.epub',
         announce: [],
       },
-      (torrent: any) => {
+      (torrent: Torrent) => {
         torrent.on('upload', () => {
           uploadSpeeds.push(torrent.uploadSpeed)
         })
@@ -47,12 +48,12 @@ function testSpeed(
     )
 
     client2.on('listening', () => {
-      const torrent = client1.add(fixtures.leaves.parsedTorrent.infoHash, {
+      const torrent = client1.add(fixtures.leaves.parsedTorrent!.infoHash, {
         store: MemoryChunkStore,
       })
 
       torrent.once('infoHash', () => {
-        torrent.addPeer(`127.0.0.1:${client2.address().port}`)
+        torrent.addPeer(`127.0.0.1:${client2.torrentPort}`)
       })
 
       torrent.on('download', () => {
@@ -60,8 +61,8 @@ function testSpeed(
       })
 
       torrent.once('done', () => {
-        client2.destroy((uploadError) => {
-          client1.destroy((downloadError) => {
+        client2.destroy((uploadError?: Error | null) => {
+          client1.destroy((downloadError?: Error | null) => {
             if (uploadError || downloadError) return reject(uploadError || downloadError)
             try {
               cb(downloadSpeeds, uploadSpeeds)

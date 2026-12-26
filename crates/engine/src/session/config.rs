@@ -1,0 +1,78 @@
+use super::ffi::Callbacks;
+use serde::Deserialize;
+use std::{net::SocketAddr, num::NonZeroU32, path::PathBuf};
+
+#[derive(Default, Deserialize, serde::Serialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Encryption {
+    #[default]
+    Off,
+    Preferred,
+    Required,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Config {
+    pub(super) engine: Option<Engine>,
+    pub(super) root: PathBuf,
+    #[serde(skip)]
+    pub(super) download_roots: Vec<PathBuf>,
+    pub(super) state_dir: Option<PathBuf>,
+    pub(super) listen: Option<SocketAddr>,
+    pub(super) announce_port: Option<u16>,
+    pub(super) ipv4_only: Option<bool>,
+    pub(super) tcp: Option<bool>,
+    pub(super) ut_pex: Option<bool>,
+    pub(super) tcp_encryption: Option<Encryption>,
+    pub(super) utp: Option<bool>,
+    pub(super) webrtc: Option<bool>,
+    #[cfg(feature = "webrtc-rtc")]
+    pub(super) rtc_host: Option<std::net::Ipv4Addr>,
+    #[cfg(feature = "webrtc-rtc")]
+    #[serde(default)]
+    pub(super) rtc_adaptive: bool,
+    pub(super) web_seeds: Option<bool>,
+    pub(super) http_listen: Option<SocketAddr>,
+    pub(super) http_origin: Option<String>,
+    pub(super) ice_servers: Option<Vec<String>>,
+    pub(super) dht: Option<bool>,
+    pub(super) dht_port: Option<u16>,
+    pub(super) bootstrap: Option<Vec<String>>,
+    pub(super) trackers: Option<bool>,
+    pub(super) local_discovery: Option<bool>,
+    pub(super) upnp: Option<bool>,
+    pub(super) fast_resume: Option<bool>,
+    pub(super) rebuffer_ms: Option<u32>,
+    pub(super) playback_bps: Option<NonZeroU32>,
+    pub(super) read_ahead_bytes: Option<usize>,
+    pub(super) ram_bytes: Option<usize>,
+    #[serde(skip)]
+    pub(super) custom_store: Option<Callbacks>,
+    pub(super) buffer_bytes: Option<usize>,
+    pub(super) cache_bytes: Option<usize>,
+    pub(super) nat_pmp: Option<bool>,
+    pub(super) nat_pmp_gateway: Option<std::net::SocketAddrV4>,
+    pub(super) session_peer_limit: Option<usize>,
+    pub(super) peer_limit: Option<usize>,
+    pub(super) upload_slots: Option<usize>,
+    pub(super) download_slots: Option<usize>,
+    pub(super) workers: Option<usize>,
+    pub(super) download_bps: Option<NonZeroU32>,
+    pub(super) upload_bps: Option<NonZeroU32>,
+}
+
+#[derive(Deserialize, serde::Serialize, Default, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Strategy {
+    #[default]
+    Sequential,
+    Rarest,
+}
+
+#[derive(Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Engine {
+    Native,
+    Rqbit,
+}

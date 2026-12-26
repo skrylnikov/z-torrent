@@ -1,5 +1,6 @@
+import type { Torrent } from '@z-torrent/core'
 import fs from 'fs'
-import { DHT } from '@z-torrent/dht'
+import { DHT } from '@z-torrent/node/dht'
 import { fixtures } from '@z-torrent/fixtures'
 import MemoryChunkStore from 'memory-chunk-store'
 import series from 'run-series'
@@ -20,14 +21,14 @@ test.skipIf(!LIVE_NETWORK)(
       throw err
     })
 
-    let client1: any
-    let client2: any
+    let client1: ZTorrent
+    let client2: ZTorrent
 
     await new Promise<void>((resolve, reject) => {
       series(
         [
           (cb) => {
-            dhtServer.listen(cb)
+            dhtServer.listen(() => cb(null))
           },
 
           (cb) => {
@@ -49,21 +50,23 @@ test.skipIf(!LIVE_NETWORK)(
               throw err
             })
 
-            const torrent = client1.add(fixtures.leaves.parsedTorrent, {
+            const torrent = client1.add(fixtures.leaves.parsedTorrent!, {
               store: MemoryChunkStore,
             })
 
             torrent.on('ready', () => {
               expect(torrent.name).toBe('Leaves of Grass by Walt Whitman.epub')
-              expect(torrent.files.map((f: any) => f.name)).toEqual([
+              expect(torrent.files.map((f) => f.name)).toEqual([
                 'Leaves of Grass by Walt Whitman.epub',
               ])
             })
 
-            torrent.load(fs.createReadStream(fixtures.leaves.contentPath), (err) => {
-              loaded = true
-              maybeDone(err)
-            })
+            torrent
+              .load(fs.createReadStream(fixtures.leaves.contentPath), (err) => {
+                loaded = true
+                maybeDone(err ?? null)
+              })
+              .catch(reject)
 
             torrent.on('dhtAnnounce', () => {
               announced = true
@@ -96,7 +99,7 @@ test.skipIf(!LIVE_NETWORK)(
               throw err
             })
 
-            client2.on('torrent', async (torrent: any) => {
+            client2.on('torrent', async (torrent: Torrent) => {
               let torrentDone = false
               let gotBuffer = false
               function maybeDone() {
@@ -120,7 +123,7 @@ test.skipIf(!LIVE_NETWORK)(
               }
             })
 
-            client2.add(fixtures.leaves.parsedTorrent, { store: MemoryChunkStore })
+            client2.add(fixtures.leaves.parsedTorrent!, { store: MemoryChunkStore })
           },
         ],
         (err) => {
@@ -128,13 +131,13 @@ test.skipIf(!LIVE_NETWORK)(
             reject(err)
             return
           }
-          client1.destroy((err) => {
+          client1.destroy((err?: Error | null) => {
             if (err) reject(err)
           })
-          client2.destroy((err) => {
+          client2.destroy((err?: Error | null) => {
             if (err) reject(err)
           })
-          dhtServer.destroy((err) => {
+          dhtServer.destroy((err?: Error | null) => {
             if (err) reject(err)
             else resolve()
           })

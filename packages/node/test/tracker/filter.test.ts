@@ -1,0 +1,167 @@
+import { test, expect } from 'vitest'
+import { Client } from '../../src/tracker/index.js'
+import type { Server } from '../../src/tracker/server.js'
+import common from './common.js'
+import { fixtures } from '@z-torrent/fixtures'
+
+import { testWrtc } from './helpers.js'
+
+const peerId = Buffer.from('01234567890123456789')
+
+function testFilterOption(serverType: 'http' | 'udp' | 'ws'): Promise<void> {
+  const opts: {
+    serverType: 'http' | 'udp' | 'ws'
+    filter?: Server['_filter']
+  } = { serverType }
+  opts.filter = (infoHash, _params, cb) => {
+    queueMicrotask(() => {
+      if (infoHash === fixtures.alice.parsedTorrent.infoHash) {
+        cb(new Error('disallowed info_hash (Alice)'))
+      } else {
+        cb()
+      }
+    })
+  }
+
+  return new Promise((resolve) => {
+    common.createServer(opts, (server: Server, announceUrl) => {
+      const client1 = new Client({
+        infoHash: fixtures.alice.parsedTorrent.infoHash,
+        announce: announceUrl,
+        peerId,
+        port: 6881,
+        wrtc: testWrtc,
+      })
+
+      client1.on('error', (err: Error) => {
+        throw err
+      })
+
+      client1.once('warning', (err: Error) => {
+        expect(err.message.includes('disallowed info_hash (Alice)')).toBeTruthy()
+
+        client1.destroy(() => {
+          const client2 = new Client({
+            infoHash: fixtures.leaves.parsedTorrent.infoHash,
+            announce: announceUrl,
+            peerId,
+            port: 6881,
+            wrtc: testWrtc,
+          })
+
+          client2.on('error', (err: Error) => {
+            throw err
+          })
+          client2.on('warning', (err: Error) => {
+            throw err
+          })
+
+          client2.on('update', () => {
+            client2.destroy(() => {
+              server.close(() => {
+                resolve()
+              })
+            })
+          })
+
+          server.on('start', () => {
+            expect(Object.keys(server.torrents).length).toBe(1)
+          })
+
+          client2.start()
+        })
+      })
+
+      server.removeAllListeners('warning')
+      server.once('warning', (err: Error) => {
+        expect(err.message.includes('disallowed info_hash (Alice)')).toBeTruthy()
+        expect(Object.keys(server.torrents).length).toBe(0)
+      })
+
+      client1.start()
+    })
+  })
+}
+
+test('http: filter option blocks tracker from tracking torrent', () => testFilterOption('http'))
+test('udp: filter option blocks tracker from tracking torrent', () => testFilterOption('udp'))
+test('ws: filter option blocks tracker from tracking torrent', () => testFilterOption('ws'))
+
+function testFilterCustomError(serverType: 'http' | 'udp' | 'ws'): Promise<void> {
+  const opts: {
+    serverType: 'http' | 'udp' | 'ws'
+    filter?: Server['_filter']
+  } = { serverType }
+  opts.filter = (infoHash, _params, cb) => {
+    queueMicrotask(() => {
+      if (infoHash === fixtures.alice.parsedTorrent.infoHash) {
+        cb(new Error('alice blocked'))
+      } else {
+        cb()
+      }
+    })
+  }
+
+  return new Promise((resolve) => {
+    common.createServer(opts, (server: Server, announceUrl) => {
+      const client1 = new Client({
+        infoHash: fixtures.alice.parsedTorrent.infoHash,
+        announce: announceUrl,
+        peerId,
+        port: 6881,
+        wrtc: testWrtc,
+      })
+
+      client1.on('error', (err: Error) => {
+        throw err
+      })
+
+      client1.once('warning', (err: Error) => {
+        expect(/alice blocked/.test(err.message)).toBeTruthy()
+
+        client1.destroy(() => {
+          const client2 = new Client({
+            infoHash: fixtures.leaves.parsedTorrent.infoHash,
+            announce: announceUrl,
+            peerId,
+            port: 6881,
+            wrtc: testWrtc,
+          })
+
+          client2.on('error', (err: Error) => {
+            throw err
+          })
+          client2.on('warning', (err: Error) => {
+            throw err
+          })
+
+          client2.on('update', () => {
+            client2.destroy(() => {
+              server.close(() => {
+                resolve()
+              })
+            })
+          })
+
+          server.on('start', () => {
+            expect(Object.keys(server.torrents).length).toBe(1)
+          })
+
+          client2.start()
+        })
+      })
+
+      server.removeAllListeners('warning')
+      server.once('warning', (err: Error) => {
+        expect(/alice blocked/.test(err.message)).toBeTruthy()
+        expect(Object.keys(server.torrents).length).toBe(0)
+      })
+
+      client1.start()
+    })
+  })
+}
+
+test('http: filter option with custom error', () => testFilterCustomError('http'))
+test('udp: filter option with custom error', () => testFilterCustomError('udp'))
+test('ws: filter option with custom error', () => testFilterCustomError('ws'))

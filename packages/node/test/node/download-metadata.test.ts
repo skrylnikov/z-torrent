@@ -1,7 +1,7 @@
 import http from 'http'
 import { fixtures } from '@z-torrent/fixtures'
 import MemoryChunkStore from 'memory-chunk-store'
-import { test, expect } from 'vitest'
+import { test, expect, vi } from 'vitest'
 import { ZTorrent } from '../../dist/index.js'
 
 function createServer(data: Buffer, cb: (url: string, server: http.Server) => void) {
@@ -46,8 +46,8 @@ test('Download metadata for magnet URI with xs parameter', async () => {
         `${fixtures.leaves.magnetURI}&xs=${encodedUrl}`,
         { store: MemoryChunkStore },
         (torrent) => {
-          expect(torrent.files[0].name).toBe('Leaves of Grass by Walt Whitman.epub')
-          client.destroy((err) => {
+          expect(torrent.files[0]!.name).toBe('Leaves of Grass by Walt Whitman.epub')
+          client.destroy((err?: Error | null) => {
             if (err) reject(err)
           })
           server.close(() => {
@@ -84,8 +84,8 @@ test('Download metadata for magnet URI with 2 xs parameters', async () => {
         const uri = `${fixtures.leaves.magnetURI}&xs=${encodedUrl1}&xs=${encodedUrl2}`
 
         client.add(uri, { store: MemoryChunkStore }, (torrent) => {
-          expect(torrent.files[0].name).toBe('Leaves of Grass by Walt Whitman.epub')
-          client.destroy((err) => {
+          expect(torrent.files[0]!.name).toBe('Leaves of Grass by Walt Whitman.epub')
+          client.destroy((err?: Error | null) => {
             if (err) reject(err)
           })
           server1.close(() => {})
@@ -121,8 +121,8 @@ test('Download metadata for magnet URI with 2 xs parameters, with 1 invalid prot
       const uri = `${fixtures.leaves.magnetURI}&xs=${encodedUrl1}&xs=${encodedUrl2}`
 
       client.add(uri, { store: MemoryChunkStore }, (torrent) => {
-        expect(torrent.files[0].name).toBe('Leaves of Grass by Walt Whitman.epub')
-        client.destroy((err) => {
+        expect(torrent.files[0]!.name).toBe('Leaves of Grass by Walt Whitman.epub')
+        client.destroy((err?: Error | null) => {
           if (err) reject(err)
         })
         server.close(() => {
@@ -156,8 +156,8 @@ test('Download metadata for magnet URI with 2 xs parameters, with 1 404 URL', as
       const uri = `${fixtures.leaves.magnetURI}&xs=${encodedUrl1}&xs=${encodedUrl2}`
 
       client.add(uri, { store: MemoryChunkStore }, (torrent) => {
-        expect(torrent.files[0].name).toBe('Leaves of Grass by Walt Whitman.epub')
-        client.destroy((err) => {
+        expect(torrent.files[0]!.name).toBe('Leaves of Grass by Walt Whitman.epub')
+        client.destroy((err?: Error | null) => {
           if (err) reject(err)
         })
         server.close(() => {
@@ -190,10 +190,44 @@ test('Download metadata magnet URI with unsupported protocol in xs parameter', a
 
   await new Promise<void>((resolve) => {
     setTimeout(() => {
-      client.destroy((err) => {
+      client.destroy((err?: Error | null) => {
         if (err) throw err
         resolve()
       })
     }, 100)
   })
+})
+
+test('destroy aborts pending xs requests without a warning', async (): Promise<void> => {
+  const client = new ZTorrent({
+    dht: false,
+    tracker: false,
+    lsd: false,
+    natUpnp: false,
+    natPmp: false,
+  })
+  const warning = vi.fn()
+  const started = Promise.withResolvers<AbortSignal>()
+  const request = vi.spyOn(globalThis, 'fetch').mockImplementationOnce((_url, init) => {
+    const signal = init!.signal!
+    started.resolve(signal)
+    return new Promise<Response>((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    })
+  })
+  try {
+    client.on('warning', warning)
+    const torrent = client.add(
+      `${fixtures.leaves.magnetURI}&xs=https%3A%2F%2Fexample.org%2Ftest.torrent`
+    )
+    torrent.on('warning', warning)
+    const signal = await started.promise
+    expect(signal.aborted).toBe(false)
+    await new Promise<void>((resolve) => client.destroy(() => resolve()))
+    expect(signal.aborted).toBe(true)
+    expect(warning).not.toHaveBeenCalled()
+  } finally {
+    request.mockRestore()
+    if (!client.destroyed) client.destroy()
+  }
 })
