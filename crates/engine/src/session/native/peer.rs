@@ -143,7 +143,8 @@ pub(super) async fn exchange(
     });
     let l = &t.store.layout;
     let mut remote_pieces = RemotePieces::new(&t, &traffic);
-    let mut out = Vec::with_capacity(2 << 10);
+    // Waiting peers usually send only a bitfield and a few control messages.
+    let mut out = Vec::with_capacity(256);
     let mut interested;
     let mut have = t.have.subscribe();
     {

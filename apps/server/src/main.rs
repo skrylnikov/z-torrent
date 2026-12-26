@@ -67,6 +67,7 @@ fn app(client: Arc<Client>, password: String, config: Arc<Config>) -> Router {
             "/api/extensions/package",
             post(extension_api::extension_upload).layer(DefaultBodyLimit::max(10 << 20)),
         )
+        .route("/api/media/duration", post(media::duration))
         .route("/api/probe", post(settings::probe))
         .route("/api/torrents/{id}/{action}", post(torrents::change))
         .route_layer(middleware::from_fn(|req: Request, next: Next| {

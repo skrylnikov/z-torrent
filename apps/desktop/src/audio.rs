@@ -50,7 +50,17 @@ impl Desktop {
                                 return false;
                             };
                             if !a.paused {
+                                let previous = a.duration;
                                 a.tick();
+                                if a.duration > 0.
+                                    && a.duration.is_finite()
+                                    && previous != a.duration
+                                {
+                                    let _ = this.tx.send(Command::MediaDuration(
+                                        a.queue[a.index].url.clone(),
+                                        a.duration,
+                                    ));
+                                }
                                 cx.notify();
                             }
                             true

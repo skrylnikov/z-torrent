@@ -16,6 +16,8 @@ use ztorrent_rust::{Client, Error, Status, Torrent};
 use crate::ports::{Check, Forwarding, Network, Probe};
 use crate::settings::{self, Settings};
 pub enum Command {
+    #[cfg(target_os = "macos")]
+    MediaDuration(String, f64),
     Cover(String, tokio::sync::oneshot::Sender<Option<Vec<u8>>>),
     Extension(
         ExtensionAction,
@@ -128,6 +130,8 @@ async fn media_server(
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let base = format!("http://{}", listener.local_addr()?);
     let end = player.clone();
+    #[cfg(any(test, not(target_os = "macos")))]
+    let hints = player.clone();
     let router = Router::new().route(
         "/media/{token}",
         get(
@@ -140,6 +144,45 @@ async fn media_server(
             },
         ),
     );
+    #[cfg(any(test, not(target_os = "macos")))]
+    let router = {
+        let page = || async {
+            let policy = concat!(
+                "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; ",
+                "media-src 'self'; connect-src 'self'; frame-ancestors 'none'"
+            );
+            (
+                [
+                    ("cache-control", "no-store"),
+                    ("referrer-policy", "no-referrer"),
+                    ("content-security-policy", policy),
+                ],
+                axum::response::Html(include_str!("player.html")),
+            )
+        };
+        let duration = move |Path(token): Path<String>, headers: HeaderMap| {
+            let hints = hints.clone();
+            async move {
+                let Some(seconds) = headers
+                    .get("x-media-seconds")
+                    .and_then(|v| v.to_str().ok()?.parse().ok())
+                else {
+                    return StatusCode::BAD_REQUEST;
+                };
+                if hints
+                    .upgrade()
+                    .is_some_and(|p| p.set_duration(&token, seconds))
+                {
+                    StatusCode::NO_CONTENT
+                } else {
+                    StatusCode::NOT_FOUND
+                }
+            }
+        };
+        router
+            .route("/player", get(page))
+            .route("/media/{token}/duration", axum::routing::post(duration))
+    };
     tokio::spawn(async move {
         let _ = axum::serve(listener, router)
             .with_graceful_shutdown(async move {
@@ -206,6 +249,10 @@ async fn serve(
                     probe=Check{probe:Probe::Checking,..Default::default()};
                     checks.spawn(crate::ports::check_tcp(client.local_addr().port()));
                 },
+                #[cfg(target_os = "macos")]
+                Some(Command::MediaDuration(url, seconds)) => {
+                    if let Some((_,token))=url.rsplit_once('/') { player.set_duration(token, seconds); }
+                }
                 Some(Command::Cover(token,reply))=>{
                     let source=player.artwork(&token);
                     changes.spawn(async move{

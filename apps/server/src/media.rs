@@ -1,4 +1,22 @@
 use super::*;
+
+#[derive(serde::Deserialize)]
+pub(super) struct DurationHint {
+    token: String,
+    seconds: f64,
+}
+
+pub(super) async fn duration(
+    axum::Extension(config): axum::Extension<Arc<Config>>,
+    Json(hint): Json<DurationHint>,
+) -> StatusCode {
+    if config.player.set_duration(&hint.token, hint.seconds) {
+        StatusCode::NO_CONTENT
+    } else {
+        StatusCode::BAD_REQUEST
+    }
+}
+
 pub(super) async fn artwork(
     axum::Extension(config): axum::Extension<Arc<Config>>,
     Path(token): Path<String>,

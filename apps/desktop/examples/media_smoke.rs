@@ -52,6 +52,7 @@ fn main() {
         let avi = std::env::var_os("ZT_TEST_AVI").is_some();
         let video =
             player::Video::attach(&parent, "test".into(), "Movie".into(), &url, avi).unwrap();
+        assert_eq!(video.source, url);
         assert_eq!(video.package, "test");
         assert_eq!(video.title, "Movie");
         let view = parent.subviews().firstObject().unwrap();
@@ -71,6 +72,7 @@ fn main() {
                     let _: () = msg_send![&*player,seekToTime:objc2_core_media::CMTime::with_seconds(target,600)];
                     sought = true;
                 } else if at.seconds() > target + 0.25 {
+                    assert!((video.duration().unwrap() - 20.).abs() < 1.);
                     drop(video);
                     assert!(view.superview().is_none());
                     let rate: f32 = msg_send![&*player, rate];

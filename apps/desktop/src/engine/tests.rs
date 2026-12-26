@@ -246,11 +246,40 @@ async fn managed_extension() -> Result<(), Error> {
     }
     let url = &reply.tracks[0].url;
     let http = reqwest::Client::builder().no_proxy().build()?;
+    let (base, _) = url.split_once("/media/").unwrap();
+    let page = http.get(format!("{base}/player")).send().await?;
+    assert_eq!(page.status(), 200);
+    assert!(page.text().await?.contains("ondurationchange"));
+    let hint = format!("{url}/duration");
+    assert_eq!(
+        http.post(&hint)
+            .header("x-media-seconds", "1")
+            .send()
+            .await?
+            .status(),
+        204
+    );
+    assert_eq!(
+        http.post(&hint)
+            .header("x-media-seconds", "NaN")
+            .send()
+            .await?
+            .status(),
+        404
+    );
     let response = http.get(url).header("Range", "bytes=1-3").send().await?;
     assert_eq!(response.status(), 206);
     assert_eq!(response.bytes().await?.as_ref(), b"amp");
     apply(Disable { id: id.clone() }).await;
     assert_eq!(http.get(url).send().await?.status(), 404);
+    assert_eq!(
+        http.post(&hint)
+            .header("x-media-seconds", "1")
+            .send()
+            .await?
+            .status(),
+        404
+    );
     apply(Remove { id }).await;
     apply(RemoveRuntime).await;
     tx.send(Command::Quit).unwrap();

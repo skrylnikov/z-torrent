@@ -581,6 +581,7 @@ export function App(): React.JSX.Element {
         <Player
           key={playing.tracks[playing.index]?.url}
           session={playing}
+          request={request}
           close={() => play(undefined)}
         />
       )}

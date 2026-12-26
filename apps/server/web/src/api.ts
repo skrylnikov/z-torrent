@@ -13,7 +13,9 @@ export function createRequest(key: string, logout: () => void): ApiRequest {
       headers: {
         'Accept-Language': language.get(),
         Authorization: 'Bearer ' + key,
-        ...(path === 'settings' && body ? { 'Content-Type': 'application/json' } : {}),
+        ...((path === 'settings' || path === 'media/duration') && body
+          ? { 'Content-Type': 'application/json' }
+          : {}),
       },
       ...(body !== undefined ? { body } : {}),
       ...(signal ? { signal } : {}),

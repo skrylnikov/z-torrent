@@ -67,6 +67,30 @@ impl Desktop {
             Ok(video) => {
                 self.audio = None;
                 self.video = Some(video);
+                let url = url.to_owned();
+                let executor = cx.background_executor().clone();
+                cx.spawn(async move |view, cx| {
+                    for _ in 0..120 {
+                        executor.timer(std::time::Duration::from_millis(500)).await;
+                        if !view
+                            .update(cx, |this, _| {
+                                let Some(video) = this.video.as_ref().filter(|v| v.source == url)
+                                else {
+                                    return false;
+                                };
+                                let Some(seconds) = video.duration() else {
+                                    return true;
+                                };
+                                let _ = this.tx.send(Command::MediaDuration(url.clone(), seconds));
+                                false
+                            })
+                            .unwrap_or(false)
+                        {
+                            break;
+                        }
+                    }
+                })
+                .detach();
             }
             Err(e) => {
                 self.feedback = Some(e.to_string());
@@ -94,7 +118,7 @@ impl Desktop {
             );
         }
         #[cfg(not(target_os = "macos"))]
-        cx.open_url(&current.url);
+        cx.open_url(&current.url.replacen("/media/", "/player#", 1));
     }
     pub fn open_section(&mut self, slot: engine::Slot, page: usize, cx: &mut Context<Self>) {
         if self.extension_busy {

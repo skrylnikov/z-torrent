@@ -2699,3 +2699,47 @@ and run from the repository root.
 ```sh
 (ulimit -n 8192 && python3 benchmarks/native/client_memory.py) > /tmp/client-memory-linux.json
 ```
+
+#### Initial peer buffer capacity
+
+[Paired measurements](peer-control-buffers.json) compare two experiments
+against d1692f21. The baseline reserved 2 KiB in each direction. Both
+experiments start the outbound Vec at 256 bytes and retain its capacity
+as it grows. The control experiment (`small`) also reserves 256 bytes on
+read while choked with no uploads allowed and no pending requests. The
+output experiment (`out`) keeps the original read path. Each experiment
+has its own baseline samples.
+
+With 1,000 one-piece torrents and 1,000 choked connections, the output
+experiment reduced median process RSS from 40.19 to 38.50 MiB on Linux
+and 47.52 to 45.88 MiB on macOS. The [session test](client_memory.py)
+used three fresh processes per build, alternating order. On macOS we
+sampled RSS with ps and checked socket errors instead of Linux TCP_INFO.
+Linux used the default engine features on lab-cm (4 vCPUs), macOS used
+the native WebRTC build on an M3 Pro. Compare builds within each series.
+These measurements do not predict savings after peer buffers grow.
+
+Median throughput and CPU for the output experiment, 256 MiB + 17 bytes,
+256 KiB pieces, local TCP, one excluded warm-up per configuration.
+
+| Host | Seeds | Pairs | Base MiB/s | Out MiB/s | Base CPU ms/MiB | Out CPU ms/MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Linux | 1 | 24 | 1396.6 | 1394.5 | 2.073 | 2.070 |
+| Linux | 4 | 10 | 1523.2 | 1514.4 | 1.750 | 1.759 |
+| Linux | 16 | 10 | 1353.2 | 1379.3 | 1.954 | 1.885 |
+| macOS | 1 | 24 | 3575.6 | 3551.8 | 1.010 | 1.008 |
+| macOS | 4 | 20 | 5642.0 | 5565.1 | 0.962 | 0.960 |
+| macOS | 16 | 20 | 4726.0 | 4729.7 | 0.995 | 0.997 |
+
+For one seed, [run.py](run.py) uses the same build at both ends and
+counts combined CPU. For multiple seeds, [swarm.py](swarm.py) downloads
+from persistent baseline seeds sharing one source file and counts only
+receiver CPU. Each pair alternates receiver order and uses a fresh process
+per transfer. Both runners verify SHA-256. Null fields were unmeasured.
+
+The control experiment saved more idle RSS but single-seed throughput
+on Linux declined in both series (1,414 to 1,385 MiB/s pooled). We kept
+the output change alone. The six output comparisons have median paired
+speed changes between −0.95% and +1.15%. All six 95% percentile bootstrap
+intervals include zero (5,000 resamples of pairs per group). Small
+regressions remain possible.

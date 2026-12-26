@@ -306,7 +306,7 @@ impl Reader {
         let len = (self.end - at).min(256 << 10).min(piece - at % piece);
         timeout(
             Duration::from_secs(60),
-            t.await_range(self.index, at, len, true),
+            t.await_range(self.index, at, len, true, None),
         )
         .await??;
         let local = at - t.store.layout.files[self.index].offset;

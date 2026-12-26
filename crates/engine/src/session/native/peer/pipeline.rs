@@ -212,6 +212,7 @@ impl Pipeline {
                     break;
                 }
                 let mut progress = t.progress.lock();
+                self.window.playback = progress.picker.ahead.rate().is_some();
                 if let Some(i) = fast.suggested
                     && fast.available(bits, i, choked)
                 {
@@ -233,7 +234,7 @@ impl Pipeline {
                     received: 0,
                     blocks: vec![false; len.div_ceil(BLOCK)],
                 }));
-                let source = if len > BLOCK || progress.picker.ahead.playback_bps.is_some() {
+                let source = if len > BLOCK || self.window.playback {
                     progress.picker.track_partial(lease.i, addr, &partial)
                 } else {
                     None

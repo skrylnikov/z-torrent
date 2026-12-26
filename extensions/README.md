@@ -105,9 +105,29 @@ only. Each batch is ordered alphabetically. Playback advances through loaded mus
 - Decoding depends on installed system or browser codecs. The catalog recognizes AVI, MP4, M4V, MOV, WebM, MKV, MP3, M4A,
   FLAC, OGG, Opus, WAV and AAC.
 
-The media route supports GET, HEAD and a single byte range. The engine
-prioritizes verified reads in 128 KiB chunks and waits up to 60 seconds
-per chunk. Resume paused downloads and select the file before playing.
+The media route supports GET, HEAD and a single byte range. A GET reads
+verified data in chunks of up to 128 KiB with a 60 s timeout per chunk.
+Resume paused downloads and select the file before playing.
+
+The host uses a file-scoped Rust playback reader for each response. It
+prioritizes missing bytes at the current position, then a 10 s near window
+with piece deadlines and a further window ending 60 s ahead. These are
+scheduling targets bounded by the file end. Playback can begin before
+either window fills. A sustained bandwidth shortfall allows up to 2 s
+of additional refill time during sequential reads. A seek moves the
+window. Closing an older range cannot clear a newer reader's window.
+Concurrent reads retain their immediate priorities. The most recent
+playback read per torrent controls prefetch. Cover reads leave it intact.
+
+The first estimate is 1 MB/s for video, 192 kB/s for WAV, 100 kB/s for
+FLAC and 32 kB/s for other audio. When the player reports duration, the
+host uses file size divided by seconds (up to 64 MB/s) for subsequent
+chunks. Variable-rate content and direct links without player feedback
+can have less precise windows. The Web UI posts duration and file token
+to the authenticated /api/media/duration endpoint. macOS reports it from
+AVKit. Windows and Linux open a loopback page in the browser, with the
+token in the URL fragment. The Wasm guest needs no additional permissions.
+
 Desktop binds a loopback listener on demand. On Server, forward `/media/`
 as well as `/api/` through the same HTTPS origin. Redact playback URLs
 from logs. Anyone with a valid URL can read its one file. New requests
@@ -118,6 +138,9 @@ After building Server and the packages, test using Python 3 and FFmpeg.
 
 ```sh
 python3 -B extensions/media_smoke.py
+# With a built Web UI and Playwright Chromium, measure click to first frame,
+# seek to 16 s and waiting events outside startup and seek on a local web seed.
+python3 -B extensions/media_smoke.py --chromium
 # macOS only, tests embedded MP4 and AVI playback, seeking, teardown and music
 (cd apps/desktop && cargo build --locked --example media_smoke)
 python3 -B extensions/media_smoke.py --avkit

@@ -190,7 +190,11 @@ impl Native {
                 let full = live >= p.budget.target;
                 let more = known > p.budget.target && p.picker.free > 0;
                 let saturated = cap.is_some_and(|bps| rate >= u64::from(bps.get()) * 9 / 10)
-                    || (playback && self.playback_bps.is_some_and(|bps| rate >= u64::from(bps)));
+                    || (playback
+                        && p.picker
+                            .ahead
+                            .rate()
+                            .is_some_and(|bps| rate >= u64::from(bps)));
                 p.budget.sample(rate, full, more, saturated);
             }
             let candidates = if seed {

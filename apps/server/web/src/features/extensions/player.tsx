@@ -1,13 +1,16 @@
 import { useState } from 'react'
 import { tr } from '../../language.js'
 
+import type { ApiRequest } from '../../api.js'
 import type { Playback } from './types.js'
 
 export function Player({
   session,
+  request,
   close,
 }: {
   session: Playback
+  request: ApiRequest
   close: () => void
 }): React.JSX.Element | null {
   const { tracks, view, index } = session
@@ -53,6 +56,14 @@ export function Player({
         controls
         playsInline
         autoPlay
+        onDurationChange={(event) => {
+          const seconds = event.currentTarget.duration
+          if (!Number.isFinite(seconds) || seconds <= 0) return
+          const token = source.url.split('/').at(-1)
+          void request('media/duration', JSON.stringify({ token, seconds })).catch(() => {
+            // The player can continue with the initial rate estimate.
+          })
+        }}
         onError={() => fail(true)}
         onEnded={() => skip(1)}
       />

@@ -364,6 +364,16 @@ impl Torrent {
     }
 
     pub async fn read(&self, file: usize, offset: u64, length: usize) -> Result<Vec<u8>> {
+        self.read_with_playback(file, offset, length, None).await
+    }
+
+    pub(super) async fn read_with_playback(
+        &self,
+        file: usize,
+        offset: u64,
+        length: usize,
+        media: Option<&mut api::Playback>,
+    ) -> Result<Vec<u8>> {
         ensure!(length <= 8 << 20, "read exceeds 8 MiB");
         let l = &self.store.layout;
         let f = l.files.get(file).context("invalid file index")?;
@@ -374,7 +384,8 @@ impl Torrent {
             return Ok(Vec::new());
         }
         let start = f.offset + offset;
-        self.await_range(file, start, len, false).await?;
+        self.await_range(file, start, len, media.is_some(), media)
+            .await?;
         let mut buf = vec![0; len];
         self.memory.read(self, start, &mut buf)?;
         Ok(buf)
@@ -410,6 +421,7 @@ impl Torrent {
         start: usize,
         len: usize,
         streaming: bool,
+        mut media: Option<&mut api::Playback>,
     ) -> Result<()> {
         let l = &self.store.layout;
         let first = start / l.piece;
@@ -429,9 +441,12 @@ impl Torrent {
                     bail!("{e}");
                 }
                 let complete = p.verified[first..last].iter().all(|v| *v);
-                let latest = priority
-                    .as_ref()
-                    .is_none_or(|guard| guard.cancel_ahead == Some(p.picker.ahead.generation));
+                // Artwork or a file preview must not displace a playing track.
+                let update_window = media.is_some() || p.picker.ahead.media_rate().is_none();
+                let latest = update_window
+                    && priority
+                        .as_ref()
+                        .is_none_or(|guard| guard.cancel_ahead == Some(p.picker.ahead.generation));
                 let holding = complete
                     && latest
                     && p.active.is_some()
@@ -441,22 +456,24 @@ impl Torrent {
                             && !p.verified[span.clone()].iter().all(|&v| v)
                             && p.picker
                                 .ahead
-                                .playback_bps
+                                .rate()
                                 .is_some_and(|rate| self.meter.rates().0 < u64::from(rate))
                     });
                 if complete && !holding {
-                    let playback = p
+                    let playback = media.as_ref().map(|r| r.rate).or(p
                         .picker
                         .ahead
                         .playback_bps
-                        .filter(|_| p.picker.ahead.limit > 0);
+                        .filter(|_| p.picker.ahead.limit > 0));
                     if let Some(guard) = &mut priority {
                         guard.cancel_ahead = None;
                     }
                     if latest && (priority.is_none() || playback.is_some()) {
                         // Start the playback clock when the data becomes usable.
-                        p.picker.ahead.observe(l, file, start, len);
-                        if p.picker.ahead.rebuffer_ms > 0 && !p.picker.reads.is_empty() {
+                        p.picker
+                            .ahead
+                            .observe(l, file, start, len, media.as_deref_mut());
+                        if p.picker.ahead.refill_ms() > 0 && !p.picker.reads.is_empty() {
                             self.piece_ready.notify_waiters();
                         }
                     }
@@ -472,20 +489,28 @@ impl Torrent {
                 }
                 ensure!(!streaming || p.active.is_some(), "torrent paused");
                 if priority.is_none() {
-                    let sequential =
-                        start > l.files[file].offset && p.picker.ahead.sequential(start);
-                    if p.picker.ahead.rebuffer_ms > 0 && !p.picker.reads.is_empty() {
+                    let sequential = update_window
+                        && start > l.files[file].offset
+                        && p.picker.ahead.sequential(start);
+                    if p.picker.ahead.refill_ms() > 0 && !p.picker.reads.is_empty() {
                         self.piece_ready.notify_waiters();
                     }
                     p.picker.reads.push(first..last);
-                    p.picker.ahead.observe(l, file, start, len);
+                    if update_window {
+                        p.picker
+                            .ahead
+                            .observe(l, file, start, len, media.as_deref_mut());
+                        if !sequential && p.picker.ahead.playback_bps.is_none() {
+                            p.picker.constrained = None;
+                        }
+                    }
                     if sequential && let Some((down, _)) = p.picker.constrained {
                         refill = p.picker.ahead.refill(down.max(self.meter.rates().0));
                     }
                     priority = Some(ReadPriority {
                         torrent: self,
                         range: first..last,
-                        cancel_ahead: Some(p.picker.ahead.generation),
+                        cancel_ahead: update_window.then_some(p.picker.ahead.generation),
                     });
                     self.work.notify_waiters();
                 }
@@ -518,7 +543,7 @@ impl Torrent {
         let mut deadline = None;
         let picked = p.picker.pick(
             addr,
-            delivery.filter(|_| p.peers.len() > 2 || p.picker.ahead.playback_bps.is_some()),
+            delivery.filter(|_| p.peers.len() > 2 || p.picker.ahead.rate().is_some()),
             &p.wanted,
             &p.verified,
             available,
@@ -570,6 +595,7 @@ impl Drop for ReadPriority<'_> {
         let mut p = self.torrent.progress.lock();
         if self.cancel_ahead == Some(p.picker.ahead.generation) {
             p.picker.ahead.clear();
+            p.picker.constrained = None;
         }
         if let Some(i) = p.picker.reads.iter().position(|r| r == &self.range) {
             p.picker.reads.remove(i);

@@ -24,7 +24,7 @@ class SlowSeed(Seed):
         super().do_GET()
 
 
-def check(browser=None, avkit=False):
+def check(browser=None, avkit=False, chromium=False):
     with ExitStack() as stack:
         folder = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         video = folder / ('sample.mp4' if avkit else 'sample.webm')
@@ -78,6 +78,12 @@ def check(browser=None, avkit=False):
         assert sound_track['mime'] == 'audio/wav'
         assert track['mime'] == ('video/mp4' if avkit else 'video/webm')
         path = track['url']
+        duration = '/api/media/duration'
+        hint = dict(token=path.split('/')[-1], seconds=20)
+        headers = {**auth, 'Content-Type': 'application/json'}
+        request(address, duration, 401, {'Content-Type': 'application/json'}, json.dumps(hint))
+        request(address, duration, 400, headers, json.dumps({**hint, 'seconds': 0}))
+
         connection = http.client.HTTPConnection(address, timeout=5)
         connection.request('HEAD', path)
         response = connection.getresponse()
@@ -95,6 +101,11 @@ def check(browser=None, avkit=False):
         assert request(address, sound_track['url'], 200)[1] == samples
         request(address, path, 416, {'Range': 'bytes=999999999-'})
         request(address, '/media/invalid', 404)
+        if chromium:
+            subprocess.run(['node', root / 'benchmarks/native/media-player.mjs'],
+                           env=dict(os.environ, ZT_TEST_ADDRESS=address, ZT_TEST_PASSWORD=token),
+                           timeout=70, check=True)
+        request(address, duration, 204, {**auth, 'Content-Type': 'application/json'}, json.dumps(hint))
         movie_page = command('panel', language='en', kind='video')
         assert [t['mime'] for t in movie_page['tracks']] == [track['mime']]
         mp3 = folder / 'album.mp3'
@@ -155,11 +166,14 @@ def check(browser=None, avkit=False):
             assert len(urls) == 192 and sound_track['url'] in urls
             assert request(address, sound_track['url'], 200)[1] == samples
         command('disable')
+        request(address, duration, 400, {**auth, 'Content-Type': 'application/json'}, json.dumps(hint))
         request(address, path, 404)
         print('Media streaming and revocation passed')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('--avkit', action='store_true')
-    check(avkit=parser.parse_args().avkit)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--avkit', action='store_true')
+    modes.add_argument('--chromium', action='store_true')
+    check(**vars(parser.parse_args()))

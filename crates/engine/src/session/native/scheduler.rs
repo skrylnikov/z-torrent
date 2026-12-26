@@ -308,7 +308,7 @@ impl Picker {
             && fresh.is_none()
             && self.reads.is_empty()
             && self.backups == 0
-            && self.ahead.playback_bps.is_some()
+            && self.ahead.rate().is_some()
             && let Some(delivery) = delivery
             && let Some(deadlines) = self.ahead.deadlines(Instant::now())
         {

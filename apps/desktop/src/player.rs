@@ -19,11 +19,23 @@ unsafe extern "C" {}
 pub struct Video {
     pub package: String,
     pub title: String,
+    pub source: String,
     view: Retained<NSView>,
     _bridge: Option<avi::Bridge>,
 }
 
 impl Video {
+    pub fn duration(&self) -> Option<f64> {
+        // SAFETY: the AVPlayerView and its player are accessed on the AppKit thread.
+        unsafe {
+            let player: Option<Retained<AnyObject>> = msg_send![&*self.view, player];
+            let item: Option<Retained<AnyObject>> = msg_send![&*player?, currentItem];
+            let total: CMTime = msg_send![&*item?, duration];
+            let seconds = total.seconds();
+            (seconds.is_finite() && seconds > 0.).then_some(seconds)
+        }
+    }
+
     pub fn attach(
         parent: &NSView,
         package: String,
@@ -31,6 +43,7 @@ impl Video {
         url: &str,
         avi: bool,
     ) -> io::Result<Self> {
+        let original = url.to_owned();
         let bridge = avi.then(|| avi::Bridge::new(url.to_owned())).transpose()?;
         let source = bridge.as_ref().map_or(url, |b| b.url.as_str());
         let url = NSURL::URLWithString(&NSString::from_str(source))
@@ -56,6 +69,7 @@ impl Video {
             Ok(Self {
                 package,
                 title,
+                source: original,
                 view,
                 _bridge: bridge,
             })

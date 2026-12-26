@@ -8,7 +8,10 @@ use axum::{
 };
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::sync::{Arc, RwLock};
+use std::sync::{
+    Arc, RwLock,
+    atomic::{AtomicU32, Ordering},
+};
 use std::{
     collections::BTreeMap,
     time::{Duration, Instant},
@@ -149,6 +152,7 @@ impl Artwork {
     }
 }
 struct Grant {
+    rate: Arc<AtomicU32>,
     artwork: Option<Artwork>,
     id: String,
     file: File,
@@ -222,6 +226,12 @@ impl Player {
         for (token, file, artwork) in grants {
             let g = tokens.entry(token).or_insert_with(|| Grant {
                 id: id.into(),
+                rate: Arc::new(AtomicU32::new(match file.mime {
+                    "audio/wav" => 192_000,
+                    "audio/flac" => 100_000,
+                    mime if mime.starts_with("audio/") => 32_000,
+                    _ => 1_000_000,
+                })),
                 file,
                 artwork: None,
                 expires: Instant::now() + Duration::from_secs(6 * 3600),
@@ -232,6 +242,22 @@ impl Player {
             }
         }
         Ok(tracks)
+    }
+
+    /// Update active and future ranges from container duration, never HTTP burst speed.
+    pub fn set_duration(&self, token: &str, seconds: f64) -> bool {
+        if !seconds.is_finite() || seconds <= 0.0 {
+            return false;
+        }
+        let tokens = self.0.read().unwrap();
+        let Some(grant) = tokens.get(token).filter(|g| g.expires > Instant::now()) else {
+            return false;
+        };
+        let rate = (grant.file.size as f64 / seconds)
+            .ceil()
+            .clamp(1.0, 64_000_000.0);
+        grant.rate.store(rate as u32, Ordering::Relaxed);
+        true
     }
 
     pub fn artwork(&self, token: &str) -> Option<Artwork> {
@@ -249,13 +275,17 @@ impl Player {
         method: Method,
         headers: HeaderMap,
     ) -> Result<Response, StatusCode> {
-        let (file, mut cancel) = {
+        let (file, rate, mut cancel) = {
             let tokens = self.0.read().unwrap();
             let grant = tokens
                 .get(token)
                 .filter(|g| g.expires > Instant::now())
                 .ok_or(StatusCode::NOT_FOUND)?;
-            (grant.file.clone(), grant.cancel.subscribe())
+            (
+                grant.file.clone(),
+                grant.rate.clone(),
+                grant.cancel.subscribe(),
+            )
         };
         let size = file.size;
         let mut reply = Response::builder()
@@ -289,10 +319,14 @@ impl Player {
         let body = if method == Method::HEAD {
             Body::empty()
         } else {
+            let mut reader = file
+                .torrent
+                .playback(file.index)
+                .map_err(|_| StatusCode::GONE)?;
             Body::from_stream(async_stream::stream! {
                 let mut offset=span.start;
                 while offset<span.end{
-                    let read=file.torrent.read(file.index,offset as u64,(span.end-offset).min(128*1024));
+                    let read=reader.read(offset as u64,(span.end-offset).min(128*1024),rate.load(Ordering::Relaxed));
                     let result=tokio::select!{
                         biased;
                         _=cancel.changed()=>break,

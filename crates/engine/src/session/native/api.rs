@@ -430,6 +430,52 @@ pub struct Torrent {
     session: Weak<Native>,
 }
 
+/// A single file reader. Dropping it releases its current prefetch window.
+/// Concurrent readers retain priority for their own pending reads. The latest
+/// read on each torrent controls speculative work.
+pub struct Playback {
+    job: Weak<torrent::Torrent>,
+    file: usize,
+    pub(super) generation: Option<u64>,
+    pub(super) rate: u32,
+}
+
+impl Playback {
+    /// Read verified bytes with a 10 s near window and up to 60 s of read-ahead.
+    /// Supply the estimated media consumption rate in bytes per second.
+    pub async fn read(
+        &mut self,
+        offset: u64,
+        length: usize,
+        bytes_per_second: u32,
+    ) -> Result<Vec<u8>> {
+        ensure!(bytes_per_second > 0, "missing playback rate");
+        let job = self
+            .job
+            .upgrade()
+            .context("torrent removed or client closed")?;
+        self.rate = bytes_per_second;
+        tokio::select! {
+            _ = job.removed.cancelled() => anyhow::bail!("torrent removed or client closed"),
+            result = job.read_with_playback(self.file, offset, length, Some(self)) => result,
+        }
+    }
+}
+
+impl Drop for Playback {
+    fn drop(&mut self) {
+        if let (Some(job), Some(generation)) = (self.job.upgrade(), self.generation) {
+            let mut p = job.progress.lock();
+            if p.picker.ahead.generation == generation {
+                p.picker.ahead.clear();
+                p.picker.constrained = None;
+                drop(p);
+                job.work.notify_waiters();
+            }
+        }
+    }
+}
+
 /// A file entry in torrent order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileInfo {
@@ -795,6 +841,18 @@ impl Torrent {
         }
     }
 
+    /// Create a playback reader without changing selection or resuming a paused torrent.
+    pub fn playback(&self, file: usize) -> Result<Playback> {
+        let job = self.job()?;
+        ensure!(file < job.store.layout.files.len(), "invalid file index");
+        Ok(Playback {
+            job: Arc::downgrade(&job),
+            file,
+            generation: None,
+            rate: 0,
+        })
+    }
+
     /// Read up to 8 MiB from a zero-based file index, waiting for verified data.
     pub async fn read(&self, file: usize, offset: u64, length: usize) -> Result<Vec<u8>> {
         let job = self.job()?;
@@ -1074,5 +1132,89 @@ async fn statistics_during_checkpoint() -> Result<()> {
     assert!(ready, "statistics waited for the checkpoint");
     assert_eq!(totals, expected);
     assert!(!history.is_empty());
+    Ok(())
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn playback_follows_seeks_and_only_releases_its_own_window() -> Result<()> {
+    use std::{fs, time::Duration};
+
+    let root = std::env::temp_dir().join(format!("zt-playback-{:032x}", rand::random::<u128>()));
+    let client = Client::builder()
+        .listen(([127, 0, 0, 1], 0).into())
+        .download_dir(root.clone())
+        .trackers(false)
+        .dht(false)
+        .build()
+        .await?;
+    let piece = 256 << 10;
+    fs::File::create(root.join("movie"))?.set_len(40 * piece)?;
+    let seed = client.seed("movie").await?;
+    seed.wait().await?;
+    let job = seed.job()?;
+    let rate = piece as u32 / 2;
+    assert!(seed.playback(1).is_err());
+    let mut first = seed.playback(0)?;
+    assert!(first.read(0, 1, 0).await.is_err());
+    assert_eq!(
+        first.read(0, piece as usize, rate).await?.len(),
+        piece as usize
+    );
+    {
+        let p = job.progress.lock();
+        assert_eq!(p.picker.ahead.near(), Some(1..6));
+        assert_eq!(p.picker.ahead.distant(), Some(6..31));
+        assert_eq!(p.picker.ahead.refill_ms(), 2000);
+        assert_eq!(
+            p.picker
+                .ahead
+                .deadlines(std::time::Instant::now())
+                .unwrap()
+                .count(),
+            5
+        );
+    }
+    let mut seek = seed.playback(0)?;
+    seek.read(25 * piece, piece as usize, rate * 2).await?;
+    drop(first);
+    seed.read(0, 0, 128).await?;
+    {
+        let p = job.progress.lock();
+        assert_eq!(p.picker.ahead.near(), Some(26..36));
+        assert_eq!(p.picker.ahead.distant(), Some(36..40));
+    }
+    drop(seek);
+    {
+        let p = job.progress.lock();
+        assert!(p.picker.ahead.range().is_none());
+        assert!(p.picker.ahead.rate().is_none());
+        assert_eq!(p.picker.ahead.refill_ms(), 0);
+    }
+    seed.read(0, 0, piece as usize).await?;
+    assert_eq!(job.progress.lock().picker.ahead.range(), Some(1..2));
+    let idle = Client::builder()
+        .download_dir(root.join("other"))
+        .listen(([127, 0, 0, 1], 0).into())
+        .dht(false)
+        .trackers(false)
+        .build()
+        .await?;
+    let copy = idle.add(seed.metainfo()?.as_slice()).await?;
+    let mut reader = copy.playback(0)?;
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), reader.read(0, 1, rate))
+            .await
+            .is_err()
+    );
+    {
+        let copy = copy.job()?;
+        let p = copy.progress.lock();
+        assert!(p.picker.reads.is_empty());
+        assert!(p.picker.ahead.rate().is_none());
+    }
+    idle.close().await;
+    client.close().await;
+    fs::remove_dir_all(root)?;
     Ok(())
 }

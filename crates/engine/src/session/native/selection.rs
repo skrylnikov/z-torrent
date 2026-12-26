@@ -61,6 +61,7 @@ pub(super) fn playback_bytes(rate: u32) -> usize {
 }
 
 struct Window {
+    media_rate: Option<u32>,
     next: usize,
     observed: Instant,
     since: Instant,
@@ -82,7 +83,31 @@ pub(super) struct Ahead {
 }
 
 impl Ahead {
-    pub fn observe(&mut self, l: &Layout, file: usize, start: usize, len: usize) {
+    pub fn media_rate(&self) -> Option<u32> {
+        let w = self.window.as_ref()?;
+        w.media_rate.filter(|_| w.expires > Instant::now())
+    }
+
+    pub fn rate(&self) -> Option<u32> {
+        self.media_rate().or(self.playback_bps)
+    }
+
+    pub fn refill_ms(&self) -> u32 {
+        if self.media_rate().is_some() {
+            2000
+        } else {
+            self.rebuffer_ms
+        }
+    }
+
+    pub fn observe(
+        &mut self,
+        l: &Layout,
+        file: usize,
+        start: usize,
+        len: usize,
+        media: Option<&mut api::Playback>,
+    ) {
         if self.limit == 0 {
             return;
         }
@@ -90,7 +115,14 @@ impl Ahead {
         let now = Instant::now();
         let end = start + len;
         let f = &l.files[file];
-        let bytes = if let Some(rate) = self.playback_bps {
+        let media_rate = media.map(|reader| {
+            reader.generation = Some(self.generation);
+            reader.rate
+        });
+        let playback = media_rate.or(self.playback_bps);
+        let bytes = if let Some(rate) = media_rate {
+            playback_bytes(rate)
+        } else if let Some(rate) = self.playback_bps {
             playback_bytes(rate).min(self.limit)
         } else {
             match &self.window {
@@ -103,7 +135,7 @@ impl Ahead {
         let stop = end.saturating_add(bytes).min(f.offset + f.length);
         let first = end.div_ceil(l.piece);
         let last = stop.div_ceil(l.piece);
-        let last = if self.playback_bps.is_some() {
+        let last = if playback.is_some() {
             last
         } else {
             last.min(first.saturating_add(64))
@@ -116,12 +148,13 @@ impl Ahead {
             })
             .map_or(now, |w| w.since);
         self.window = Some(Window {
+            media_rate,
             since,
             next: end,
             observed: now,
             start,
             piece: l.piece,
-            near_end: self.playback_bps.map_or(usize::MAX, |rate| {
+            near_end: playback.map_or(usize::MAX, |rate| {
                 end.saturating_add((rate as usize).saturating_mul(NEAR_SECONDS))
                     .div_ceil(l.piece)
             }),
@@ -132,7 +165,7 @@ impl Ahead {
     }
 
     pub fn sequential(&self, start: usize) -> bool {
-        self.rebuffer_ms > 0
+        self.refill_ms() > 0
             && self.window.as_ref().is_some_and(|w| {
                 w.next == start
                     && w.expires > Instant::now()
@@ -141,15 +174,16 @@ impl Ahead {
     }
 
     pub fn refill(&mut self, down: u64) -> Option<(Range<usize>, Instant)> {
+        let rate = u64::from(self.rate()?);
+        let budget = self.refill_ms();
         let w = self.window.as_mut()?;
-        let rate = u64::from(self.playback_bps?);
         if down == 0 || down >= rate || w.range.is_empty() {
             return None;
         }
         // Cover the shortfall over the next near window, bounded by what
         // the connection can supply within the caller's pause budget.
         let bytes = ((rate - down) * NEAR_SECONDS as u64)
-            .min(down * u64::from(self.rebuffer_ms) / 1000)
+            .min(down * u64::from(budget) / 1000)
             .min(w.bytes as u64);
         let stop = w
             .next
@@ -159,7 +193,7 @@ impl Ahead {
         if stop <= w.range.start {
             return None;
         }
-        let until = Instant::now() + Duration::from_millis(u64::from(self.rebuffer_ms));
+        let until = Instant::now() + Duration::from_millis(u64::from(budget));
         w.expires = w.expires.max(until);
         Some((w.range.start..stop, until))
     }
@@ -177,13 +211,13 @@ impl Ahead {
     }
 
     pub fn distant(&self) -> Option<Range<usize>> {
-        self.playback_bps?;
+        self.rate()?;
         let range = self.range()?;
         Some(range.start.max(self.window.as_ref()?.near_end)..range.end)
     }
 
     pub fn deadlines(&self, now: Instant) -> Option<impl Iterator<Item = (usize, Instant)> + '_> {
-        let rate = self.playback_bps?;
+        let rate = self.rate()?;
         let w = self.window.as_ref().filter(|w| w.expires > now)?;
         Some((w.range.start..w.range.end.min(w.near_end)).map(move |i| {
             let distance = i * w.piece - w.start;
@@ -210,6 +244,7 @@ mod tests {
             playback_bps: Some(1000),
             rebuffer_ms: 5000,
             window: Some(Window {
+                media_rate: None,
                 next: 100,
                 since: now,
                 observed: now,

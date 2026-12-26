@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Z-Torrent Media Player</title>
+  <style>
+    body { margin: 0; background: black }
+    video { display: block; width: 100vw; height: 100vh }
+  </style>
+  <video controls autoplay playsinline></video>
+  <script>
+    const token = location.hash.slice(1)
+    if (/^[a-f0-9]{64}$/.test(token)) {
+      const media = document.querySelector('video')
+      const url = '/media/' + token
+      media.ondurationchange = () => {
+        if (Number.isFinite(media.duration) && media.duration > 0) {
+          fetch(url + '/duration', {
+            method: 'POST',
+            headers: { 'X-Media-Seconds': String(media.duration) },
+          }).catch(() => {})
+        }
+      }
+      media.src = url
+    }
+  </script>
+</html>
