@@ -4,6 +4,7 @@
 !pnpm-workspace.yaml
 !Cargo.toml
 !Cargo.lock
+!rust-toolchain.toml
 !apps/desktop/Cargo.toml
 !crates/engine/build.rs
 !crates/engine/README.md

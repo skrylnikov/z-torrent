@@ -8,8 +8,10 @@ RUN pnpm --filter @z-torrent/server-web install --frozen-lockfile
 COPY apps/server/web/ apps/server/web/
 RUN pnpm --filter @z-torrent/server-web run typecheck && pnpm --filter @z-torrent/server-web run build
 
-FROM rust:1.101-bookworm AS backend
+FROM rust:bookworm AS backend
 WORKDIR /app
+COPY rust-toolchain.toml ./
+RUN rustup show active-toolchain
 COPY Cargo.toml Cargo.lock ./
 COPY crates/ crates/
 COPY extensions/sdk/ extensions/sdk/
