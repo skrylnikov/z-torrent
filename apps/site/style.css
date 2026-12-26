@@ -348,6 +348,12 @@ select {
   border-bottom: 1px solid var(--muted);
   border-radius: 0;
 }
+select:disabled {
+  appearance: none;
+  border: none;
+  cursor: default;
+  opacity: 1;
+}
 .summary {
   max-width: 770px;
   font-size: 18px;

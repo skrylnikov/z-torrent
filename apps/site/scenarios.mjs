@@ -5,7 +5,7 @@ const names = {
   rotation: 'netem-rotation-comparison-linux',
   stress: 'netem-stress-linux',
   js: 'netem-js-stress-linux',
-  memory: 'peer-memory-linux',
+  memory: 'client-memory-linux',
   rtc: 'rtc-clients-macos-linux',
 }
 
@@ -139,39 +139,45 @@ export async function buildScenarios() {
         })
       )
     )
-    const memory = data.memory.memory
-    if (memory.columns[0] !== 'rss_bytes') throw Error('Missing RSS column')
-    const stages = {
-      empty: t('Empty session', 'Пустая сессия'),
-      active: t('Torrents', 'Торренты'),
-      connected: t('Choked peers', 'Пиры без отдачи'),
-      requested: t('Blocks requested', 'Блоки запрошены'),
-      removed: t('After removal', 'После удаления'),
-    }
+    const stages = [
+      [0, 0],
+      [100, 0],
+      [500, 0],
+      [1000, 0],
+      [1000, 100],
+      [1000, 500],
+      [1000, 1000],
+    ]
     panel(
       ['memory'],
       t('Memory with 1,000 torrents', 'Память при 1 000 торрентах'),
       t(
-        'Linux, Rust with a Python host. Resident memory snapshots in the first cycle, including the host. A single piece per torrent favors the smaller queue. Compare the old fixed buffers with the revised allocation policy.',
-        'Linux, Rust в процессе Python. Снимки резидентной памяти всего процесса в первом цикле. В каждом торренте одна часть, что увеличивает выигрыш от уменьшения очереди. Сравнение прежних фиксированных буферов и нового распределения памяти.'
+        'Linux, Z-Torrent Rust 0.2.0 and libtorrent-rasterbar 2.0.12. Median process RSS including Python across three independent runs. Each torrent has one 16 KiB piece. Both clients allow 2,000 connections. Peers connect over local TCP and withhold data. The peer simulator runs separately.',
+        'Linux, Z-Torrent Rust 0.2.0 и libtorrent-rasterbar 2.0.12. Медиана RSS процесса вместе с Python по трём независимым запускам. В каждом торренте одна часть на 16 КиБ. Лимит обоих клиентов — 2 000 соединений. Пиры подключены по локальному TCP без передачи данных. Симулятор пиров работает в отдельном процессе.'
       ),
       table(
         [
-          t('Stage', 'Этап'),
-          t('Jobs', 'Задачи'),
+          t('Torrents', 'Торренты'),
           t('Peers', 'Пиры'),
-          t('Old RSS', 'Прежний RSS') + ' · ' + mib,
-          t('New RSS', 'Новый RSS') + ' · ' + mib,
+          'Z-Torrent · ' + mib,
+          'libtorrent · ' + mib,
         ],
-        memory.samples
-          .filter((r) => r.cycle === 1 && Object.hasOwn(stages, r.stage))
-          .map((r) => [
-            stages[r.stage],
-            r.jobs,
-            r.peers,
-            n(r.before[0] / 2 ** 20),
-            n(r.after[0] / 2 ** 20),
-          ])
+        stages.map(([jobs, peers], index) => [
+          jobs,
+          peers,
+          ...['ztorrent', 'libtorrent'].map((client) =>
+            n(
+              median(
+                data.memory[client].map((run) => {
+                  const sample = run[index]
+                  if (sample.jobs !== jobs || sample.peers !== peers || !(sample.rss_bytes > 0))
+                    throw Error('Invalid memory sample')
+                  return sample.rss_bytes / 2 ** 20
+                })
+              )
+            )
+          ),
+        ])
       )
     )
     const trials = data.rtc.trials

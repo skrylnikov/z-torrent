@@ -1,0 +1,228 @@
+{
+  "ztorrent": [
+    [
+      {
+        "jobs": 0,
+        "peers": 0,
+        "rss_bytes": 27283456
+      },
+      {
+        "jobs": 100,
+        "peers": 0,
+        "rss_bytes": 29020160
+      },
+      {
+        "jobs": 500,
+        "peers": 0,
+        "rss_bytes": 33280000
+      },
+      {
+        "jobs": 1000,
+        "peers": 0,
+        "rss_bytes": 38211584
+      },
+      {
+        "jobs": 1000,
+        "peers": 100,
+        "rss_bytes": 39518208
+      },
+      {
+        "jobs": 1000,
+        "peers": 500,
+        "rss_bytes": 43880448
+      },
+      {
+        "jobs": 1000,
+        "peers": 1000,
+        "rss_bytes": 49225728
+      }
+    ],
+    [
+      {
+        "jobs": 0,
+        "peers": 0,
+        "rss_bytes": 27176960
+      },
+      {
+        "jobs": 100,
+        "peers": 0,
+        "rss_bytes": 29106176
+      },
+      {
+        "jobs": 500,
+        "peers": 0,
+        "rss_bytes": 33374208
+      },
+      {
+        "jobs": 1000,
+        "peers": 0,
+        "rss_bytes": 38301696
+      },
+      {
+        "jobs": 1000,
+        "peers": 100,
+        "rss_bytes": 39411712
+      },
+      {
+        "jobs": 1000,
+        "peers": 500,
+        "rss_bytes": 43778048
+      },
+      {
+        "jobs": 1000,
+        "peers": 1000,
+        "rss_bytes": 49123328
+      }
+    ],
+    [
+      {
+        "jobs": 0,
+        "peers": 0,
+        "rss_bytes": 27332608
+      },
+      {
+        "jobs": 100,
+        "peers": 0,
+        "rss_bytes": 29200384
+      },
+      {
+        "jobs": 500,
+        "peers": 0,
+        "rss_bytes": 33464320
+      },
+      {
+        "jobs": 1000,
+        "peers": 0,
+        "rss_bytes": 38391808
+      },
+      {
+        "jobs": 1000,
+        "peers": 100,
+        "rss_bytes": 39563264
+      },
+      {
+        "jobs": 1000,
+        "peers": 500,
+        "rss_bytes": 43929600
+      },
+      {
+        "jobs": 1000,
+        "peers": 1000,
+        "rss_bytes": 49274880
+      }
+    ]
+  ],
+  "libtorrent": [
+    [
+      {
+        "jobs": 0,
+        "peers": 0,
+        "rss_bytes": 31703040
+      },
+      {
+        "jobs": 100,
+        "peers": 0,
+        "rss_bytes": 33501184
+      },
+      {
+        "jobs": 500,
+        "peers": 0,
+        "rss_bytes": 35876864
+      },
+      {
+        "jobs": 1000,
+        "peers": 0,
+        "rss_bytes": 38748160
+      },
+      {
+        "jobs": 1000,
+        "peers": 100,
+        "rss_bytes": 39538688
+      },
+      {
+        "jobs": 1000,
+        "peers": 500,
+        "rss_bytes": 41676800
+      },
+      {
+        "jobs": 1000,
+        "peers": 1000,
+        "rss_bytes": 44359680
+      }
+    ],
+    [
+      {
+        "jobs": 0,
+        "peers": 0,
+        "rss_bytes": 31838208
+      },
+      {
+        "jobs": 100,
+        "peers": 0,
+        "rss_bytes": 33574912
+      },
+      {
+        "jobs": 500,
+        "peers": 0,
+        "rss_bytes": 35983360
+      },
+      {
+        "jobs": 1000,
+        "peers": 0,
+        "rss_bytes": 38854656
+      },
+      {
+        "jobs": 1000,
+        "peers": 100,
+        "rss_bytes": 39653376
+      },
+      {
+        "jobs": 1000,
+        "peers": 500,
+        "rss_bytes": 41795584
+      },
+      {
+        "jobs": 1000,
+        "peers": 1000,
+        "rss_bytes": 44490752
+      }
+    ],
+    [
+      {
+        "jobs": 0,
+        "peers": 0,
+        "rss_bytes": 31510528
+      },
+      {
+        "jobs": 100,
+        "peers": 0,
+        "rss_bytes": 33153024
+      },
+      {
+        "jobs": 500,
+        "peers": 0,
+        "rss_bytes": 35590144
+      },
+      {
+        "jobs": 1000,
+        "peers": 0,
+        "rss_bytes": 38486016
+      },
+      {
+        "jobs": 1000,
+        "peers": 100,
+        "rss_bytes": 39292928
+      },
+      {
+        "jobs": 1000,
+        "peers": 500,
+        "rss_bytes": 41431040
+      },
+      {
+        "jobs": 1000,
+        "peers": 1000,
+        "rss_bytes": 44122112
+      }
+    ]
+  ]
+}

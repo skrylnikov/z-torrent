@@ -17,7 +17,7 @@ The demo starts with WebRTC alone. The HTTP seed joins after five seconds withou
 
 The builder reads [benchmark reports](../../benchmarks/native/README.md#release-comparison), checks the expected file size, piece size and round count, and computes medians and ranges from individual samples. It copies each report into the output for download. Register new reports in `runs` in [build.mjs](build.mjs).
 
-The environment selector separates Linux tmpfs, Linux disk and macOS disk results. The tmpfs runs keep both files in RAM while preserving normal filesystem calls. The tabs show throughput, combined sender and receiver CPU cost, or seed preparation plus transfer time. The horizontal bars use a separate linear scale for each environment and metric. Switch runtimes under **Quick start** to get the matching install command and sample.
+The current release chart shows throughput, combined sender and receiver CPU cost, seed preparation plus transfer time and peak receiver RSS. Older series remain in the repository. Switch runtimes under **Quick start** to get the matching install command and sample.
 
 ## Production
 
@@ -25,4 +25,4 @@ The environment selector separates Linux tmpfs, Linux disk and macOS disk result
 
 The [Sintel](https://durian.blender.org/) demo uses [WebTorrent metadata](https://webtorrent.io/torrents/sintel.torrent) with updated WebSocket trackers. The info hash is `08ada5a7a6183aae1e09d831df6748d566095a10`. Serve the verified torrent directory at `/webseed/Sintel/` with HTTP range support. Include all subtitle files and poster.jpg because pieces span files. Mount only that directory read-only. The film is © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Media files are outside the build.
 
-The five release series keep the JS and Rust versions in the environment selector. The new Apple M3 Pro series also shows receiver peak RSS. The other series did not collect process peaks. The detailed scenario tables in `scenarios.mjs` use independent Linux and WAN datasets and link to their underlying JSON. Rebuild the site after changing a report.
+The detailed scenario tables in `scenarios.mjs` use independent Linux and WAN datasets and link to their underlying JSON. Rebuild the site after changing a report.

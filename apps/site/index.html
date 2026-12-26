@@ -214,7 +214,7 @@
             <h2>Benchmarks</h2>
             <label
               ><span>Test environment</span>
-              <select id="machine">
+              <select id="machine" {{single}}>
                 {{machines}}
               </select></label
             >
@@ -238,8 +238,8 @@
           >
           <p class="note">
             Median and full range · <span id="rounds">{{rounds}}</span> measured rounds · 256 KiB
-            pieces. One TCP connection on a single machine. RAM tests keep both files in tmpfs.
-            Internet speeds and browser WebRTC performance vary.
+            pieces. One TCP connection on a single machine. Internet speeds and browser WebRTC
+            performance vary.
           </p>
           <details>
             <summary>Test setup and limitations</summary>

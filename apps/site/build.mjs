@@ -4,20 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { buildScenarios } from './scenarios.mjs'
 
 process.chdir(fileURLToPath(new URL('.', import.meta.url)))
-const linux = 'Ubuntu 26.04.1 VM, Ryzen 7 7735HS, 4 vCPUs, 7.7 GiB RAM. Docker with loopback only.'
-const runs = [
-  ['release-0.3.0-m3-pro', 'Apple M3 Pro', 512, 5, 'macOS 27.3, 18 GiB RAM.'],
-  ['release-0.2.0-linux-tmpfs-2048', 'Linux VM', 2048, 7, linux],
-  ['release-0.2.0-linux-tmpfs-512', 'Linux VM', 512, 7, linux],
-  ['release-0.2.0-linux-512', 'Linux VM', 512, 7, linux],
-  [
-    'release-0.2.0-m3-pro',
-    'Apple M3 Pro',
-    512,
-    7,
-    'macOS 27.3, 18 GiB RAM. Swap-outs did not increase during this series.',
-  ],
-]
+const runs = [['release-0.3.0-m3-pro', 'Apple M3 Pro', 512, 5, 'macOS 27.3, 18 GiB RAM.']]
 const english = []
 const russian = []
 await mkdir('dist', { recursive: true })
@@ -25,7 +12,6 @@ for (const [name, host, mib, rounds, system] of runs) {
   const source = '../../benchmarks/native/' + name + '.json'
   const file = name + '.json'
   const report = JSON.parse(await readFile(source))
-  const fresh = name.startsWith('release-0.3.0-')
   const tmpfs = report.storage === 'tmpfs'
   if (tmpfs !== name.includes('-tmpfs-')) throw Error('Storage type mismatch')
   if (tmpfs && report.swap_out_pages !== 0) throw Error('Check swap activity')
@@ -54,7 +40,7 @@ for (const [name, host, mib, rounds, system] of runs) {
     return {
       id,
       label,
-      rss: fresh ? summarize(samples.map((r) => r.receiver_peak_rss_bytes / 2 ** 20)) : undefined,
+      rss: summarize(samples.map((r) => r.receiver_peak_rss_bytes / 2 ** 20)),
       speed: summarize(samples.map((r) => size / r.elapsed)),
       cpu: summarize(samples.map((r) => ((r.upload_cpu + r.download_cpu) * 1000) / size)),
       time: summarize(samples.map((r) => r.seed_setup + r.elapsed)),
@@ -76,12 +62,7 @@ for (const [name, host, mib, rounds, system] of runs) {
     file,
     rows,
     rounds,
-    label: [
-      fresh ? 'JS 0.3.0 · Rust 0.2.0' : 'JS 0.2.0 · Rust 0.1.0',
-      host,
-      tmpfs ? 'RAM (tmpfs)' : 'Disk',
-      sizeLabel,
-    ].join(' · '),
+    label: ['JS 0.3.0 · Rust 0.2.0', host, tmpfs ? 'RAM (tmpfs)' : 'Disk', sizeLabel].join(' · '),
     summary: {
       speed:
         Number(ratio) < 1
@@ -100,9 +81,7 @@ for (const [name, host, mib, rounds, system] of runs) {
   const machine =
     host === 'Linux VM'
       ? 'Виртуальная машина с Ubuntu 26.04.1, Ryzen 7 7735HS, 4 виртуальных ядра, 7,7 ГиБ ОЗУ. Docker, только интерфейс loopback.'
-      : fresh
-        ? 'macOS 27.3, 18 ГиБ ОЗУ.'
-        : 'macOS 27.3, 18 ГиБ ОЗУ. Во время замеров счётчик выгрузок в swap не вырос.'
+      : 'macOS 27.3, 18 ГиБ ОЗУ.'
   const files = tmpfs
     ? 'Оба файла находились в tmpfs, подкачка отключена. Клиенты работали через обычный файловый API.'
     : 'Оба файла находились на диске. Содержимое кеша не контролировалось.'
@@ -117,7 +96,7 @@ for (const [name, host, mib, rounds, system] of runs) {
         .replace('via C', 'через C'),
     })),
     label: [
-      fresh ? 'JS 0.3.0 · Rust 0.2.0' : 'JS 0.2.0 · Rust 0.1.0',
+      'JS 0.3.0 · Rust 0.2.0',
       host === 'Linux VM' ? 'ВМ Linux' : host,
       tmpfs ? 'ОЗУ (tmpfs)' : 'Диск',
       ruSize,
@@ -164,6 +143,7 @@ for (const [file, page, data] of [
     .replace('{{rows}}', JSON.stringify(data))
     .replace('{{defaultFile}}', data[0].file)
     .replace('{{defaultSummary}}', data[0].summary.speed)
+    .replace('{{single}}', data.length === 1 ? 'disabled' : '')
     .replace('{{rounds}}', data[0].rounds)
     .replace(
       '{{machines}}',

@@ -15,12 +15,6 @@ let metric = 'speed'
 function chart() {
   const run = data[el('machine').value]
   const rows = run.rows
-  const memory = el('metrics').querySelector('[data-key="rss"]')
-  memory.hidden = !rows[0].rss
-  if (memory.hidden && metric === 'rss') {
-    metric = 'speed'
-    select(el('metrics'), el('metrics').firstElementChild)
-  }
   const speed = metric === 'speed'
   const digits = metric === 'rss' ? 1 : speed ? 0 : metric === 'time' ? 2 : 3
   const max = Math.max(...rows.map((row) => row[metric].median))

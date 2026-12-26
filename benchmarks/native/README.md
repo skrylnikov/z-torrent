@@ -2677,3 +2677,25 @@ ZT_BENCH_RSS=1 ZT_RUST_NATIVE_ONLY=1 ZTORRENT_NODE_ADDON="$PWD/native/dist/ztorr
 python3 benchmarks/native/run.py --engines rust-native node-rust rasterbar rasterbar-tuned node webtorrent rakshasa \
   --mib 512 --piece-kib 256 --runs 5 --json /tmp/transfer-rss.json
 ```
+
+#### Session memory on Linux
+
+[Process RSS samples](client-memory-linux.json) compare Z-Torrent Rust 0.2.0
+from the Native 0.1.2 Linux x64 GNU archive with libtorrent-rasterbar 2.0.12
+(Ubuntu 26.04, Python 3.14). Both use a session limit of 2,000 connections.
+Each job has a unique name and one 16 KiB piece. After adding all jobs,
+one simulated seed per torrent completes the TCP handshake, advertises
+the piece and waits for interest without unchoking. The simulator runs in
+a separate process and checks that all sockets remain established.
+
+Each run starts a fresh process. Client order alternates across three
+rounds. The site uses the median of three /proc/self/status VmRSS readings
+per stage, including the Python runtime. These are snapshots after a
+500 ms settling period. No payload transfer or peak tracking is involved.
+
+Extract the native release into native/dist, install python3-libtorrent
+and run from the repository root.
+
+```sh
+(ulimit -n 8192 && python3 benchmarks/native/client_memory.py) > /tmp/client-memory-linux.json
+```
