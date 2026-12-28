@@ -13,7 +13,7 @@ Stream verified pieces while a torrent downloads. Use JavaScript in the browser,
 | [Browser](packages/browser/README.md)                                       | `npm install @z-torrent/browser`                 | WebRTC peers, Web Seeds and service worker playback |
 | [Self-hosted server](apps/server/README.md)                                     | Docker Compose                                   | Manage a persistent Rust queue from a browser      |
 | [Rust](crates/engine/README.md)                                               | `cargo add ztorrent-rust`                        | Async clients inside a Tokio runtime                |
-| [C ABI](https://github.com/skrylnikov/z-torrent/releases/tag/native-v0.1.2) | Extract the header and shared libraries together | Embed in other languages without a Node process     |
+| [C ABI](https://github.com/skrylnikov/z-torrent/releases/tag/native-v0.2.0) | Extract the header and shared libraries together | Embed in other languages without a Node process     |
 
 Prebuilt Rust packages support macOS arm64 and x64, Linux glibc arm64 and x64, and Linux musl x64. Keep optional npm dependencies enabled. The native Node entry requires Node.js 24.11 or newer. [Blood](native/README.md) is a separate single-peer experiment.
 

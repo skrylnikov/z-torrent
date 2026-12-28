@@ -1,6 +1,6 @@
 # Z-Torrent native engines
 
-Use [ztorrent-rust](https://crates.io/crates/ztorrent-rust) with Tokio, [@z-torrent/native](../bindings/node/loader/README.md) with Node.js or the [shared library and C header](https://github.com/skrylnikov/z-torrent/releases/tag/native-v0.1.2) with a host language. Keep the libraries in the same directory. The binary archives include the Rust engine with WebRTC support. Blood is a separate source-only experiment.
+Use [ztorrent-rust](https://crates.io/crates/ztorrent-rust) with Tokio, [@z-torrent/native](../bindings/node/loader/README.md) with Node.js or the [shared library and C header](https://github.com/skrylnikov/z-torrent/releases/tag/native-v0.2.0) with a host language. Keep the libraries in the same directory. The binary archives include the Rust engine with WebRTC support. Blood is a separate source-only experiment.
 
 The [Rust session API](SESSION.md) defaults to the [Z-Torrent engine](../crates/engine/src/session/native) for new sessions. It runs multiple v1, [v2 and hybrid](SESSION.md#bittorrent-v2-and-hybrid) torrents over TCP, uTP and opt-in [WebRTC](SESSION.md#browser-peers), discovers peers through DHT and trackers, retrieves magnet metadata, supports [Web Seeds and loopback HTTP playback](SESSION.md#web-seeds-and-http-playback) and streams verified ranges during downloads. See [wire extensions and TCP encryption](SESSION.md#wire-extensions-and-tcp-encryption) and [NAT-PMP](SESSION.md#nat-pmp) for session options. It includes a [Python binding](../bindings/python/session.py).
 

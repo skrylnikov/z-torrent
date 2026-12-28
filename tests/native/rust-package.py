@@ -30,6 +30,10 @@ ztorrent-rust = { path = "vendor" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "net"] }
 rand = "0.9"
 
+[dev-dependencies]
+futures = "0.3"
+sha1 = "0.11"
+
 [[test]]
 name = "client"
 path = "vendor/tests/client.rs"
