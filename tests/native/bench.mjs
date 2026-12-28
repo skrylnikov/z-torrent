@@ -52,18 +52,16 @@ for (let i = 0; i < 4; ++i) {
     if (i > 0) samples[engine + ' TCP'].push(node)
   }
   for (const transport of ['TCP', 'WebRTC']) {
-    for (const engine of ['blood', 'rust']) {
-      const key = engine + ' ' + transport
-      samples[key] ??= []
-      const args = [join(import.meta.dirname, 'abi.py'), '--bench']
-      if (transport === 'WebRTC') args.push('--webrtc')
-      const result = execFileSync('python3', [...args, String(size)], {
-        env: { ...process.env, ZT_ENGINE: engine },
-        encoding: 'utf8',
-        timeout: 60000,
-      })
-      if (i > 0) samples[key].push(JSON.parse(result))
-    }
+    const key = 'blood ' + transport
+    samples[key] ??= []
+    const args = [join(import.meta.dirname, 'abi.py'), '--bench']
+    if (transport === 'WebRTC') args.push('--webrtc')
+    const result = execFileSync('python3', [...args, String(size)], {
+      env: { ...process.env, ZT_ENGINE: 'blood' },
+      encoding: 'utf8',
+      timeout: 60000,
+    })
+    if (i > 0) samples[key].push(JSON.parse(result))
   }
 }
 for (const [name, runs] of Object.entries(samples)) {

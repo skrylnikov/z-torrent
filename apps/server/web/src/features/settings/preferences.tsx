@@ -12,6 +12,7 @@ export type Settings = {
   dht: boolean
   pex: boolean
   utp: boolean
+  webrtc: boolean
   auto_forward: boolean
   trackers: boolean
   web_seeds: boolean
@@ -41,7 +42,8 @@ export function Preferences({
     ),
     dht: tr('Поиск пиров в DHT', 'DHT peer discovery'),
     pex: tr('Обмен пирами (PEX)', 'Peer exchange (PEX)'),
-    trackers: tr('Трекеры HTTP, HTTPS и UDP', 'HTTP, HTTPS and UDP trackers'),
+    trackers: tr('Трекеры', 'Trackers'),
+    webrtc: tr('WebTorrent через трекеры WS/WSS', 'WebTorrent via WS/WSS trackers'),
     utp: tr('µTP в дополнение к TCP', 'µTP alongside TCP'),
     web_seeds: tr('Загрузка с веб-сидов', 'Download from web seeds'),
   }

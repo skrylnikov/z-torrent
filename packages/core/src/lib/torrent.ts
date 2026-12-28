@@ -267,7 +267,12 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
 
     this.wires = []
 
-    this.#connector = new PeerConnector(client, this.#addPeer.bind(this), this.#debug.bind(this))
+    this.#connector = new PeerConnector(
+      client,
+      this.#addPeer.bind(this),
+      this.#debug.bind(this),
+      this.#registerPeer.bind(this)
+    )
 
     this._peers = new Map()
 
@@ -683,7 +688,13 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     this.#registerPeer(peer)
   }
 
-  #addPeer(addr: string, type: string, source: PeerSource, useV2 = false): Peer | null {
+  #addPeer(
+    addr: string,
+    type: string,
+    source: PeerSource,
+    useV2 = false,
+    retries = 0
+  ): Peer | null {
     if (this.destroyed) return null
     if (typeof addr === 'string' && !this.#validAddr(addr)) {
       this.#debug('ignoring peer: invalid %s', addr)
@@ -709,6 +720,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
         : Peer.createTCPOutgoingPeer(addr, this, this.client.throttleGroups, source)
 
     newPeer.useV2 = useV2
+    newPeer.retries = retries
     this.#registerPeer(newPeer)
 
     this.#connector.enqueue(newPeer)
@@ -1515,6 +1527,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     if (this.destroyed || this.paused || this.done || !this.ready) return
     const elapsed = now - this.#lastReview
     if (elapsed < 400) return
+    this.#connector.review(now, this.#retiring)
     const rate = ((this.received - this.#lastReceived) * 1000) / elapsed
     this.#lastReceived = this.received
     this.#lastReview = now

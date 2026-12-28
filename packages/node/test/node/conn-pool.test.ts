@@ -64,9 +64,14 @@ test('client.conn-pool: use TCP when uTP disabled', async () => {
   })
 })
 
-test('client.conn-pool: use uTP when uTP enabled', async () => {
+test('client.conn-pool: use uTP when TCP is unavailable', async () => {
   const client1 = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: true })
   const client2 = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: true })
+  if (ZTorrent.UTP_SUPPORT) {
+    const connect = client1.platform.connectPeer!.bind(client1.platform)
+    client1.platform.connectPeer = (opts, type, client) =>
+      type === 'tcp' ? null : connect(opts, type, client)
+  }
 
   client1.on('error', (err: Error) => {
     throw err
@@ -258,9 +263,9 @@ test('client.conn-pool: fallback to TCP when uTP server failed', async () => {
   })
 })
 
-test('client.conn-pool: fallback to TCP when remote client has uTP disabled', async () => {
+test('client.conn-pool: prefer TCP on first contact when both transports are enabled', async () => {
   const client1 = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: true })
-  const client2 = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: false })
+  const client2 = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: true })
 
   client1.on('error', (err: Error) => {
     throw err
@@ -303,6 +308,7 @@ test('client.conn-pool: fallback to TCP when remote client has uTP disabled', as
       })
 
       torrent.on('done', () => {
+        expect(torrent.wires[0]!.type).toBe('tcpOutgoing')
         expect(++order).toBe(4)
 
         client1.destroy((err?: Error | null) => {

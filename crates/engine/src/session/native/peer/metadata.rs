@@ -56,6 +56,14 @@ pub(in crate::session::native) async fn metadata_on(
 ) -> Result<Vec<u8>> {
     let upgrade = magnet.as_id32().map(v2::swarm).filter(|h| *h != hash);
     let (_, features) = connect(&mut socket, hash, id, expected, upgrade).await?;
+    fetch_metadata(socket, features, magnet).await
+}
+
+pub(in crate::session::native) async fn fetch_metadata(
+    mut socket: Stream,
+    features: Features,
+    magnet: &Magnet,
+) -> Result<Vec<u8>> {
     ensure!(features.extended, "peer lacks BEP 10");
     let mut input = BytesMut::new();
     let mut out = Vec::new();

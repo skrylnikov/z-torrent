@@ -126,23 +126,7 @@ struct Desktop {
 }
 
 fn bytes(n: u64) -> String {
-    if n == 0 {
-        return tr!("0 Б", "0 B").into();
-    }
-    let mut value = n as f64;
-    for unit in [
-        tr!("Б", "B"),
-        tr!("КиБ", "KiB"),
-        tr!("МиБ", "MiB"),
-        tr!("ГиБ", "GiB"),
-        tr!("ТиБ", "TiB"),
-    ] {
-        if value < 1024. || unit == tr!("ТиБ", "TiB") {
-            return format!("{value:.1} {unit}");
-        }
-        value /= 1024.;
-    }
-    unreachable!()
+    ztorrent_app_core::diagnostics::bytes(n, russian())
 }
 
 fn category(s: &Status) -> usize {

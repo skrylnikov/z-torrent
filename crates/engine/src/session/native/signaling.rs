@@ -1,11 +1,16 @@
 //! WebTorrent signaling lives as long as discovery. Established channels
 //! belong to the swarm and can outlive a tracker reconnect.
 use super::*;
-use crate::tracker::binary;
+use crate::binary;
+use futures::SinkExt;
 use futures::stream::FuturesUnordered;
 use rtc::{Peer as Channel, Settings};
 use std::sync::Weak;
 use tokio::{sync::mpsc, task::JoinSet, time::sleep_until};
+use tokio_tungstenite::{
+    connect_async_with_config,
+    tungstenite::{Message, protocol::WebSocketConfig},
+};
 use url::Url;
 
 const GATHER: Duration = Duration::from_secs(15);
@@ -38,6 +43,10 @@ impl Peers {
             Id20::new(rand::random())
         };
         if let Some(settings) = &n.rtc {
+            let defer = (n.tcp || n.utp.is_some())
+                && urls
+                    .iter()
+                    .any(|url| matches!(url.split_once(':'), Some(("http" | "https" | "udp", _))));
             let mut seen = HashSet::new();
             for url in urls
                 .iter()
@@ -54,12 +63,13 @@ impl Peers {
                     let tracker = Tracker {
                         swarm,
                         settings: settings.clone(),
+                        down: n.down.clone(),
                         tx: tx.clone(),
                         torrent: torrent.clone(),
                         hash: binary(&swarm.0),
                         id,
                     };
-                    tasks.spawn(tracker.run(url.clone()));
+                    tasks.spawn(tracker.run(url.clone(), defer));
                 }
             }
         }
@@ -81,6 +91,7 @@ fn decode_id(value: &Value) -> Option<Id20> {
 }
 
 struct Tracker {
+    down: Arc<Limit>,
     settings: Settings,
     tx: mpsc::Sender<Peer>,
     torrent: Option<Arc<Torrent>>,
@@ -112,12 +123,60 @@ async fn answer(offer: Id20, remote: Id20, mut pc: Channel) -> Option<Answer> {
     })
 }
 
+fn behind_target(received: u64, playback: Option<u32>, limit: Option<NonZeroU32>) -> bool {
+    let mut target = playback.map(u64::from).unwrap_or(network::SLOW_BPS);
+    if let Some(cap) = limit {
+        target = target.min(u64::from(cap.get()) * 4 / 5);
+    }
+    received < 3 * target
+}
+
 impl Tracker {
-    async fn run(self, url: Url) {
+    async fn run(mut self, url: Url, defer: bool) {
+        if defer {
+            tokio::time::sleep(Duration::from_millis(750)).await;
+            if let Some(t) = &self.torrent {
+                let mut slow = false;
+                loop {
+                    let before = t.received.load(Ordering::Relaxed);
+                    let disconnected = t.wait(&t.work, |p| {
+                        p.finished()
+                            || !p
+                                .peers
+                                .keys()
+                                .any(|e| matches!(e, network::Endpoint::Ip(_)))
+                    });
+                    match timeout(Duration::from_secs(3), disconnected).await {
+                        Ok(Ok(())) => break,
+                        Ok(Err(_)) => return,
+                        Err(_) => {}
+                    }
+                    let received = t.received.load(Ordering::Relaxed).saturating_sub(before);
+                    let p = t.progress.lock();
+                    let ahead = &p.picker.ahead;
+                    let playing = !p.picker.reads.is_empty() || ahead.range().is_some();
+                    let playback = ahead.rate().filter(|_| playing);
+                    let behind = behind_target(received, playback, self.down.rate());
+                    if slow && behind {
+                        break;
+                    }
+                    slow = behind;
+                }
+            }
+        }
+        let host = self.settings.host;
         let mut delay = 1;
         loop {
             let start = Instant::now();
-            let _ = self.session(url.as_str()).await;
+            self.settings.host = host;
+            if let Err(error) = self.session(&url).await {
+                let reason = error
+                    .downcast_ref::<api::TrackerFailure>()
+                    .copied()
+                    .unwrap_or(api::TrackerFailure::Connect);
+                self.report(&url, api::TrackerState::Failed(reason));
+                tracing::debug!("WebTorrent tracker disconnected");
+            }
             if start.elapsed() > Duration::from_secs(60) {
                 delay = 1;
             }
@@ -158,10 +217,30 @@ impl Tracker {
         t.wait(&t.changed, |p| p.bytes == t.store.layout.size).await
     }
 
-    async fn session(&self, url: &str) -> Result<()> {
-        let mut ws = timeout(GATHER, rtc::Channel::tracker(url)).await??;
-        let mut buf = vec![0; 65536];
-        let mut active = HashMap::<Id20, (Id20, Weak<dyn rtc::Signal>)>::new();
+    fn report(&self, url: &Url, state: api::TrackerState) {
+        if let Some(t) = &self.torrent {
+            t.reports.lock().insert(url.clone(), state);
+        }
+    }
+
+    async fn session(&mut self, url: &Url) -> Result<()> {
+        let config = WebSocketConfig::default()
+            .max_message_size(Some(65536))
+            .max_frame_size(Some(65536));
+        let (mut ws, _) = timeout(
+            GATHER,
+            connect_async_with_config(url.as_str(), Some(config), true),
+        )
+        .await
+        .context(api::TrackerFailure::Timeout)??;
+        if self.settings.host.is_none() {
+            let local = ws.get_ref().get_ref().local_addr()?.ip().to_canonical();
+            self.settings.host = Some(match local {
+                std::net::IpAddr::V4(ip) if !ip.is_loopback() => ip,
+                _ => recovery::default_ipv4().unwrap_or(std::net::Ipv4Addr::LOCALHOST),
+            });
+        }
+        let mut active = HashMap::<Id20, (Id20, Weak<rtc::Signals>)>::new();
         // Keep receiving ICE candidates and answers during local gathering.
         let mut answers = FuturesUnordered::new();
         let mut offers = FuturesUnordered::new();
@@ -190,7 +269,7 @@ impl Tracker {
                         msg["offers"] = json!([{"offer_id":binary(&offer.id.0),"offer":{"type":"offer","sdp":sdp}}]);
                         pending = Some(offer);
                     }
-                    ws.announce(msg)?;
+                    timeout(GATHER,ws.send(Message::text(msg.to_string()))).await??;
                     next = Instant::now() + interval;
                     continue;
                 }
@@ -203,7 +282,7 @@ impl Tracker {
                     complete = true;
                     let mut msg = self.announce();
                     msg["event"] = json!("completed");
-                    ws.announce(msg)?;
+                    timeout(GATHER,ws.send(Message::text(msg.to_string()))).await??;
                     continue;
                 }
                 Some(result) = answers.next(), if !answers.is_empty() => {
@@ -212,17 +291,28 @@ impl Tracker {
                         msg["to_peer_id"] = json!(binary(&remote.0));
                         msg["offer_id"] = json!(binary(&offer.0));
                         msg["answer"] = json!({"type":"answer","sdp":sdp});
-                        ws.announce(msg)?;
+                        timeout(GATHER,ws.send(Message::text(msg.to_string()))).await??;
                         let _ = self.tx.try_send((remote,self.swarm,pc));
                     }
                     continue;
                 }
-                msg = ws.receive(&mut buf) => msg?,
+                frame = ws.next() => {
+                    let frame = frame.context("tracker closed")??;
+                    match frame {
+                        Message::Text(_) | Message::Binary(_) => serde_json::from_slice::<Value>(&frame.into_data())?,
+                        Message::Close(_) => return Ok(()),
+                        _ => continue,
+                    }
+                },
             };
-            ensure!(msg["failure reason"].is_null(), "tracker rejected announce");
+            if !msg["failure reason"].is_null() {
+                return Err(anyhow::anyhow!("tracker rejected announce")
+                    .context(api::TrackerFailure::Rejected));
+            }
             if msg["action"] != "announce" || msg["info_hash"] != self.hash {
                 continue;
             }
+            self.report(url, api::TrackerState::Success);
             if let Some(seconds) = msg["interval"].as_u64() {
                 interval = Duration::from_secs(seconds.clamp(5, 1800));
                 next = Instant::now() + interval;
@@ -274,6 +364,15 @@ impl Tracker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fallback_respects_playback_and_download_caps() {
+        assert!(behind_target(300_000, None, None));
+        assert!(!behind_target(900_000, None, None));
+        assert!(!behind_target(300_000, None, NonZeroU32::new(100_000)));
+        assert!(behind_target(900_000, Some(500_000), None));
+        assert!(!behind_target(300_000, Some(80_000), None));
+    }
+
     #[test]
     fn tracker_ids_are_exactly_twenty_octets() {
         let bytes = [0xff; 20];

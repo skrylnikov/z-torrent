@@ -122,8 +122,6 @@ pub struct Meta<'a> {
     pub swarm: [u8; 20],
     pub size: usize,
     pub piece: usize,
-    #[cfg(feature = "webrtc")]
-    pub count: usize,
     pub(crate) hashes: Option<&'a [u8]>,
     pub layer: Option<&'a [u8]>,
 }
@@ -234,38 +232,8 @@ impl<'a> Meta<'a> {
             swarm,
             size,
             piece,
-            #[cfg(feature = "webrtc")]
-            count,
             hashes,
             layer,
         })
-    }
-
-    #[cfg(feature = "webrtc")]
-    pub fn len(&self, index: usize) -> usize {
-        self.piece.min(self.size - index * self.piece)
-    }
-
-    #[cfg(feature = "webrtc")]
-    pub fn verify(&self, index: usize, data: &[u8]) -> bool {
-        let start = index * self.piece;
-        self.verify_piece(index, &data[start..start + self.len(index)])
-    }
-
-    #[cfg(feature = "webrtc")]
-    pub fn verify_piece(&self, index: usize, piece: &[u8]) -> bool {
-        debug_assert_eq!(piece.len(), self.len(index));
-        if let Some(layer) = self.layer {
-            let leaves = if self.count == 1 {
-                piece.len().div_ceil(BLOCK).next_power_of_two()
-            } else {
-                self.piece / BLOCK
-            };
-            if root(piece, BLOCK, leaves, [0; 32]) != layer[index * 32..][..32] {
-                return false;
-            }
-        }
-        self.hashes
-            .is_none_or(|hashes| Sha1::digest(piece)[..] == hashes[index * 20..][..20])
     }
 }

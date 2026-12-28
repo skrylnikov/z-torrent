@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { Server } from '../../packages/node/dist/tracker.js'
 
 const args = process.argv.slice(2)
-if (args.some((arg) => /^(?:--backend=)?(?:rtc|both)$/.test(arg))) process.env.ZT_RTC_BUILD = '1'
+process.env.ZT_RTC_BUILD = '1'
 const tracker = new Server({ http: false, udp: false, ws: true, stats: false, interval: 25000 })
 tracker.listen(0, '127.0.0.1')
 await once(tracker, 'listening')

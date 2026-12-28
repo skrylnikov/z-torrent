@@ -27,9 +27,9 @@ pub(super) struct Config {
     pub(super) tcp_encryption: Option<Encryption>,
     pub(super) utp: Option<bool>,
     pub(super) webrtc: Option<bool>,
-    #[cfg(feature = "webrtc-rtc")]
+    #[cfg(feature = "webrtc")]
     pub(super) rtc_host: Option<std::net::Ipv4Addr>,
-    #[cfg(feature = "webrtc-rtc")]
+    #[cfg(feature = "webrtc")]
     #[serde(default)]
     pub(super) rtc_adaptive: bool,
     pub(super) web_seeds: Option<bool>,

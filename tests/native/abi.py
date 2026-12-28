@@ -1,4 +1,4 @@
-"""Exercise the generated C ABI without a Node runtime."""
+"""Exercise the Blood C ABI without a Node runtime."""
 import ctypes as c
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -9,24 +9,19 @@ from pathlib import Path
 import socket
 import struct
 import sys
-import tempfile
 import time
 
 from metainfo import fixture
 
 ext = "dylib" if sys.platform == "darwin" else "so"
-engine = os.environ.get("ZT_ENGINE", "blood")
-library = {"blood": "libztorrent", "rust": "libztorrent_rust"}[engine]
-if engine == "rust" and os.environ.get("ZT_BENCH_SCAN") == "1":
-    library += "_bench"
-elif engine == "rust" and os.environ.get("ZT_RUST_NATIVE_ONLY") == "1":
-    library += "_native"
+if os.environ.get("ZT_ENGINE", "blood") != "blood":
+    raise ValueError("This host is for Blood. Use bindings/python/session.py for Rust.")
+library = "libztorrent"
 lib = c.CDLL(str(Path(__file__).resolve().parents[2] / "native/dist" / f"{library}.{ext}"))
 handle = c.c_uint64
 span = (c.c_void_p, c.c_size_t)
 ip = b"127.0.0.1"
-if engine == "blood":
-    lib.blood_last_trap_msg.restype = c.c_char_p
+lib.blood_last_trap_msg.restype = c.c_char_p
 
 
 def bind(name, result, *args):
@@ -36,7 +31,7 @@ def bind(name, result, *args):
 
     def checked(*values):
         value = fn(*values)
-        if engine == "blood" and lib.blood_last_trap_code():
+        if lib.blood_last_trap_code():
             raise RuntimeError(name, lib.blood_last_trap_msg())
         return value
 
@@ -45,10 +40,6 @@ def bind(name, result, *args):
 
 inspect = bind("inspect", handle, *span, *span)
 seed = bind("seed", c.c_int, handle, *span, *span, *span)
-if engine == "rust":
-    seed_open = bind("seed_open", c.c_int, *span, *span, c.c_size_t, c.POINTER(c.c_void_p))
-    seed_serve = bind("seed_serve", c.c_int, handle, c.c_void_p, *span)
-    seed_free = bind("seed_free", None, c.c_void_p)
 download = bind("download", c.c_int, handle, *span, *span, *span)
 connect = bind("tcp_connect", handle, *span, c.c_uint16)
 listen = bind("tcp_listen", handle, *span, c.c_uint16)
@@ -64,9 +55,6 @@ close = bind("close", None, handle)
 
 @contextmanager
 def worker():
-    if engine == "rust":
-        yield
-        return
     if lib.blood_thread_enter():
         raise RuntimeError("Cannot enter Blood runtime")
     try:
@@ -132,119 +120,6 @@ def loopback(webrtc, size):
         return
     print("WebRTC" if webrtc else "TCP", size, "bytes",
           round(size / 2**20 / elapsed, 1), "MiB/s", round(cost, 4), "CPU s")
-
-
-def check_prepared():
-    size = 8 * 2**20 + 17
-    payload = os.urandom(size)
-    torrent, _ = fixture(payload, 262144)
-    snapshot = c.c_void_p()
-    seed_free(None)
-    with tempfile.TemporaryDirectory() as folder:
-        file = Path(folder) / "payload"
-        path = os.fsencode(file)
-
-        def prepare(expected, limit=size, meta=torrent):
-            snapshot.value = 1
-            result = seed_open(meta, len(meta), path, len(path), limit, c.byref(snapshot))
-            assert result == expected, (result, expected)
-            assert bool(snapshot.value) == (expected == 0)
-
-        prepare(-2)
-        file.write_bytes(payload[:-1])
-        prepare(-1)
-        file.write_bytes(payload[:-1] + bytes([payload[-1] ^ 1]))
-        prepare(-4)
-        file.write_bytes(payload)
-        prepare(-1, size - 1)
-        prepare(-1, meta=torrent[:-1])
-        prepare(0)
-        file.write_bytes(b"changed")
-
-    def upload(h):
-        try:
-            assert seed_serve(h, snapshot, os.urandom(20), 20) == 0
-        finally:
-            close(h)
-
-    def receive(webrtc):
-        target = c.create_string_buffer(size)
-        a, b = connection_pair(webrtc)
-        with ThreadPoolExecutor(1) as pool:
-            future = pool.submit(upload, a)
-            transfer(b, False, torrent, target, os.urandom(20))
-            future.result()
-        assert target.raw == payload
-
-    try:
-        with ThreadPoolExecutor(2) as pool:
-            list(pool.map(receive, (True, False)))
-        receive(False)
-    finally:
-        seed_free(snapshot)
-
-
-def check_download_queue():
-    # Fill and wrap the request window, with the short tail in a separate piece.
-    size, piece_size, block = 64 * 2**20 + 17, 262144, 16384
-    last = size // piece_size
-    bitfield_len = last // 8 + 1
-    data = os.urandom(size)
-    torrent, swarm = fixture(data, piece_size)
-    handshake = bytes([19]) + b"BitTorrent protocol" + bytes(8) + swarm + os.urandom(20)
-
-    def run_peer(corrupt):
-        target = c.create_string_buffer(size)
-        with socket.socket() as listener:
-            listener.bind(("127.0.0.1", 0))
-            listener.listen(1)
-            h = connect(ip, len(ip), listener.getsockname()[1])
-            assert h
-            peer, _ = listener.accept()
-
-        def receive():
-            try:
-                return download(h, torrent, len(torrent), os.urandom(20), 20, target, size)
-            finally:
-                close(h)
-
-        # Stop advertising data at a piece boundary so the client must flush its checks.
-        advertised = 2 if corrupt == 1 else last
-        bits = ((2**advertised - 1) << (8 * bitfield_len - advertised)).to_bytes(bitfield_len, "big")
-        announced = []
-        with ThreadPoolExecutor(1) as pool, peer, peer.makefile("rb") as stream:
-            peer.settimeout(5)
-            result = pool.submit(receive)
-            peer.sendall(handshake + struct.pack(">IB", 1 + len(bits), 5) + bits + struct.pack(">IB", 1, 1))
-            assert stream.read(48) == handshake[:48]
-            assert len(stream.read(20)) == 20
-            pending = []
-            while prefix := stream.read(4):
-                length, = struct.unpack(">I", prefix)
-                msg = stream.read(length)
-                if msg[0] == 4:
-                    index, = struct.unpack(">I", msg[1:])
-                    announced.append(index)
-                    if index == last - 1:
-                        peer.sendall(struct.pack(">IBI", 5, 4, last))
-                elif msg[0] == 6:
-                    index, offset, n = struct.unpack(">III", msg[1:])
-                    start = index * piece_size + offset
-                    body = data[start:start + n]
-                    if index == corrupt and not offset:
-                        body = bytes([body[0] ^ 1]) + body[1:]
-                    pending.append(struct.pack(">IBII", n + 9, 7, index, offset) + body)
-                    if len(pending) == piece_size // block or index == last:
-                        peer.sendall(b"".join(reversed(pending)))
-                        pending.clear()
-            assert result.result() == (0 if corrupt is None else -4)
-        assert announced == list(range(1 if corrupt == 1 else last))
-        if corrupt is None:
-            assert target.raw == data
-
-    run_peer(None)
-    run_peer(1)
-    run_peer(last)
 
 
 def check_messages():
@@ -321,6 +196,3 @@ if __name__ == "__main__":
             check_messages()
             loopback(False, 2**20 + 17)
             loopback(True, 2**20 + 17)
-            if engine == "rust":
-                check_prepared()
-                check_download_queue()

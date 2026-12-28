@@ -1,7 +1,7 @@
 //! A single Tokio task owns the Sans-I/O state and its UDP socket.
 //! Signaling never waits on the torrent's payload queue.
 use super::{
-    Signal, network,
+    network,
     window::{HIGH, Metrics, Window},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -40,7 +40,7 @@ pub(in crate::session::native) struct Channel {
     stream: DuplexStream,
     task: tokio::task::JoinHandle<()>,
 }
-pub(super) struct Signals(mpsc::Sender<Command>);
+pub(in crate::session::native) struct Signals(mpsc::Sender<Command>);
 enum Command {
     Remote(String, bool),
     Candidate(String),
@@ -51,8 +51,8 @@ fn ipv4_udp(line: &str) -> bool {
     fields.nth(2).is_some_and(|s| s.eq_ignore_ascii_case("udp"))
         && fields.nth(1).is_some_and(|s| s.parse::<Ipv4Addr>().is_ok())
 }
-impl Signal for Signals {
-    fn candidate(&self, line: &str) {
+impl Signals {
+    pub fn candidate(&self, line: &str) {
         if line.len() <= 4096
             && line.starts_with("candidate:")
             && !line.contains(['\0', '\r', '\n'])
@@ -68,13 +68,14 @@ impl Channel {
         initiator: bool,
         permit: OwnedSemaphorePermit,
         adaptive: Option<Arc<parking_lot::Mutex<Metrics>>>,
+        servers: Arc<Vec<url::Url>>,
     ) -> Self {
         let (stream, worker) = tokio::io::duplex(HIGH);
         let (tx, rx) = mpsc::channel(32);
         let (send, local) = oneshot::channel();
         let task = tokio::spawn(async move {
             let _permit = permit;
-            if let Err(e) = run(ip, initiator, worker, send, rx, adaptive).await {
+            if let Err(e) = run(ip, initiator, worker, send, rx, adaptive, servers).await {
                 tracing::debug!(error=%e,"rtc peer stopped");
             }
         });
@@ -85,7 +86,7 @@ impl Channel {
             task,
         }
     }
-    pub(super) fn remote(&self, sdp: &str, offer: bool) -> Result<()> {
+    pub(in crate::session::native) fn remote(&self, sdp: &str, offer: bool) -> Result<()> {
         ensure!(
             !sdp.is_empty() && sdp.len() <= 65536 && !sdp.contains('\0'),
             "invalid SDP"
@@ -105,7 +106,7 @@ impl Channel {
             .try_send(Command::Remote(filtered, offer))
             .map_err(|_| anyhow::anyhow!("rtc signaling closed"))
     }
-    pub(super) async fn local(&mut self) -> Result<String> {
+    pub(in crate::session::native) async fn local(&mut self) -> Result<String> {
         Ok((&mut self.local).await?)
     }
 }
@@ -151,13 +152,13 @@ async fn run(
     local: oneshot::Sender<String>,
     mut commands: mpsc::Receiver<Command>,
     adaptive: Option<Arc<parking_lot::Mutex<Metrics>>>,
+    servers: Arc<Vec<url::Url>>,
 ) -> Result<()> {
     let socket = UdpSocket::bind((ip, 0)).await?;
     let addr = socket.local_addr()?;
-    // A host-only pair can miss the first check while the answer crosses the
-    // tracker. Keep the 1.4 s retry window with a shorter interval.
+    // Keep checking past rtc's two-second relay nomination delay.
     let settings = SettingEngineBuilder::new()
-        .with_ice_connection_attempts(Some(Duration::from_millis(50)), Some(28))
+        .with_ice_connection_attempts(Some(Duration::from_millis(100)), Some(45))
         .build();
     let mut pc = RTCPeerConnectionBuilder::new()
         .with_setting_engine(settings)
@@ -171,6 +172,7 @@ async fn run(
         .with_base_config(config)
         .new_candidate_host()?;
     pc.add_local_candidate(RTCIceCandidate::from(&candidate).to_json()?)?;
+    let mut relay = super::ice::gather(&socket, &servers, &mut pc).await?;
     // Keep early ICE packets in the socket until we have the remote credentials.
     // The tracker queues the description before forwarding trickle candidates.
     let remote = async {
@@ -212,9 +214,18 @@ async fn run(
     let mut limit = FRAME;
     loop {
         while let Some(packet) = pc.poll_write() {
+            if let Some(r) = &mut relay
+                && packet.transport.local_addr == r.addr
+            {
+                r.send(packet)?;
+                continue;
+            }
             socket
                 .send_to(&packet.message, packet.transport.peer_addr)
                 .await?;
+        }
+        if let Some(r) = &mut relay {
+            super::ice::flush(&mut r.client, &socket).await?;
         }
         while let Some(event) = pc.poll_event() {
             match event {
@@ -273,6 +284,8 @@ async fn run(
             .as_ref()
             .and_then(|(w, _)| w.deadline())
             .map_or(protocol_deadline, |idle| idle.min(protocol_deadline));
+        let relay_deadline = relay.as_mut().and_then(|r| r.client.poll_timeout());
+        let until = relay_deadline.map_or(until, |d| d.min(until));
         tokio::select! {
             command = commands.recv() => match command {
                 None => return Ok(()),
@@ -298,12 +311,19 @@ async fn run(
                 let (n, from) = packet?;
                 let transport = TransportContext::new(addr, from, TransportProtocol::UDP);
                 let packet = TaggedBytesMut::new(Instant::now(), transport, BytesMut::from(&input[..n]));
-                if let Err(err) = pc.handle_read(packet) {
+                if let Some(r) = &mut relay && from == r.server {
+                    if let Err(err) = r.receive(packet, &mut pc) {
+                        tracing::trace!(%err, "discarded TURN datagram");
+                    }
+                } else if let Err(err) = pc.handle_read(packet) {
                     tracing::trace!(%err, "discarded rtc datagram");
                 }
             },
             _ = tokio::time::sleep_until(until.into()) => {
                 let now = Instant::now();
+                if let Some(r)=&mut relay && relay_deadline.is_some_and(|d|now>=d) {
+                    r.client.handle_timeout(now)?;
+                }
                 if now >= protocol_deadline { pc.handle_timeout(now)?; }
             },
         }

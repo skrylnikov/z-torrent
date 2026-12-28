@@ -39,15 +39,11 @@ if (target === 'missing') {
             .split('\n')
             .map((line) => line.split(/\s+/).at(-1))
         : process.report.getReport().sharedObjects
-    const names =
+    const names = [
       process.platform === 'darwin'
-        ? [
-            'libssl.3.dylib',
-            'libcrypto.3.dylib',
-            'libdatachannel.0.dylib',
-            'libztorrent_rust_native.dylib',
-          ]
-        : ['libdatachannel.so.0.24', 'libztorrent_rust_native.so']
+        ? 'libztorrent_rust_native.dylib'
+        : 'libztorrent_rust_native.so',
+    ]
     for (const lib of [...names, 'ztorrent.node'])
       assert.ok(libs.includes(dirname(addonPath) + '/' + lib), 'missing local ' + lib)
     console.log(target, process.version, 'automatic resolution and transfer passed')

@@ -1,5 +1,11 @@
 ## [2.8.5](https://github.com/webtorrent/webtorrent/compare/v2.8.4...v2.8.5) (2025-11-30)
 
+## 0.4.0
+
+### Minor Changes
+
+- Start with TCP for new IPv4 peers and try µTP after 250 ms or immediately on failure. Share learned transport preferences across torrents. Support the optional native 0.2 loader.
+
 ## 0.3.0
 
 ### Minor Changes

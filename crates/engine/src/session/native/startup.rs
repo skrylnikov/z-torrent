@@ -191,6 +191,8 @@ impl Native {
             mapping,
             v4,
             tcp,
+            recovery: tokio::sync::watch::channel([0, 0]).0,
+            routes: Default::default(),
             encryption,
             pex: cfg.ut_pex.unwrap_or(true),
             #[cfg(feature = "webrtc")]
@@ -207,7 +209,7 @@ impl Native {
             id: Id20::new(id),
             dht,
             trackers,
-            down: Limit::default(),
+            down: Arc::default(),
             up: Limit::default(),
         });
         client.limits(cfg.download_bps, cfg.upload_bps)?;

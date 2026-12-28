@@ -5,7 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-ztorrent-rust = { workspace = true }
+ztorrent-rust = { workspace = true, features = ["webrtc"] }
 tokio = { version = "1", features = ["process", "macros", "sync", "rt"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 

@@ -433,3 +433,102 @@ async fn seek_interrupts_a_large_background_piece() -> Result<(), Error> {
     client.close().await;
     Ok(())
 }
+
+#[tokio::test]
+async fn metadata_retries_a_peer_that_drops_the_first_connection() -> Result<(), Error> {
+    use tokio::net::{TcpListener, TcpStream};
+    let dir = Sandbox::new();
+    let source = dir.client("source").build().await?;
+    fs::write(dir.0.join("source/example"), b"recovered")?;
+    let seed = source.seed("example").await?;
+    let target = dir.client("target").build().await?;
+    let proxy = TcpListener::bind("127.0.0.1:0").await?;
+    let addr = proxy.local_addr()?;
+    let magnet = seed.magnet()?;
+    let forward = async {
+        drop(proxy.accept().await?);
+        let (mut client, _) = proxy.accept().await?;
+        let mut upstream = TcpStream::connect(source.local_addr()).await?;
+        tokio::io::copy_bidirectional(&mut client, &mut upstream).await
+    };
+    let add = target.add_with(
+        magnet.as_str(),
+        AddOptions {
+            paused: true,
+            peers: vec![addr],
+            ..Default::default()
+        },
+    );
+    let (result, _) = timeout(Duration::from_secs(6), async { tokio::join!(add, forward) }).await?;
+    assert_eq!(result?.files()?[0].length, 9);
+    Ok(())
+}
+
+#[cfg(feature = "webrtc")]
+#[tokio::test]
+async fn idle_ip_peer_does_not_suppress_webtorrent() -> Result<(), Error> {
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+    let dir = Sandbox::new();
+    let source = dir.client("source").build().await?;
+    let ws = TcpListener::bind("127.0.0.1:0").await?;
+    let ip = TcpListener::bind("127.0.0.1:0").await?;
+    fs::write(dir.0.join("source/example"), [1; 16385])?;
+    let seed = source
+        .seed_with(
+            "example",
+            Version::V1,
+            vec![
+                format!("ws://{}", ws.local_addr()?),
+                "http://127.0.0.1:1/announce".into(),
+            ],
+        )
+        .await?;
+    let target = dir
+        .client("target")
+        .trackers(true)
+        .webrtc(vec![])
+        .build()
+        .await?;
+    let job = target
+        .add_with(
+            seed.metainfo()?.as_slice(),
+            AddOptions {
+                peers: vec![ip.local_addr()?],
+                ..Default::default()
+            },
+        )
+        .await?;
+    timeout(Duration::from_secs(10), async {
+        let (mut peer, _) = ip.accept().await?;
+        let mut hello = [0; 68];
+        peer.read_exact(&mut hello).await?;
+        hello[48..].fill(42);
+        peer.write_all(&hello).await?;
+        assert!(timeout(Duration::from_secs(2), ws.accept()).await.is_err());
+        assert_eq!(job.status()?.peers, 1);
+        use futures::{SinkExt, StreamExt};
+        use tokio_tungstenite::{accept_async, tungstenite::Message};
+        use ztorrent_rust::{TrackerFailure, TrackerState};
+
+        let mut tracker = accept_async(ws.accept().await?.0).await?;
+        let announce = tracker.next().await.unwrap()?;
+        let request: serde_json::Value = serde_json::from_slice(&announce.into_data())?;
+        let response = serde_json::json!({"action":"announce", "info_hash":request["info_hash"], "interval":60});
+        tracker.send(Message::text(response.to_string())).await?;
+        while job.activity()?.trackers[0] != TrackerState::Success {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(job.activity()?.transports[0].active, 1);
+        tracker.send(Message::text(r#"{"failure reason":"rejected"}"#)).await?;
+        while job.activity()?.trackers[0] != TrackerState::Failed(TrackerFailure::Rejected) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(job.status()?.peers, 1);
+        Ok::<_, Error>(())
+    })
+    .await??;
+    Ok(())
+}

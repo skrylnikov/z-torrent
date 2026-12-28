@@ -71,11 +71,10 @@ pub async fn run(
     let downloads = settings::default_dir();
     fs::create_dir_all(&downloads)?;
     let build = |port| {
-        Client::builder()
+        ztorrent_app_core::client_builder(prefs.trackers, prefs.webrtc)
             .download_slots(extensions::download_slots())
             .listen(([0u16; 8], port).into())
             .utp(prefs.utp)
-            .trackers(prefs.trackers)
             .dht(prefs.dht)
             .peer_exchange(prefs.pex)
             .web_seeds(prefs.web_seeds)
@@ -104,18 +103,25 @@ pub async fn run(
 async fn add(client: Arc<Client>, cmd: Command) -> Result<Torrent, Error> {
     match cmd {
         Command::File(path) => client.add_file(path).await,
-        Command::Magnet(uri) => {
-            tokio::time::timeout(Duration::from_secs(120), client.add(uri.as_str()))
-                .await
-                .map_err(|_| {
-                    Error::msg(tr!(
-                        "Не удалось получить метаданные за 2 минуты",
-                        "Metadata request timed out after 2 minutes"
-                    ))
-                })?
-        }
+        Command::Magnet(uri) => download_magnet(client.prepare_magnet(uri, None)?).await,
         _ => unreachable!(),
     }
+}
+
+async fn download_magnet(lookup: ztorrent_rust::MagnetLookup) -> Result<Torrent, Error> {
+    lookup
+        .download(Duration::from_secs(120))
+        .await
+        .map_err(|error| {
+            if error.is::<tokio::time::error::Elapsed>() {
+                Error::msg(tr!(
+                    "Не удалось получить метаданные за 2 минуты",
+                    "Metadata request timed out after 2 minutes"
+                ))
+            } else {
+                error
+            }
+        })
 }
 
 async fn media_server(
@@ -218,8 +224,17 @@ async fn serve(
     let forwarding = Forwarding::start(&client, forward, utp);
     let mut probe = Check::default();
     let mut checks = JoinSet::new();
+    let mut network_restarts = client.network_restarts();
     let mut tasks: JoinSet<Result<Torrent, Error>> = JoinSet::new();
     let mut error = None;
+    match client.interrupted_magnets() {
+        Ok(lookups) => {
+            for lookup in lookups {
+                tasks.spawn(download_magnet(lookup));
+            }
+        }
+        Err(e) => error = Some(e.to_string()),
+    }
     let mut selected = None;
     let mut tick = tokio::time::interval(Duration::from_millis(500));
     loop {
@@ -323,6 +338,12 @@ async fn serve(
         });
         if let Ok(m) = manager.try_lock() {
             extensions = m.view();
+        }
+        let current = client.network_restarts();
+        if current != network_restarts {
+            network_restarts = current;
+            checks.shutdown().await;
+            probe = Check::default();
         }
         let next = Snapshot {
             extensions: extensions.clone(),

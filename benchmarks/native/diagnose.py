@@ -16,10 +16,10 @@ BASE = [
 ]
 TUNED = ("rasterbar", "rasterbar", 100, 256)
 CASES = BASE + [
-    ("rust", "rust", None, None),
+    ("rust-native", "rust-native", None, None),
     ("rakshasa", "rakshasa", None, None),
-    ("rust", "rakshasa", None, None),
-    ("rakshasa", "rust", None, None),
+    ("rust-native", "rakshasa", None, None),
+    ("rakshasa", "rust-native", None, None),
 ]
 RASTERBAR = BASE + [
     ("rasterbar", "rasterbar", None, 256),
@@ -28,27 +28,25 @@ RASTERBAR = BASE + [
 COMPARE = [
     BASE[0],
     TUNED,
-    ("rust", "rust", None, None),
+    ("rust-native", "rust-native", None, None),
     ("rakshasa", "rakshasa", None, None),
 ]
 CLIENTS = [(engine, engine, None, None) for engine in DEFAULT_ENGINES] + [
     TUNED,
-    ("rust-prepared", "rust", None, None),
 ]
 STORAGE = [
-    ("rust", "rust", None, None),
-    ("rust-prepared", "rust", None, None),
-    ("rust-ram", "rust", None, None),
-    ("rust", "rust-ram", None, None),
+    ("rust-native", "rust-native", None, None),
+    ("rust-ram", "rust-native", None, None),
+    ("rust-native", "rust-ram", None, None),
 ]
 
 
 def report(size, samples):
     mib = size / 2**20
     print(
-        "seed->receiver                 setup   scan   peer   data   time   MiB/s  +setup   CPU +setup"
+        "seed->receiver                 setup   peer   data   time   MiB/s  +setup   CPU +setup"
     )
-    fields = ("seed_setup", "seed_scan", "connected", "first_payload", "elapsed")
+    fields = ("seed_setup", "connected", "first_payload", "elapsed")
     for label, rows in samples.items():
         timings = " ".join(
             f"{1000 * median(r[key] for r in rows):6.1f}"
@@ -77,7 +75,7 @@ def main():
     parser.add_argument("--json", type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
-        "--clients", action="store_true", help="All six clients, tuned Rasterbar and prepared Rust"
+        "--clients", action="store_true", help="Default clients and tuned Rasterbar"
     )
     mode.add_argument(
         "--storage", action="store_true", help="Move one Rust endpoint at a time into RAM"
@@ -104,7 +102,6 @@ def main():
         cases = COMPARE
     elif cfg.storage:
         cases = STORAGE
-    os.environ["ZT_BENCH_SCAN"] = "1"
     with tempfile.TemporaryDirectory(prefix="zt-diag-") as tmp:
         root = Path(tmp)
         digest = fixture(root, size, piece)
@@ -125,8 +122,6 @@ def main():
                 rows = samples.setdefault(label, [])
                 result = run(seed, receiver, root, digest)
                 summary = f"{i or 'warmup'} {label}: {result['elapsed'] * 1000:.1f} ms"
-                if "seed_scan" in result:
-                    summary += f" (seed scan {result['seed_scan'] * 1000:.1f} ms)"
                 print(summary, flush=True)
                 if i:
                     rows.append(result)

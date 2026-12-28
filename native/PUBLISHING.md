@@ -18,7 +18,7 @@ The main entry supports `createClient({ engine: 'rust' })`. The loader also expo
 
 The [native workflow](../.github/workflows/native-packages.yml) builds from source for Darwin arm64 and x64, Linux glibc x64 and arm64 and Linux musl x64. Each job tests its own tarballs on Node 24 and 26 and uploads them with SHA-256 checksums. The workflow has read-only repository permissions. Native packages live outside the Changesets workspace. Keep platform and loader versions identical. Release only one copy of the loader after all platform archives have passed.
 
-For local builds, first build `@z-torrent/node`, then follow the [native prerequisites](README.md#build). The packer expects the libdatachannel license in `native/.deps/libdatachannel-LICENSE`. On macOS it uses Homebrew OpenSSL 3 and ad hoc signatures on staged copies. Linux requires OpenSSL 3, ldd and patchelf. From the repository root run
+For local builds, first build `@z-torrent/node`, then follow the [native prerequisites](README.md#build). On macOS the packer uses ad hoc signatures on staged copies. Linux requires patchelf. The platform package contains the Node addon, Rust session library, C header and documentation. From the repository root run
 
 ```sh
 make -C native node
@@ -30,11 +30,11 @@ python3 bindings/node/smoke.py --manager pnpm
 
 The packer writes a loader and a single platform tarball to `native/dist/npm`. The test serves those archives through a temporary loopback registry and uses the built Node adapter with JS-only dependencies removed. It verifies platform installation, a byte-for-byte TCP transfer and the error when optional packages are omitted. Test the complete Node package against a staging registry before a public release.
 
-For distribution, pin toolchains and dependencies, inventory third-party licenses and notices, and review signing and redistribution requirements. Test the deployment floor of **all** bundled libraries, including OpenSSL. Run tests on a clean runner without build paths. For Linux, test glibc and musl separately, declare `libc`, check shared library versions and use origin-relative paths. Windows needs a socket port first.
+For distribution, pin toolchains and dependencies, inventory third-party licenses and notices, and review signing and redistribution requirements. Test the deployment floor of **all** bundled libraries, including the Rust session library. Run tests on a clean runner without build paths. For Linux, test glibc and musl separately, declare `libc`, check shared library versions and use origin-relative paths. Windows needs a socket port first.
 
 ## Rust and C
 
-The [Rust crate](../crates/engine/README.md) ships the safe Tokio API and the managed C ABI in a single package. The default build produces an rlib and cdylib without libdatachannel. The optional `webrtc` feature compiles the bundled C++ adapter into Cargo's build directory and enables the direct C functions. The Makefile enables this feature for the full ABI. Legacy rqbit support is opt-in.
+The [Rust crate](../crates/engine/README.md) ships the safe Tokio API and the managed C ABI in a single package. The default build produces an rlib and cdylib without libdatachannel. Managed WebRTC uses the Rust `webrtc` feature. The old single-peer exports have been removed. Announce this breaking C ABI change in the next release and ship the matching header. Legacy rqbit support is opt-in.
 
 Check the default package from the repository root with Python 3.11+ and Cargo. The script runs `cargo package`, copies the verified sources outside the checkout and executes the public API tests as a separate consumer. It reuses the Cargo build cache.
 

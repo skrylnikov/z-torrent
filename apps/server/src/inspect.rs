@@ -67,13 +67,22 @@ pub async fn inspect(
             ])
         })
         .collect();
+    let mut facts = vec![
+        json!([
+            tr!("Сейчас", "Now"),
+            diagnostics::diagnosis(&s, &a, crate::russian())
+        ]),
+        json!([tr!("Порт", "Port"), a.port]),
+    ];
+    facts.extend(
+        diagnostics::network_facts(&a, crate::russian())
+            .into_iter()
+            .map(|row| json!(row)),
+    );
     Ok(Json(json!({
         "files":files,"trackers":trackers,"connections":peers,"folder":s.folder,
         "version":format!("{:?}",info.version),"private":info.private,"pieces":info.pieces,"piece":info.piece_size,
-        "facts":[[tr!("Сейчас", "Now"),diagnostics::diagnosis(&s,&a,crate::russian())],[tr!("Порт", "Port"),a.port],
-        [tr!("За сеанс", "This session"),tf!("Входящих {} · Исходящих {} · Адресов сейчас {}", "Incoming {} · Outgoing {} · Current addresses {}",a.incoming,a.outgoing,a.candidates)],
-        [tr!("Неудачи", "Failures"),tf!("Подключение {} · BitTorrent {} · Чтение {}", "Connect {} · BitTorrent {} · Read {}",a.dial_failures,a.handshake_failures,a.read_errors)],
-        [tr!("Запросы", "Requests"),tf!("Ждут данные {} · Слотов открыто {} · Запросов {} · Отклонено {}", "Waiting {} · Open slots {} · Requests {} · Rejected {}",a.demand,a.unchoked,a.requests,a.rejected)]]
+        "facts":facts
     })))
 }
 

@@ -1,7 +1,6 @@
 """Use the public C ABI against an isolated DHT served by the workspace client."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
-import ctypes as c
 import os
 from pathlib import Path
 import socket
@@ -10,10 +9,11 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "bindings/python"))
-from session import Session, SessionError
+from session import Session, SessionError, lib
+from metainfo import fixture
 
-os.environ["ZT_ENGINE"] = "rust"
-import abi
+for symbol in ("zt_download", "zt_seed", "zt_tcp_connect", "zt_rtc_create", "zt_tracker_connect"):
+    assert not hasattr(lib, symbol), f"unexpected direct export {symbol}"
 
 LOCAL = dict(ipv4_only=True, dht=False, listen="127.0.0.1:0", trackers=False)
 
@@ -50,10 +50,10 @@ def run(root, info_hash, port):
         resolved = down.call("resolve", magnet=magnet, timeout_ms=7000)
         assert down.call("inspect", resolved)["hash"] == info_hash
         assert not down.call("list")
-        target = c.create_string_buffer(len(source))
-        peer = int(peers[0].rsplit(":", 1)[1])
-        abi.transfer(abi.connect(abi.ip, len(abi.ip), peer), False, resolved, target, os.urandom(20))
-        assert target.raw == source
+        with Session(root / "resolved", **LOCAL) as client:
+            job = client.call("add", resolved, peers=[f"127.0.0.1:{tcp}"])
+            client.call("wait", id=job["id"], timeout_ms=7000)
+            assert (root / "resolved/test.bin").read_bytes() == source
         down.call("limits", download_bps=262144)
         t = down.call("add", magnet=magnet, timeout_ms=7000)
         assert t["hash"] == info_hash
@@ -202,7 +202,7 @@ def expect_error(code, fn, *args, **kwargs):
 def storage(root):
     folder = root / "safe"
     state = str(root / "safe-state")
-    meta, _ = abi.fixture(b"payload", 16384)
+    meta, _ = fixture(b"payload", 16384)
     with Session(folder, state_dir=state, **LOCAL) as client:
         for name in [b"..", b"../outside", b"/absolute", b"a\\b"]:
             unsafe = meta.replace(b"4:name1:x", b"4:name%d:" % len(name) + name)
@@ -233,7 +233,7 @@ def storage(root):
 def recovery(root):
     """Return a reservation on EOF or bad hash, even with other connections open."""
     data = os.urandom(32761)
-    meta, swarm_id = abi.fixture(data, 32768)
+    meta, swarm_id = fixture(data, 32768)
     with ExitStack() as stack:
         listeners = []
         for _ in range(3):
@@ -279,7 +279,7 @@ def partial_batch(root, limited=False):
     """A peer may wait for HAVE after one piece while more requests are in flight."""
     piece = 256 * 1024
     data = os.urandom(8 * 2**20 + 17)
-    meta, swarm_id = abi.fixture(data, piece)
+    meta, swarm_id = fixture(data, piece)
     folder = root / ("batch-limited" if limited else "batch")
     with Session(folder, **LOCAL) as client, socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))

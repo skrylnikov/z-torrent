@@ -417,9 +417,15 @@ impl Desktop {
             .child(self.toggle(tr!("Поиск пиров в DHT", "DHT peer discovery"), p.dht, |p, v| p.dht = v, cx))
             .child(self.toggle(tr!("Обмен пирами (PEX)", "Peer exchange (PEX)"), p.pex, |p, v| p.pex = v, cx))
             .child(self.toggle(
-                tr!("Трекеры HTTP, HTTPS и UDP", "HTTP, HTTPS and UDP trackers"),
+                tr!("Трекеры", "Trackers"),
                 p.trackers,
                 |p, v| p.trackers = v,
+                cx,
+            ))
+            .child(self.toggle(
+                tr!("WebTorrent через трекеры WS/WSS", "WebTorrent via WS/WSS trackers"),
+                p.webrtc,
+                |p, v| p.webrtc = v,
                 cx,
             ))
             .child(self.toggle(tr!("µTP в дополнение к TCP", "µTP alongside TCP"), p.utp, |p, v| p.utp = v, cx))

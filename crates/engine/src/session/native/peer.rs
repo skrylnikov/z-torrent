@@ -11,9 +11,9 @@ mod metadata;
 mod pipeline;
 
 use availability::RemotePieces;
-use handshake::{Features, hello};
-pub(super) use handshake::{connect, handshake};
-pub(super) use metadata::metadata_on;
+use handshake::hello;
+pub(super) use handshake::{Features, connect, handshake};
+pub(super) use metadata::{fetch_metadata, metadata_on};
 pub(super) use pipeline::Partial;
 use pipeline::Pipeline;
 #[cfg(feature = "bench")]
@@ -141,6 +141,11 @@ pub(super) async fn exchange(
         window: AtomicUsize::new(pipe.target()),
         ..Default::default()
     });
+    let index = torrent::TRANSPORTS
+        .iter()
+        .position(|&name| name == traffic.transport)
+        .context("unknown peer transport")?;
+    let transport = &t.diagnostics.transports[index];
     let l = &t.store.layout;
     let mut remote_pieces = RemotePieces::new(&t, &traffic);
     // Waiting peers usually send only a bitfield and a few control messages.
@@ -154,6 +159,7 @@ pub(super) async fn exchange(
             "peer limit"
         );
         p.peers.insert(addr, traffic.clone());
+        transport.connections.fetch_add(1, Relaxed);
         if outgoing {
             &t.diagnostics.outgoing
         } else {
@@ -204,11 +210,15 @@ pub(super) async fn exchange(
         )
         .await?;
     }
+    let hole = ext && n.utp.is_some() && pex.is_some();
     if ext {
-        let extra = if l.private || pex.is_none() {
-            ""
-        } else {
-            "6:ut_pexi2e"
+        let extra = match &mut pex {
+            Some(p) if hole => {
+                p.enable_holepunch();
+                "12:ut_holepunchi3e6:ut_pexi2e"
+            }
+            Some(_) => "6:ut_pexi2e",
+            None => "",
         };
         extension(
             &mut out,
@@ -292,6 +302,8 @@ pub(super) async fn exchange(
                 }
                 t.uploaded.fetch_add(upload as u64, Relaxed);
                 t.meter.record(0, upload);
+                transport.meter.record(0, upload);
+                transport.up.fetch_add(upload as u64, Relaxed);
                 t.events.traffic();
                 traffic.up.fetch_add(upload as u64, Relaxed);
                 upload = 0;
@@ -310,6 +322,9 @@ pub(super) async fn exchange(
             || Duration::from_secs(if pipe.pending > 0 { 30 } else { 120 }),
             |at| at.saturating_duration_since(Instant::now()),
         );
+        traffic
+            .waiting
+            .store(pipe.pending > 0 && !choked && !pipe.draining, Relaxed);
         let read_ahead = if pipe.pending > 1 { 64 << 10 } else { 2 << 10 };
         let max_frame = (remote_pieces.bits.len() + 1).max(64 << 10);
         let msg = tokio::select! {
@@ -322,6 +337,10 @@ pub(super) async fn exchange(
             _ = async { pipe.retry.as_ref().unwrap().wait(&t.memory).await },
                 if pipe.retry.is_some() && pipe.pending == 0 && (!choked || !rights.allowed.is_empty()) => {
                 refill = true;
+                continue;
+            }
+            Some((id,body)) = async { pex.as_mut().unwrap().outgoing().await }, if hole => {
+                extension(&mut out,id,&body,&[]);
                 continue;
             }
             _ = changed, if pex_enabled && next_pex.is_none() => { pex_dirty=true; continue; }
@@ -490,6 +509,8 @@ pub(super) async fn exchange(
                 first_block_deadline = None;
                 t.received.fetch_add((msg.len() - 9) as u64, Relaxed);
                 t.meter.record(msg.len() - 9, 0);
+                transport.meter.record(msg.len() - 9, 0);
+                transport.down.fetch_add((msg.len() - 9) as u64, Relaxed);
                 t.events.traffic();
                 traffic.down.fetch_add((msg.len() - 9) as u64, Relaxed);
                 if let Some(piece) = completed {
@@ -555,6 +576,9 @@ pub(super) async fn exchange(
                 if let Some(p) = &mut pex {
                     p.receive(body);
                 }
+            }
+            [20, 3, body @ ..] if hole => {
+                pex.as_mut().unwrap().holepunch(body, n.listen);
             }
             [0..=7, ..] => bail!("unexpected peer message"),
             _ => (),

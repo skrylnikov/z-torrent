@@ -260,7 +260,7 @@ export function App(): React.JSX.Element {
   )
   const accent = config.prefs.accent
   const changed = (
-    ['port', 'dht', 'utp', 'web_seeds', 'pex', 'trackers', 'auto_forward'] as const
+    ['port', 'dht', 'utp', 'webrtc', 'web_seeds', 'pex', 'trackers', 'auto_forward'] as const
   ).some((k) => config.prefs[k] !== config.running[k])
   return (
     <main

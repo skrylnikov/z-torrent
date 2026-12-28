@@ -1,10 +1,10 @@
 # Rust torrent sessions
 
-Build with `make -C native rust` after installing the [native prerequisites](README.md#build). The same shared library exports both APIs in [ztorrent_rust.h](../crates/engine/ztorrent.h). No JS process is required by the application.
+Build with `make -C native rust` after installing the [native prerequisites](README.md#build). The shared library exports the session API in [ztorrent_rust.h](../crates/engine/ztorrent.h). No JS process is required by the application.
 
-The [native engine](../crates/engine/src/session/native) manages v1, v2 and hybrid torrents on disk. Z-Torrent owns the session, wire protocol, metadata exchange, piece selection, verification, storage, streaming, rate limits and restart logic. TCP, uTP, WebRTC and HTTP(S) Web Seeds share one scheduler and file store. By default the WebRTC transport uses libdatachannel for ICE, DTLS, SCTP and tracker sockets. The engine uses Tokio, RustCrypto and standalone crates from the [rqbit project](https://github.com/ikatson/rqbit) for DHT, trackers, magnet parsing, uTP, LAN discovery and UPnP. Keep the session open to seed.
+The [native engine](../crates/engine/src/session/native) manages v1, v2 and hybrid torrents on disk. Z-Torrent owns the session, wire protocol, metadata exchange, piece selection, verification, storage, streaming, rate limits and restart logic. TCP, uTP, WebRTC and HTTP(S) Web Seeds share one scheduler and file store. Managed WebRTC uses rtc for ICE, DTLS and SCTP, and tokio-tungstenite for tracker sockets. The engine uses Tokio, RustCrypto and standalone crates from the [rqbit project](https://github.com/ikatson/rqbit) for DHT, trackers, magnet parsing, uTP, LAN discovery and UPnP. Keep the session open to seed.
 
-The [direct API](README.md#embedding-the-direct-api) also supports WebRTC and single-file v2 and hybrid verification. See the [performance comparison](../benchmarks/native/README.md#native-session-engine).
+See the [C migration guide](README.md#embedding-rust-from-c) and [performance comparison](../benchmarks/native/README.md#native-session-engine).
 
 ## Choosing an engine
 
@@ -83,7 +83,9 @@ For example, to limit the download pool to 16 MiB and the read cache to 2 MiB, u
 
 The native session negotiates [Fast Extension (BEP 6)](https://www.bittorrent.org/beps/bep_0006.html) per connection. It supports HAVE ALL, HAVE NONE, SUGGEST PIECE, ALLOWED FAST and REJECT REQUEST. A choke keeps outstanding Fast requests alive until a piece or a rejection arrives. A rejection releases the piece for reassignment. IPv4 peers receive up to ten allowed pieces derived from their address and swarm ID. These pieces may be served outside the ordinary upload slots. The session upload budget still applies.
 
-[Peer exchange (BEP 11)](https://www.bittorrent.org/beps/bep_0011.html) is enabled by default on incoming and outgoing IP connections to public torrents. Set `ut_pex=false` to disable it. The client exchanges IPv4 and IPv6 additions and removals, using advertised listening ports for incoming peers. It sends at most one update per minute per peer. Private torrents, WebRTC endpoints and HTTP mirrors are excluded. Withdrawals only remove the referring peer's hints. A peer can introduce new addresses even when DHT and trackers are off.
+[Peer exchange (BEP 11)](https://www.bittorrent.org/beps/bep_0011.html) is enabled by default on incoming and outgoing IP connections to public torrents. Set `ut_pex=false` to disable it. The client exchanges IPv4 and IPv6 additions and removals, using advertised ports for incoming TCP and observed endpoints for µTP. It sends at most one update per minute per peer. Private torrents, WebRTC endpoints and HTTP mirrors are excluded. Withdrawals only remove the referring peer's hints. A peer can introduce new addresses even when DHT and trackers are off.
+
+[Holepunch (BEP 55)](https://www.bittorrent.org/beps/bep_0055.html) is available on public IP swarms with PEX and µTP enabled. If a direct handshake fails, the client can ask a connected peer that supplied the address through PEX to arrange simultaneous µTP attempts. The relay exchanges endpoints only. It never forwards payload. Requests are rate limited and use the existing peer budget and block list. The client declines targets outside public address space or on ports below 1024. NAT behavior can still prevent a connection.
 
 Set `tcp_encryption` on session open. It affects both magnet metadata and TCP payload connections.
 
@@ -162,24 +164,47 @@ with Session(Path.home() / "zt-files", engine="native", webrtc=True, dht=False) 
 For downloads, pass the browser's magnet to `add`. Both `resolve` and `add` can retrieve BEP 9 metadata over WebRTC. A lookup uses a temporary peer ID and disconnects after verifying the info hash. The download then announces under the session peer ID. `peers` reports `conn_kind: "webrtc"` and keys of the form `webrtc:<hex peer ID>`. The host never has to forward SDP or ICE messages.
 
 - The session tries up to four distinct WS/WSS URLs per swarm from the first 64 tracker entries. It refreshes announces at the tracker's interval (5–1800 seconds), handles offers, answers and additional remote ICE candidates, and reconnects with delays of 1–60 seconds. Established peer channels survive a tracker disconnect. Pausing or removing a torrent stops its signaling tasks.
-- ICE uses local candidates by default. To add discovery and relaying, pass e.g. `ice_servers=["stun:stun.example.org:3478", "turn:user:password@turn.example.org:3478?transport=udp"]`. Use URL-encoded credentials. Keep these values private. The bundled libjuice backend picks one STUN server and accepts up to two UDP TURN servers. The session rejects TURN over TCP or TLS. It allows up to 16 server entries and 64 active or negotiating WebRTC channels in total.
-- For WebRTC only, set `tcp=false`, `utp=false` and `webrtc=true`. This disables IP peer listeners, DHT, LAN discovery, UPnP and HTTP(S)/UDP tracker announces. ICE opens its own sockets and can advertise local addresses even with a loopback `listen` setting. The `ipv4_only` option does not constrain ICE. Use a WSS tracker with a trusted certificate for secure browser origins.
+- ICE uses local candidates by default. To add discovery and relaying, pass e.g. `ice_servers=["stun:stun.example.org:3478", "turn:user:password@turn.example.org:3478?transport=udp"]`. Use URL-encoded credentials. Keep these values private. The client tries configured servers in order, keeping the first successful STUN mapping and UDP TURN allocation. It accepts up to two TURN entries and limits gathering to two seconds per server and eight seconds total. The session rejects TURN over TCP or TLS. It allows up to 16 server entries and 64 active or negotiating WebRTC channels in total.
+- For WebRTC only, set `tcp=false`, `utp=false` and `webrtc=true`. This disables IP peer listeners, DHT, LAN discovery, UPnP and HTTP(S)/UDP tracker announces. ICE opens its own sockets and can advertise local addresses even with a loopback `listen` setting. ICE supports numeric IPv4 UDP candidates. Use a WSS tracker with a trusted certificate for secure browser origins.
 
-### Experimental Rust DataChannel
+### Rust DataChannel
 
-Build with `make -C native rust-rtc` (Cargo feature `webrtc-rtc`). For Python,
-set `ZT_RTC_BUILD=1` before importing the binding. Use a session configuration
-such as `{"engine":"native","webrtc":true,"rtc_host":"127.0.0.1","ice_servers":[]}`
-for two local Rust peers. The Rust builder exposes `rtc_host(Ipv4Addr)` and
-enables WebRTC automatically. Check `info.webrtc_backend` for `rtc`,
-`libdatachannel` or null when disabled.
+Build with `make -C native rust-rtc` and set `ZT_RTC_BUILD=1` for Python, or enable
+the Cargo feature `webrtc`. Managed sessions report `rtc` or null in
+`info.webrtc_backend`.
 
-The address is bound locally and advertised to peers. Choose an IPv4 interface
-reachable by the other peer. This experimental path uses one UDP socket per
-peer, supports numeric IPv4 candidates and rejects STUN/TURN configuration.
-Omit `rtc_host` to use libdatachannel, including when a relay is needed.
-There is no automatic retry with another backend. WS/WSS tracker connections
-still require libdatachannel in both modes.
+Each peer uses one UDP socket. The client offers the IPv4 address used to
+reach the tracker, using the default IPv4 route for loopback or IPv6 trackers.
+Set `rtc_host` to pin a local IPv4 address for host-only tests without ICE servers.
+
+With both transports enabled, an unknown endpoint gets a 250 ms TCP head start.
+A failed attempt starts the alternative immediately. Each attempt includes
+the BitTorrent handshake and any configured TCP encryption negotiation.
+The first valid response for the requested swarm wins and cancels the other
+attempt. Magnet lookups also require BEP 10 support. The session remembers up to 1024 working
+endpoints for ten minutes since the last handshake or payload sample. Network
+recovery clears this cache. With both transports enabled the client compares
+smoothed handshake time, estimated time to download 256 KiB and recent failures.
+It gives the preferred transport twice its smoothed handshake time as a head
+start (100–250 ms). Cancelled attempts do not count as failures.
+
+During unlimited outbound downloads the client samples peers with outstanding
+requests every three seconds. Two consecutive stalls or drops below both
+250,000 B/s and one third of the previous rate trigger an alternate handshake
+at most once per minute per address. The original socket continues transferring
+during the probe. The client switches only if the alternate handshake succeeds
+and the original peer has delivered no more data during the probe. This does
+not change user limits, peer slots or file selection.
+
+Failures back off from 3 to 48 seconds for downloads. Magnet metadata requests
+retry after 1, 4 and 16 seconds without occupying a slot during the wait.
+
+For mixed tracker lists, WebTorrent waits 750 ms. Active downloads with IP
+peers defer signaling until the last IP peer disconnects, the download finishes,
+or two consecutive three-second windows fall short of the playback rate
+(250,000 B/s for background downloads or unknown playback rate). The threshold
+is capped at 80% of a configured download limit. Metadata lookups can use WebRTC after the initial delay.
+WS/WSS-only tracker lists start signaling immediately.
 
 The default send queue pauses above 512 KiB outstanding and resumes at
 256 KiB. To test adaptive thresholds, add `"rtc_adaptive":true` or call
@@ -349,7 +374,7 @@ Send a JSON object such as `{"op":"status","id":0}`. Torrent IDs come from `add`
 | `add_peer`, `remove_peer`                      | Native [IP peer controls](#managing-ip-peers) with `id` and `addr`.                                                                                                                                                                                                                                                                   |
 | `info`                                         | Engine, peer listener, advertised port, rate limits, DHT address and stats if enabled. Native sessions also report `webrtc`, `web_seeds`, `http_base`, `upload_slots`, `tcp_encryption`, `ut_pex` and `nat_pmp`.                                                                                                                      |
 | `discover`                                     | `hash` is a 40-digit hexadecimal swarm ID. Returns up to 64 unique DHT peer addresses collected for 250 ms after the first result. A peer may have only part of the torrent.                                                                                                                                                          |
-| `resolve`                                      | `magnet` with `btih`, `btmh:1220…` or both and optional `peers` array of socket addresses. Returns binary torrent metadata without registering a download. This can feed the direct API, as in [example.c](../bindings/c/example.c).                                                                                                  |
+| `resolve`                                      | `magnet` with `btih`, `btmh:1220…` or both and optional `peers` array of socket addresses. Returns binary torrent metadata without registering a download. Pass it to `add`, as in [example.c](../bindings/c/example.c).                                                                                                  |
 | `inspect`                                      | Pass raw torrent bytes as binary input. Returns hash, name, private flag, target folder and file list without registering a download.                                                                                                                                                                                                 |
 | `add`                                          | Supply either raw torrent bytes as binary input or `magnet`. Optional `peers`, `only_files`, `paused`, `overwrite` and native `url_list` and `strategy`. Existing files require explicit `overwrite:true` for verification and reuse. Returns the torrent summary after metadata resolution. Initialization can still be in progress. |
 | `seed`                                         | `path` to a file or directory under the root. Optional `trackers` and native `url_list` URL arrays and `piece_length` power of two from 16 KiB through 16 MiB. Optional `version` is `v1` (default), `v2` or `hybrid`. Returns a summary with a magnet.                                                                               |
@@ -366,7 +391,7 @@ Send a JSON object such as `{"op":"status","id":0}`. Torrent IDs come from `add`
 
 ## Coverage
 
-After building the [workspace clients](README.md#test-and-measure), run `make -C native test-session`. The [test](../tests/native/session.mjs) uses local JS DHT nodes, a JS tracker and a Node seed. Python drives the Rust ABI, including concurrent sources, IPv4 PEX hints, corrupt and interrupted peers, out-of-order replies, forced uTP, partial restart, cancellation and range reads. `make -C native test` also exercises the existing direct API against Node and Chromium.
+After building the [workspace clients](README.md#test-and-measure), run `make -C native test-session`. The [test](../tests/native/session.mjs) uses local JS DHT nodes, a JS tracker and a Node seed. Python drives the Rust ABI, including concurrent sources, IPv4 PEX hints, corrupt and interrupted peers, out-of-order replies, forced uTP, partial restart, cancellation and range reads. `make -C native test` also exercises the Rust session against Chromium.
 
 Run `make -C native test-wire` for [Fast Extension, PEX, simulated NAT-PMP and MSE tests](../tests/native/wire.py) plus [encrypted TCP transfers with Node](../tests/native/mse.mjs) using v1, v2 and hybrid magnets generated by the JS client. Both session builds include these tests.
 

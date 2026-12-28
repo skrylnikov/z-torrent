@@ -1,7 +1,7 @@
 # DataChannel transport comparison
 
 Standalone Rust experiment for the Z-Torrent engine. The three peers use reliable
-ordered binary messages. The baseline compiles the engine's existing io.cpp
+ordered binary messages. The baseline compiles the Blood experiment's io.cpp
 and calls its blocking API. The alternatives use one blocking UDP worker per
 peer, local host candidates and the same timer loop. They share 512/256 KiB
 high/low thresholds with the baseline. Each library accounts for buffered

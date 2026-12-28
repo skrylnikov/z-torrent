@@ -27,21 +27,20 @@ RASTERBAR = os.getenv(
 COMMANDS = {
     "node": ["node", ROOT / "benchmarks/native/node.mjs"],
     "webtorrent": ["node", ROOT / "benchmarks/native/node.mjs"],
-    "blood": [sys.executable, ROOT / "benchmarks/native/native.py"],
-    "rust": [sys.executable, ROOT / "benchmarks/native/native.py"],
+    "rust-native": [sys.executable, ROOT / "benchmarks/native/managed.py"],
     "rasterbar": [RASTERBAR, ROOT / "benchmarks/native/rasterbar.py"],
     "rakshasa": [ROOT / "native/dist/rakshasa"],
 }
 DEFAULT_ENGINES = list(COMMANDS)
 COMMANDS["rasterbar-tuned"] = COMMANDS["rasterbar"]
-COMMANDS["rust-session"] = [sys.executable, ROOT / "benchmarks/native/managed.py"]
-COMMANDS["rust-native"] = COMMANDS["rust-session"]
+COMMANDS["blood"] = [sys.executable, ROOT / "benchmarks/native/native.py"]
+COMMANDS["rust-session"] = COMMANDS["rust-native"]
+COMMANDS["rust"] = COMMANDS["rust-native"]
 COMMANDS["node-stream"] = COMMANDS["node"]
 COMMANDS["node-rust"] = COMMANDS["node"]
 COMMANDS["node-fragmented"] = COMMANDS["node"]
 COMMANDS["node-ram"] = COMMANDS["node"]
 COMMANDS["rust-ram"] = COMMANDS["rust"]
-COMMANDS["rust-prepared"] = COMMANDS["rust"]
 COMMANDS["blood-ram"] = COMMANDS["blood"]
 LOCAL = ("copy", "sha1")
 BASELINES = (*LOCAL, "tcp", "tcp-sha1")
@@ -84,7 +83,7 @@ def peer(engine, root, directory, port, limit_bps=None, timeout=None):
     if limit_bps:
         args.append(str(limit_bps))
     overrides = {}
-    if timeout and timeout > 300 and engine in ("rust-native", "rust-session"):
+    if timeout and timeout > 300 and engine in ("rust", "rust-native", "rust-ram", "rust-session"):
         overrides["ZT_BENCH_WAIT_MS"] = str(int(timeout * 1000))
     if engine == "rasterbar-tuned":
         overrides = {"ZT_RASTERBAR_TICK_MS": "100", "ZT_RASTERBAR_LOW_BYTES": "262144"}
@@ -94,8 +93,7 @@ def peer(engine, root, directory, port, limit_bps=None, timeout=None):
         stdout=subprocess.PIPE,
         env=dict(
             os.environ,
-            ZT_ENGINE=engine.removesuffix("-ram").removesuffix("-prepared"),
-            ZT_BENCH_PREPARED="1" if engine == "rust-prepared" and port == 0 else "0",
+            ZT_ENGINE=engine.removesuffix("-ram"),
             ZT_BENCH_RAM="1" if engine.endswith("-ram") else "0",
             **overrides,
         ),
@@ -201,7 +199,7 @@ def run(seed, client, root, digest, mbps=None, download_mbps=None, upload_mbps=N
             ) as receiver:
                 elapsed, down, *milestones = map(float, line(receiver, timeout).split())
                 source.stdin.close()
-                up, *scan = map(float, line(source).split())
+                up = float(line(source))
         with open(Path(target) / "bench", "rb") as file:
             if hashlib.file_digest(file, "sha256").digest() != digest:
                 raise RuntimeError(f"{seed} -> {client}: downloaded bytes differ")
@@ -211,8 +209,6 @@ def run(seed, client, root, digest, mbps=None, download_mbps=None, upload_mbps=N
                           receiver_peak_rss_bytes=receiver.peak_rss_bytes)
         if setup:
             result["seed_setup"], result["seed_setup_cpu"] = map(float, setup)
-        if scan:
-            (result["seed_scan"],) = scan
         if milestones:
             result["connected"], result["first_payload"] = milestones
         return result
@@ -256,7 +252,7 @@ def main():
         nargs="+",
         choices=list(COMMANDS),
         default=DEFAULT_ENGINES,
-        help="Default: all six file-backed clients. RAM and diagnostic modes are opt-in.",
+        help="Default: five file-backed clients. RAM and diagnostic modes are opt-in.",
     )
     fixed = parser.add_mutually_exclusive_group()
     fixed.add_argument(

@@ -22,6 +22,7 @@ mod policy;
 mod ports;
 #[cfg(feature = "bench")]
 mod prehash;
+mod recovery;
 mod registry;
 mod resume;
 #[cfg(feature = "webrtc")]
@@ -90,6 +91,8 @@ pub(super) struct Native {
     mapping: Option<nat_pmp::Mapping>,
     v4: bool,
     tcp: bool,
+    recovery: tokio::sync::watch::Sender<[usize; 2]>,
+    routes: Mutex<HashMap<SocketAddr, network::Route>>,
     encryption: Encryption,
     pex: bool,
     #[cfg(feature = "webrtc")]
@@ -106,7 +109,7 @@ pub(super) struct Native {
     id: Id20,
     dht: Option<Dht>,
     trackers: Option<(reqwest::Client, UdpTrackerClient)>,
-    down: Limit,
+    down: Arc<Limit>,
     up: Limit,
 }
 

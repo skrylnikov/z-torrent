@@ -7,7 +7,7 @@ pub(super) const PERIOD: Duration = Duration::from_secs(3);
 #[derive(Default)]
 pub(super) struct Rotation {
     uniform_rounds: usize,
-    samples: HashMap<SocketAddr, (Weak<Traffic>, u64)>,
+    samples: HashMap<SocketAddr, (Weak<Traffic>, u64, Option<u64>)>,
 }
 
 impl Rotation {
@@ -53,18 +53,23 @@ impl Rotation {
             }
             let bytes = peer.down.load(Relaxed);
             let current = Arc::downgrade(peer);
-            if let Some((prev, earlier)) = self.samples.get(&addr)
+            let mut score = None;
+            if let Some((prev, earlier, previous)) = self.samples.get(&addr)
                 && prev.ptr_eq(&current)
             {
-                measured.push((bytes.saturating_sub(*earlier), peer));
+                // Smooth a single slow interval without carrying history across reconnects.
+                let recent = bytes.saturating_sub(*earlier);
+                let rate = previous.map_or(recent, |prior| prior.midpoint(recent));
+                measured.push((rate, recent, peer));
+                score = Some(rate);
             }
-            next.insert(addr, (current, bytes));
+            next.insert(addr, (current, bytes, score));
         }
         self.samples = next;
         if measured.len() < 2 {
             return;
         }
-        measured.sort_unstable_by_key(|&(bytes, _)| bytes);
+        measured.sort_unstable_by_key(|&(score, recent, _)| (score, recent));
         let best = measured.last().unwrap().0;
         // Probe at most one eighth of the outbound slots. Even a uniform
         // group can hide faster sources when all seeds are below 2 Mbit/s.
@@ -83,8 +88,11 @@ impl Rotation {
             .min(fresh)
             .min(measured.len() - 1)
             .saturating_sub(draining);
-        for (bytes, peer) in measured.into_iter().take(budget) {
-            if bytes >= best / 2 && bytes >= PERIOD.as_secs() * 250_000 {
+        let all_slow = measured
+            .iter()
+            .all(|&(_, recent, _)| recent < PERIOD.as_secs() * SLOW_BPS);
+        for (bytes, _, peer) in measured.into_iter().take(budget) {
+            if !all_slow && bytes >= best / 2 && bytes >= PERIOD.as_secs() * SLOW_BPS {
                 break;
             }
             peer.retire.cancel();
@@ -138,6 +146,25 @@ mod tests {
         assert_eq!(retiring(), 6);
         policy.select(&peers, 100, 48, 100);
         assert_eq!(retiring(), 6);
+    }
+
+    #[test]
+    fn one_stall_does_not_evict_a_fast_seed() {
+        let mut policy = Rotation::default();
+        let peers: HashMap<_, _> = (1..=2).map(|i| (endpoint(i), seed())).collect();
+        policy.select(&peers, 100, 2, 1);
+        for _ in 0..2 {
+            for peer in peers.values() {
+                peer.down.fetch_add(3_000_000, Relaxed);
+            }
+            policy.select(&peers, 100, 2, 1);
+        }
+        peers[&endpoint(1)].down.fetch_add(3_000_000, Relaxed);
+        policy.select(&peers, 100, 2, 1);
+        assert!(!peers[&endpoint(2)].retire.is_cancelled());
+        peers[&endpoint(1)].down.fetch_add(3_000_000, Relaxed);
+        policy.select(&peers, 100, 2, 1);
+        assert!(peers[&endpoint(2)].retire.is_cancelled());
     }
 
     #[test]

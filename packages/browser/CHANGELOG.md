@@ -1,5 +1,11 @@
 # @z-torrent/browser
 
+## 0.4.0
+
+### Minor Changes
+
+- Update the shared core to 0.4.0. Browser connections continue to use WebRTC and tracker signaling.
+
 ## 0.3.0
 
 ### Minor Changes

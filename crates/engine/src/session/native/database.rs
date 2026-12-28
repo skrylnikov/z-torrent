@@ -57,6 +57,11 @@ impl Database {
             1 => (),
             _ => anyhow::bail!("unsupported session database version"),
         }
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS pending_magnets(
+            hash TEXT PRIMARY KEY, uri TEXT NOT NULL, destination BLOB NOT NULL
+        )",
+        )?;
         tx.commit()?;
         let archived = conn.query_row("SELECT received,sent FROM archived", [], |r| {
             Ok([r.get(0)?, r.get(1)?])
@@ -69,6 +74,35 @@ impl Database {
             }),
         })
     }
+    pub fn pending(&self, destination: &std::path::Path) -> Result<Vec<String>> {
+        Ok(self
+            .conn
+            .lock()
+            .prepare("SELECT uri FROM pending_magnets WHERE destination=? ORDER BY rowid")?
+            .query_map([serde_json::to_vec(destination)?], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn begin_lookup(&self, hash: &str, uri: &str, destination: &std::path::Path) -> Result<()> {
+        let saved = self.conn.lock().execute(
+            "INSERT INTO pending_magnets(hash,uri,destination)
+             SELECT ?1,?2,?3 WHERE (SELECT COUNT(*) FROM pending_magnets)<64
+                 OR EXISTS(SELECT 1 FROM pending_magnets WHERE hash=?1)
+             ON CONFLICT(hash) DO UPDATE SET uri=excluded.uri,destination=excluded.destination",
+            params![hash, uri, serde_json::to_vec(destination)?],
+        )?;
+        ensure!(saved == 1, "too many pending magnets");
+        Ok(())
+    }
+
+    pub fn end_lookup(&self, hash: &str, uri: &str) -> Result<()> {
+        self.conn.lock().execute(
+            "DELETE FROM pending_magnets WHERE hash=? AND uri=?",
+            params![hash, uri],
+        )?;
+        Ok(())
+    }
+
     pub fn resume(&self, t: &Torrent) -> Result<Option<Vec<Option<bool>>>> {
         use rusqlite::OptionalExtension;
         let raw: Option<Vec<u8>> = self
@@ -119,6 +153,7 @@ impl Database {
             let mut conn = self.conn.lock();
             let tx = conn.transaction()?;
             Self::insert(&tx, &hash, &t.raw, &data)?;
+            tx.execute("DELETE FROM pending_magnets WHERE hash=?", [&hash])?;
             tx.commit()?;
         } else {
             ensure!(

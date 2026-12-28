@@ -32,7 +32,7 @@ const clientOptions = {
   secure: false,
 }
 // Include a short final piece and reach the Rust adaptation threshold in each version.
-const session = process.env.ZT_SESSION_RTC === '1'
+const session = process.env.ZT_ENGINE !== 'blood'
 if (session && process.env.ZT_RTC_BUILD === '1' && !process.env.ZT_RTC_HOST) {
   const local = Object.values(networkInterfaces())
     .flat()
@@ -48,9 +48,7 @@ const tls = session &&
     key: await readFile(process.env.ZT_TEST_WSS_KEY),
     cert: await readFile(process.env.ZT_TEST_WSS_CERT),
   }
-const payload = randomBytes(
-  (session ? benchMiB || 3 : process.env.ZT_ENGINE === 'rust' ? 8 : 1) * 2 ** 20 + 17
-)
+const payload = randomBytes((session ? benchMiB || 3 : 1) * 2 ** 20 + 17)
 const digest = createHash('sha256').update(payload).digest('hex')
 const dir = await mkdtemp(join(tmpdir(), 'zt-native-'))
 
@@ -146,7 +144,7 @@ async function webrtc(browser, mode, version, first = false) {
   const port = tracker.http.address().port
   const ws = 'ws://127.0.0.1:' + port
   // Keep the browser on the local WS endpoint. Rust can exercise TLS against
-  // the same swarm using a test certificate trusted by its OpenSSL process.
+  // the same swarm using a test certificate trusted by the Rust process.
   const secure = tls && createServer(tls)
   if (secure) {
     secure.on('upgrade', (req, socket, head) => {

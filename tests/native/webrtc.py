@@ -16,8 +16,9 @@ def run(root, mode, magnet, port):
     ice = [f"stun:127.0.0.1:{port_ice}", f"turn:test:local@127.0.0.1:{port_ice}"] if port_ice else []
     host = os.getenv("ZT_RTC_HOST")
     settings = dict(rtc_host=host) if host else {}
+    fallback = mode == "download" and bool(magnet)
     with Session(target, **settings, engine="native", listen="127.0.0.1:0", ipv4_only=True, dht=False,
-                 tcp=bool(port), webrtc=True, ice_servers=ice) as client:
+                 tcp=bool(port) or fallback, utp=fallback, webrtc=True, ice_servers=ice) as client:
         assert client.call("info")["webrtc"]
         if host:
             assert client.call("info")["webrtc_backend"] == "rtc"
@@ -65,7 +66,11 @@ def run(root, mode, magnet, port):
                 raise AssertionError((peers, client.call("status", id=job["id"])))
             client.call("limits")
         else:
-            job = client.call("add", magnet=magnet, timeout_ms=10000)
+            # The IP peer and HTTP tracker cannot serve metadata. Only WebRTC can finish.
+            magnet += "&tr=http%3A%2F%2F127.0.0.1%3A1%2Fannounce"
+            start = time.monotonic()
+            job = client.call("add", magnet=magnet, peers=["127.0.0.1:1"], timeout_ms=10000)
+            assert time.monotonic() - start >= 0.75
             assert job["hash"] == client.call("inspect", meta)["hash"]
         tid = job["id"]
         assert client.call("read", id=tid, file=0, offset=32766, length=100, timeout_ms=8000) == source[32766:32866]

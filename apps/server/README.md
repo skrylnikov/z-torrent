@@ -54,6 +54,27 @@ Restart the container to apply network settings. If changing the listening
 port, update the TCP and UDP mappings in compose.yaml and recreate the container.
 Port forwarding inside a bridge network depends on the network topology.
 
+### Interrupted magnet downloads
+
+Direct magnet requests are journaled in session.db during metadata lookup.
+After a restart the app retries interrupted lookups for the selected download
+directory. Completed, failed and timed-out lookups leave the pending list.
+The database may contain private tracker URLs from the original magnet.
+
+### WebTorrent
+
+New endpoints start with TCP and try µTP after 250 ms if needed.
+For ten minutes, reconnects use handshake latency, failures and download speed
+to choose the first transport. WebTorrent is enabled
+by default and uses only WS/WSS trackers listed in the torrent or magnet.
+Disable WebTorrent or trackers in settings and restart to stop signaling.
+WebRTC can advertise local and public IPv4 addresses to peers. It queries
+`stun:turn.z-torrent.xyz:3478` first and falls back to `stun:stun.cloudflare.com:3478`.
+STUN servers see your source IP and port. TURN relaying is off by default.
+Set `ZT_ICE_SERVERS` to an empty string for host candidates only, or replace
+the defaults with whitespace-separated URLs such as `stun:stun.example.org:3478`
+and `turn:user:password@turn.example.org:3478`. URL-encode credentials.
+
 ## Starting with an empty DHT table
 
 If the standard bootstrap hosts are unreachable, the tracker has no peers

@@ -9,6 +9,7 @@ use tokio::sync::Notify;
 #[derive(Default)]
 pub(super) struct Traffic {
     pub retire: CancellationToken,
+    pub waiting: std::sync::atomic::AtomicBool,
     pub incoming: bool,
     pub transport: &'static str,
     pub down: AtomicU64,
@@ -41,7 +42,54 @@ pub(super) struct Progress {
 }
 
 #[derive(Default)]
+pub(super) struct Transport {
+    pub attempts: AtomicUsize,
+    pub cancelled: AtomicUsize,
+    pub failures: AtomicUsize,
+    pub successes: AtomicUsize,
+    pub elapsed_ms: AtomicU64,
+    pub connections: AtomicUsize,
+    pub down: AtomicU64,
+    pub up: AtomicU64,
+    pub meter: events::Meter,
+}
+
+impl Transport {
+    pub async fn measure<T>(
+        &self,
+        deadline: Duration,
+        attempt: impl Future<Output = Result<T>>,
+    ) -> Result<T> {
+        struct Pending<'a>(&'a AtomicUsize);
+        impl Drop for Pending<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_add(1, Relaxed);
+            }
+        }
+        let pending = Pending(&self.cancelled);
+        self.attempts.fetch_add(1, Relaxed);
+        let start = Instant::now();
+        let result = timeout(deadline, attempt)
+            .await
+            .map_err(anyhow::Error::from)
+            .and_then(|r| r);
+        std::mem::forget(pending);
+        if result.is_ok() {
+            self.elapsed_ms
+                .fetch_add(start.elapsed().as_millis() as u64, Relaxed);
+            self.successes.fetch_add(1, Relaxed);
+        } else {
+            self.failures.fetch_add(1, Relaxed);
+        }
+        result
+    }
+}
+
+pub(super) const TRANSPORTS: [&str; 3] = ["tcp", "utp", "webrtc"];
+
+#[derive(Default)]
 pub(super) struct Diagnostics {
+    pub transports: [Transport; TRANSPORTS.len()],
     pub incoming: AtomicUsize,
     pub outgoing: AtomicUsize,
     pub disconnected_seeds: AtomicUsize,

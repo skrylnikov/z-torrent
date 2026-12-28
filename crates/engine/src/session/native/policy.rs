@@ -124,9 +124,11 @@ impl Native {
     pub(super) fn monitor(self: &Arc<Self>) {
         let weak = Arc::downgrade(self);
         tokio::spawn(async move {
+            let mut network = recovery::Monitor::new();
             loop {
                 tokio::time::sleep(Duration::from_secs(1)).await;
                 let Some(session) = weak.upgrade() else { break };
+                network.poll(&session);
                 let Ok(_guard) = session.mutation().await else {
                     break;
                 };

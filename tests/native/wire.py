@@ -1,4 +1,4 @@
-"""Loopback BEP 6, BEP 11, NAT-PMP and MSE tests through the session ABI."""
+"""Loopback BEP 6, BEP 11, BEP 55, NAT-PMP and MSE tests through the session ABI."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import os
@@ -93,15 +93,25 @@ def pex(root):
         update = packet(t, 20)
         advertised = socket.inet_aton("127.0.0.1") + struct.pack(">H", 12345)
         assert update.startswith(b"\x09d5:added") and advertised in update, update
-    with Session(root / "private", **LOCAL) as client, ExitStack() as stack:
+    with Session(root / "punch", **LOCAL, utp=True) as client, ExitStack() as stack:
+        client.call("add", meta)
+        peer, stream = connect(stack, client, digest, ext=True)
+        assert b"12:ut_holepunchi3e" in packet(stream, 20)
+        endpoint = socket.inet_aton("127.0.0.1") + struct.pack(">H", 12345)
+        peer.sendall(msg(20, b"\x00d1:md12:ut_holepunchi17eee") +
+                     msg(20, b"\x03\x00\x00" + endpoint + bytes(4)))
+        assert packet(stream, 20) == b"\x11\x02\x00" + endpoint + struct.pack(">I", 1)
+    with Session(root / "private", **LOCAL, utp=True) as client, ExitStack() as stack:
         private = meta[:-2] + b"7:privatei1eee"
         result = client.call("add", private)
         _, stream = connect(stack, client, bytes.fromhex(result["hash"]), fast=False, ext=True)
-        assert b"ut_pex" not in packet(stream, 20)
-    with Session(root / "no-pex", **LOCAL, ut_pex=False) as client, ExitStack() as stack:
+        hello = packet(stream, 20)
+        assert b"ut_pex" not in hello and b"ut_holepunch" not in hello
+    with Session(root / "no-pex", **LOCAL, utp=True, ut_pex=False) as client, ExitStack() as stack:
         client.call("add", meta)
         _, stream = connect(stack, client, digest, fast=False, ext=True)
-        assert b"ut_pex" not in packet(stream, 20)
+        hello = packet(stream, 20)
+        assert b"ut_pex" not in hello and b"ut_holepunch" not in hello
     print("Inbound PEX bootstrap, advertised port, outgoing delta and private swarm passed", flush=True)
 
 

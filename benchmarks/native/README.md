@@ -1,5 +1,7 @@
 # Native transfer benchmarks
 
+> Historical results for the single-peer Rust ABI use the original binaries. Current `rust` and `rust-native` runs use native sessions. `rust-ram` uses a Python piece store. The `rust-prepared` and seed scan modes have been retired. Build Blood separately to include it.
+
 See the [follow-up measurements](diagnostics.md) for seed verification costs and the effect of Rasterbar's scheduling and send buffer settings.
 
 ## Release comparison
@@ -511,6 +513,13 @@ ZT_RUST_NATIVE_ONLY=1 python3 benchmarks/native/run.py --engines rust-native rak
 
 ## Native session engine
 
+The commands in the historical comparisons below that include `rust-prepared`, `ZT_BENCH_SCAN` or `libztorrent_rust_bench` require the original checkout. To compare current Rust sessions, run
+
+```sh
+make -C native rust
+python3 benchmarks/native/run.py --engines rust-native rust-session rust-ram --mib 64 --runs 3
+```
+
 The [native session](../../native/SESSION.md) and the compatibility engine ran through the same C API and [Python adapter](managed.py). Both downloaded to fresh files and verified an existing file before seeding. Each engine exchanged data with another instance of itself over a single TCP connection on an M3 Pro. Discovery was disabled. [Raw samples](native-session-m3-pro-2048.json) cover five rotating rounds after one warmup, with the same random 2 GiB plus 17 bytes and 256 KiB pieces. All 24 transfers passed a separate SHA-256 check.
 
 | Engine | Median MiB/s | Range MiB/s | CPU ms/MiB, both peers | Seed setup, s | Setup + transfer, s |
@@ -583,7 +592,7 @@ python3 benchmarks/native/run.py --seed rust-prepared --engines rust --mib 2048 
 | Prepared Rust seed to updated receiver | 5,142.4 | 0.398 | 0.771 | 2,590.1 | 1.269 |
 | Rakshasa 0.16.31 | 2,432.9 | 0.842 | 0.976 | 1,198.8 | 1.446 |
 
-With the same prepared seed implementation, the [updated receiver](../../crates/engine/src/wire.rs) delivered 3.17 times the throughput at 5.6% higher pair CPU time per MiB. Average CPU usage during the transfer rose from 1.19 to 3.97 cores across both processes. For ordinary Rust the speedup was 2.19 times with 4.7% higher CPU per MiB. The ordinary seed still spends about 235 ms verifying the input inside the timer.
+With the same prepared seed implementation, the updated receiver delivered 3.17 times the throughput at 5.6% higher pair CPU time per MiB. Average CPU usage during the transfer rose from 1.19 to 3.97 cores across both processes. For ordinary Rust the speedup was 2.19 times with 4.7% higher CPU per MiB. The ordinary seed still spends about 235 ms verifying the input inside the timer.
 
 The prepared seed holds a private 2 GiB copy and took 395 ms to load and verify for the updated receiver. Rakshasa spent 866 ms preparing its seed. Columns with setup include those costs per sample. All columns show medians. Startup and durable disk flushes are excluded. Results apply to this loopback workload. See the [worker count and direct read experiments](diagnostics.md#rust-receiver-experiments) for the selection of three workers and buffered reads.
 
@@ -632,7 +641,7 @@ The [2 GiB comparison](rust-m3-pro-2048.json) ran the previous Rust release buil
 
 The ordinary Rust call improved median throughput by 84% and reduced combined CPU time per MiB by 31%. The sender checked the file in 235 ms instead of 999 ms using up to four threads. Median throughput after subtracting the check from each sample rose from 1,217 to 1,673 MiB/s. The wire reader processes multiple frames per read, the receiver refills a half-empty window of 64 requests, and the sender batches replies to requests already buffered. It flushes before waiting for more input. Average combined CPU usage during the shorter transfer rose from 1.28 to 1.62 cores.
 
-`rust-prepared` uses [the reusable Rust seed](../../native/README.md#reusing-a-rust-seed) with a standard file-backed receiver. The snapshot takes a payload-sized allocation and a median 405 ms to load and verify. Including preparation for each sample gives 1,223.4 MiB/s and 1.247 CPU ms/MiB. For one transfer the ordinary call wins. Using the median times, the snapshot would save wall time from about the third sequential transfer. Each benchmark process prepares a fresh snapshot, so this crossover is an estimate.
+`rust-prepared` uses the reusable Rust seed with a standard file-backed receiver. The snapshot takes a payload-sized allocation and a median 405 ms to load and verify. Including preparation for each sample gives 1,223.4 MiB/s and 1.247 CPU ms/MiB. For one transfer the ordinary call wins. Using the median times, the snapshot would save wall time from about the third sequential transfer. Each benchmark process prepares a fresh snapshot, so this crossover is an estimate.
 
 In the separate [512 MiB memory comparison](rust-m3-pro-ram-512.json) the old and new Rust pairs reached 928.1 and 1,597.6 MiB/s with preloaded data, including the seed check. The Node.js TCP control with receiver-side piece verification reached 1,631.2 MiB/s. Its sender skips the initial piece check and BitTorrent messaging. Pair CPU was 1.353, 1.049 and 0.850 ms/MiB respectively.
 
@@ -719,7 +728,7 @@ python3 benchmarks/native/diagnose.py --storage --mib 2048 --piece-kib 256 --run
 | Preloaded | File | 494.3 | 1.24 | 4.14 | 2.395 |
 | File | RAM | 193.8 | 6.53 | 10.57 | 2.066 |
 
-Preloading the seed made the timed transfer 2.48 times as fast. The preload itself is outside the timer. Moving only the receiver to RAM did not improve median throughput. The [seed](../../crates/engine/src/wire.rs) reads the entire input once to verify it and again to answer requests. Accessing the file mapping during both passes was expensive under these conditions. The measurements do not separate storage latency, page faults and other scheduling delays. The file-to-file baseline varied between sessions (139.2 MiB/s in the six-client test and 199.6 MiB/s here). Compare the three rows within this run. Blood follows a similar seed verification sequence, but this test only isolates the Rust endpoints.
+Preloading the seed made the timed transfer 2.48 times as fast. The preload itself is outside the timer. Moving only the receiver to RAM did not improve median throughput. The seed reads the entire input once to verify it and again to answer requests. Accessing the file mapping during both passes was expensive under these conditions. The measurements do not separate storage latency, page faults and other scheduling delays. The file-to-file baseline varied between sessions (139.2 MiB/s in the six-client test and 199.6 MiB/s here). Compare the three rows within this run. Blood follows a similar seed verification sequence, but this test only isolates the Rust endpoints.
 
 ## Large-file test
 
@@ -1227,7 +1236,7 @@ host=lab-cm
 dest=$(ssh "$host" 'mktemp -d /var/tmp/zt-wan.XXXXXXXX')
 test -n "$dest" || exit 1
 COPYFILE_DISABLE=1 tar -czf - crates/engine/src crates/engine/Cargo.toml \
-  crates/engine/Cargo.lock crates/engine/build.rs crates/engine/README.md \
+  crates/engine/Cargo.lock crates/engine/README.md \
   bindings/python/session.py benchmarks/native/wan.py benchmarks/native/wan_receivers.py \
   benchmarks/native/netem.sh benchmarks/native/netem-suite.sh benchmarks/native/netem-swarm.sh |
   ssh "$host" "cd '$dest' && tar -xzf -"
@@ -2231,7 +2240,7 @@ bash benchmarks/native/netem.sh 1000 2 0 --receivers node native --piece-kib 256
 
 ### Rust WebRTC sessions
 
-Build the Node tracker and `make -C native rust-native`, then run
+Build the Node tracker and `make -C native rust-rtc`, then run
 `node benchmarks/native/rtc.mjs --mib 128 --runs 5`. The tracker runs on
 loopback. Two Rust sessions use WebRTC only, with no external ICE servers.
 The benchmark verifies every file and measures active throughput from the
@@ -2246,13 +2255,13 @@ Startup varied from 61 to 1076 ms across both builds, with medians of 71 and
 UDP sends and receives in libdatachannel's SCTP/DTLS path. These local runs
 do not establish browser, TURN or WAN performance.
 
-#### Optional rtc backend
+#### Rust rtc backend
 
 From the repository root with the Node tracker and browser bundle built:
 
 ```sh
 make -C native rust-rtc
-node benchmarks/native/rtc.mjs --backend both --mib 128 --runs 5
+node benchmarks/native/rtc.mjs --backend rtc --mib 128 --runs 5
 make -C native test-rtc-session
 ZT_RTC_MIB=32 make -C native test-rtc-session
 ```

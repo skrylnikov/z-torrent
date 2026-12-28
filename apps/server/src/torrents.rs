@@ -27,18 +27,22 @@ pub(super) async fn add(
                     tr!("Нужна magnet-ссылка", "Magnet link required").into(),
                 ));
             }
-            timeout(Duration::from_secs(120), client.add(uri))
-                .await
-                .map_err(|_| {
-                    (
+            let lookup = client
+                .prepare_magnet(uri.to_owned(), None)
+                .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
+            match lookup.download(Duration::from_secs(120)).await {
+                Err(e) if e.is::<tokio::time::error::Elapsed>() => {
+                    return Err((
                         StatusCode::GATEWAY_TIMEOUT,
                         tr!(
                             "Не удалось получить метаданные за 2 минуты",
                             "Metadata request timed out after 2 minutes"
                         )
                         .into(),
-                    )
-                })?
+                    ));
+                }
+                result => result,
+            }
         }
         _ => return Err((StatusCode::NOT_FOUND, kind)),
     };

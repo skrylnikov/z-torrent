@@ -1,5 +1,11 @@
 # @z-torrent/core
 
+## 0.4.0
+
+### Minor Changes
+
+- Race TCP and µTP until a valid BitTorrent handshake. Learn peer preferences from handshake latency, transfer rates and failures, and probe an alternate transport when downloads stall.
+
 ## 0.3.0
 
 ### Minor Changes

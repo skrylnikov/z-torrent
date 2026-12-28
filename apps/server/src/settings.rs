@@ -9,6 +9,8 @@ pub struct Settings {
     pub dht: bool,
     pub trackers: bool,
     pub utp: bool,
+    #[serde(default = "webrtc_default")]
+    pub webrtc: bool,
     pub pex: bool,
     pub web_seeds: bool,
     pub auto_forward: bool,
@@ -17,6 +19,9 @@ pub struct Settings {
     pub folder: String,
     pub accent: String,
 }
+fn webrtc_default() -> bool {
+    true
+}
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -24,6 +29,7 @@ impl Default for Settings {
             dht: true,
             trackers: true,
             utp: true,
+            webrtc: webrtc_default(),
             pex: true,
             web_seeds: false,
             auto_forward: false,

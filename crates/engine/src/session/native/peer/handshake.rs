@@ -18,7 +18,7 @@ pub(super) async fn hello(socket: &mut Stream, hash: Id20, id: Id20, hybrid: boo
 
 #[derive(Clone, Copy)]
 pub(in crate::session::native) struct Features {
-    pub(super) extended: bool,
+    pub(in crate::session::native) extended: bool,
     pub(super) fast: bool,
 }
 

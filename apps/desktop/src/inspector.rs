@@ -346,11 +346,16 @@ impl Desktop {
                         tr!("µTP выключен", "µTP disabled").into()
                     }
                 );
-                list.child(fact(tr!("Сейчас", "Now"),diagnosis(s,a,crate::russian()).into()))
-                .child(fact(tr!("Порт", "Port"),port))
-                .child(fact(tr!("За сеанс", "This session"),tf!("Входящих {}   ·   Исходящих {}   ·   Адресов сейчас {}", "Incoming {}   ·   Outgoing {}   ·   Current addresses {}",a.incoming,a.outgoing,a.candidates)))
-                .child(fact(tr!("Неудачи", "Failures"),tf!("Подключение {}   ·   BitTorrent {}   ·   Чтение {}", "Connect {}   ·   BitTorrent {}   ·   Read {}",a.dial_failures,a.handshake_failures,a.read_errors)))
-                .child(fact(tr!("Запросы", "Requests"),tf!("Ждут данные {}   ·   Слотов открыто {}   ·   Блоков запрошено {}   ·   Отклонено {}", "Waiting {}   ·   Open slots {}   ·   Blocks requested {}   ·   Rejected {}",a.demand,a.unchoked,a.requests,a.rejected)))
+                list.child(fact(
+                    tr!("Сейчас", "Now"),
+                    diagnosis(s, a, crate::russian()).into(),
+                ))
+                .child(fact(tr!("Порт", "Port"), port))
+                .children(
+                    diagnostics::network_facts(a, crate::russian())
+                        .into_iter()
+                        .map(|(name, value)| fact(name, value)),
+                )
                 .into_any_element()
             }
             _ => list

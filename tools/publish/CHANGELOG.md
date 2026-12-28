@@ -1,5 +1,11 @@
 # @z-torrent/publish
 
+## 0.2.3
+
+### Patch Changes
+
+- Use the 0.4.0 Node and core engines for adaptive peer connections.
+
 ## 0.2.2
 
 ### Patch Changes

@@ -1,4 +1,4 @@
-//! Managed, persistent swarms. The direct wire API remains independent of this runtime.
+//! Managed, persistent swarms.
 mod command;
 mod config;
 mod ffi;
@@ -105,7 +105,7 @@ impl Client {
                 "keep session state separate from downloads"
             );
         }
-        #[cfg(feature = "webrtc-rtc")]
+        #[cfg(feature = "webrtc")]
         ensure!(
             (cfg.rtc_host.is_none() && !cfg.rtc_adaptive) || cfg.webrtc == Some(true),
             "rtc_host and rtc_adaptive require webrtc"

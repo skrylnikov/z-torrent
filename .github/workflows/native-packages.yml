@@ -66,13 +66,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          repository: paullouisageneau/libdatachannel
-          ref: v0.24.2
-          path: native/.deps/rtc
-          submodules: recursive
-          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: node-adapter
@@ -82,7 +75,7 @@ jobs:
           node-version: 24
       - name: Install Linux build tools
         if: endsWith(matrix.target, '-gnu')
-        run: sudo apt-get update && sudo apt-get install -y patchelf libssl-dev
+        run: sudo apt-get update && sudo apt-get install -y patchelf
       - name: Build and verify on Node 24
         if: "!endsWith(matrix.target, '-musl')"
         run: |

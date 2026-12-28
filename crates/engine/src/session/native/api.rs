@@ -114,9 +114,9 @@ impl ClientBuilder {
         self
     }
 
-    /// Enable the experimental rtc DataChannel backend on one local IPv4 interface.
+    /// Bind WebRTC to one local IPv4 interface and use only host candidates.
     /// This mode uses host candidates only. STUN and TURN require the default backend.
-    #[cfg(feature = "webrtc-rtc")]
+    #[cfg(feature = "webrtc")]
     pub fn rtc_host(mut self, host: std::net::Ipv4Addr) -> Self {
         self.0.webrtc = Some(true);
         self.0.rtc_host = Some(host);
@@ -124,7 +124,7 @@ impl ClientBuilder {
     }
 
     /// Adapt the experimental RTC send queue. Requires a local address set with rtc_host.
-    #[cfg(feature = "webrtc-rtc")]
+    #[cfg(feature = "webrtc")]
     pub fn rtc_adaptive(mut self, enabled: bool) -> Self {
         self.0.rtc_adaptive = enabled;
         self
@@ -235,7 +235,18 @@ impl Client {
             status.send_replace(PortMapping::Off);
             return;
         }
-        super::ports::run(self.local_addr().port(), udp, status, &self.0.cancel).await
+        let mut network = self.0.recovery.subscribe();
+        loop {
+            tokio::select! {
+                _ = network.changed() => { status.send_replace(PortMapping::Searching); }
+                _ = super::ports::run(self.local_addr().port(), udp, status.clone(), &self.0.cancel) => return,
+            }
+        }
+    }
+
+    /// Session-wide restart counts after long pauses and route changes.
+    pub fn network_restarts(&self) -> [usize; 2] {
+        *self.0.recovery.borrow()
     }
 
     /// Configure an independent native session.
@@ -610,6 +621,12 @@ pub enum TrackerFailure {
     Udp,
 }
 
+impl std::fmt::Display for TrackerFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+
 /// Last announce outcome, in metadata order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrackerState {
@@ -621,9 +638,29 @@ pub enum TrackerState {
     Failed(TrackerFailure),
 }
 
+/// Per-torrent peer payload totals since registration and rolling bytes per second.
+#[derive(Debug, PartialEq, Eq)]
+pub struct TransportStats {
+    /// Outbound IP attempts or WebRTC handshakes on established data channels.
+    pub attempts: usize,
+    pub cancelled: usize,
+    pub successes: usize,
+    pub failures: usize,
+    pub average_ms: Option<u64>,
+    pub transport: &'static str,
+    pub active: usize,
+    pub connections: usize,
+    pub downloaded: u64,
+    pub uploaded: u64,
+    pub download_bps: u64,
+    pub upload_bps: u64,
+}
+
 /// Live counters in the same file order as TorrentInfo.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Activity {
+    pub transports: [TransportStats; 3],
+    pub network_restarts: [usize; 2],
     pub demand: usize,
     pub unchoked: usize,
     pub incoming: usize,
@@ -733,7 +770,8 @@ impl Torrent {
             .collect();
         drop(p);
         connections.sort_by(|a, b| a.endpoint.cmp(&b.endpoint));
-        let enabled = self.session()?.trackers.is_some();
+        let session = self.session()?;
+        let enabled = session.trackers.is_some();
         let paused = job.progress.lock().active.is_none();
         let reports = job.reports.lock();
         let trackers = job
@@ -751,7 +789,10 @@ impl Torrent {
                 let Ok(url) = url::Url::parse(value) else {
                     return TrackerState::Unsupported;
                 };
-                if !matches!(url.scheme(), "http" | "https" | "udp")
+                if matches!(url.scheme(), "ws" | "wss") && session.webrtc_backend().is_none() {
+                    return TrackerState::Disabled;
+                }
+                if !matches!(url.scheme(), "http" | "https" | "udp" | "ws" | "wss")
                     || url.host().is_none()
                     || (url.scheme() == "udp" && url.port().is_none())
                 {
@@ -764,7 +805,35 @@ impl Torrent {
             })
             .collect();
         let d = &job.diagnostics;
+        let transports = std::array::from_fn(|i| {
+            let transport = torrent::TRANSPORTS[i];
+            let stats = &d.transports[i];
+            let (download_bps, upload_bps) = stats.meter.rates();
+            let successes = stats.successes.load(Ordering::Relaxed);
+            TransportStats {
+                cancelled: stats.cancelled.load(Ordering::Relaxed),
+                attempts: stats.attempts.load(Ordering::Relaxed),
+                failures: stats.failures.load(Ordering::Relaxed),
+                successes,
+                average_ms: stats
+                    .elapsed_ms
+                    .load(Ordering::Relaxed)
+                    .checked_div(successes as u64),
+                transport,
+                active: connections
+                    .iter()
+                    .filter(|c| c.transport == transport)
+                    .count(),
+                connections: stats.connections.load(Ordering::Relaxed),
+                downloaded: stats.down.load(Ordering::Relaxed),
+                uploaded: stats.up.load(Ordering::Relaxed),
+                download_bps,
+                upload_bps,
+            }
+        });
         Ok(Activity {
+            transports,
+            network_restarts: *session.recovery.borrow(),
             demand,
             unchoked,
             incoming: d.incoming.load(Ordering::Relaxed),
@@ -777,7 +846,7 @@ impl Torrent {
             rejected: d.rejected.load(Ordering::Relaxed),
             read_errors: d.read_errors.load(Ordering::Relaxed),
             candidates: job.candidates.load(Ordering::Relaxed),
-            port: self.session()?.announce,
+            port: session.announce,
             trackers,
             verified_bytes,
             connections,
@@ -953,6 +1022,35 @@ impl MagnetLookup {
         &self.name
     }
 
+    /// Download a direct magnet and journal interrupted lookups until completion or timeout.
+    #[cfg(feature = "sqlite")]
+    pub async fn download(self, deadline: std::time::Duration) -> Result<Torrent> {
+        let session = self.session.upgrade().context("session closed")?;
+        session.ensure_open()?;
+        ensure!(
+            self.options.subfolder.is_none(),
+            "use resolve for category downloads"
+        );
+        let hash = self.hash.clone();
+        let uri = self.uri.clone();
+        if let Some(db) = &session.database {
+            db.begin_lookup(&hash, &uri, &session.root.join(&self.options.base))?;
+        }
+        let result = tokio::time::timeout(deadline, async {
+            self.resolve()
+                .await?
+                .register(false, Vec::new(), SeedLimits::default(), 0)
+                .await
+        })
+        .await;
+        if let Some(db) = &session.database
+            && !session.cancel.is_cancelled()
+        {
+            db.end_lookup(&hash, &uri)?;
+        }
+        result?
+    }
+
     /// Resolve metadata without holding the session mutation lock.
     pub async fn resolve(mut self) -> Result<ResolvedMagnet> {
         let session = self.session.upgrade().context("session closed")?;
@@ -991,6 +1089,26 @@ impl ResolvedMagnet {
 }
 
 impl Client {
+    /// Lookups interrupted while downloading to the currently selected directory.
+    #[cfg(feature = "sqlite")]
+    pub fn interrupted_magnets(&self) -> Result<Vec<MagnetLookup>> {
+        let Some(db) = &self.0.database else {
+            return Ok(Vec::new());
+        };
+        let destination = self.download_directory();
+        db.pending(&destination)?
+            .into_iter()
+            .map(|uri| {
+                let lookup = self.prepare_magnet(uri, None)?;
+                ensure!(
+                    self.0.root.join(&lookup.options.base) == destination,
+                    "download directory changed"
+                );
+                Ok(lookup)
+            })
+            .collect()
+    }
+
     /// Validate a magnet, capture the destination and reserve a stable session ID.
     pub fn prepare_magnet(&self, uri: String, subfolder: Option<String>) -> Result<MagnetLookup> {
         self.0.ensure_open()?;
@@ -1215,6 +1333,169 @@ async fn playback_follows_seeks_and_only_releases_its_own_window() -> Result<()>
     }
     idle.close().await;
     client.close().await;
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn network_restart_resumes_active_transfer_and_preserves_pause() -> Result<()> {
+    use std::{fs, time::Duration};
+    let root = std::env::temp_dir().join(format!("zt-reconnect-{:032x}", rand::random::<u128>()));
+    let open = |name| {
+        Client::builder()
+            .listen(([127, 0, 0, 1], 0).into())
+            .download_dir(root.join(name))
+            .trackers(false)
+            .utp(false)
+            .dht(false)
+            .build()
+    };
+    let source = open("source").await?;
+    let sink = open("sink").await?;
+    let payload = vec![42; 2 << 20];
+    fs::write(root.join("source/sample"), &payload)?;
+    let seed = source.seed("sample").await?;
+    seed.wait().await?;
+    sink.0.down.set(NonZeroU32::new(256 << 10));
+    let download = sink.add(seed.metainfo()?.as_slice()).await?;
+    download.add_peer(source.local_addr()).await?;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while download.activity()?.transports[0].downloaded == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        Ok::<_, anyhow::Error>(())
+    })
+    .await??;
+    sink.0.reconnect(true);
+    sink.0.down.set(None);
+    tokio::time::timeout(Duration::from_secs(12), download.wait()).await??;
+    let activity = download.activity()?;
+    assert_eq!(activity.network_restarts, [1, 0]);
+    assert!(activity.transports[0].connections >= 2);
+    assert_eq!(
+        activity.transports[0].downloaded,
+        download.status()?.received_bytes
+    );
+    assert_eq!(fs::read(root.join("sink/sample"))?, payload);
+    download.pause().await?;
+    sink.0.reconnect(false);
+    assert!(download.status()?.paused);
+    assert_eq!(sink.network_restarts(), [1, 1]);
+    sink.shutdown().await?;
+    source.shutdown().await?;
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn stalled_tcp_handshake_loses_to_utp() -> Result<()> {
+    tcp_fallback(false).await
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn stalled_tcp_payload_switches_to_utp() -> Result<()> {
+    tcp_fallback(true).await
+}
+
+#[cfg(test)]
+async fn tcp_fallback(accept_handshake: bool) -> Result<()> {
+    use std::{fs, time::Duration};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let root = std::env::temp_dir().join(format!("zt-handshake-{:032x}", rand::random::<u128>()));
+    let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let builder = |name| {
+        Client::builder()
+            .download_dir(root.join(name))
+            .utp(true)
+            .dht(false)
+            .trackers(false)
+    };
+    let mut source = builder("source").listen(tcp.local_addr()?);
+    source.0.tcp = Some(false);
+    let source = source.build().await?;
+    let sink = builder("sink")
+        .listen(([127, 0, 0, 1], 0).into())
+        .build()
+        .await?;
+    fs::write(root.join("source/sample"), [42; 32768])?;
+    let seed = source.seed("sample").await?;
+    seed.wait().await?;
+    let copy = sink.add(seed.metainfo()?.as_slice()).await?;
+    copy.add_peer(source.local_addr()).await?;
+    tokio::time::timeout(
+        Duration::from_secs(if accept_handshake { 12 } else { 5 }),
+        async {
+            let (mut stalled, _) = tcp.accept().await?;
+            let mut hello = [0; 68];
+            stalled.read_exact(&mut hello).await?;
+            if accept_handshake {
+                hello[48..].fill(42);
+                stalled.write_all(&hello).await?;
+                stalled.write_all(&[0, 0, 0, 1, 14, 0, 0, 0, 1, 1]).await?;
+            }
+            let mut messages = Vec::new();
+            stalled.read_to_end(&mut messages).await?;
+            if accept_handshake {
+                assert!(messages.windows(5).any(|msg| msg == [0, 0, 0, 13, 6]));
+            }
+            copy.wait().await?;
+            Ok::<_, anyhow::Error>(())
+        },
+    )
+    .await??;
+    let [tcp, utp, _] = copy.activity()?.transports;
+    assert_eq!((tcp.attempts, tcp.failures), (1, 0));
+    assert_eq!(tcp.cancelled, usize::from(!accept_handshake));
+    assert_eq!(tcp.successes, usize::from(accept_handshake));
+    assert_eq!(fs::read(root.join("sink/sample"))?, [42; 32768]);
+    assert_eq!(utp.successes, 1);
+    assert_eq!(utp.downloaded, 32768);
+    assert!(utp.average_ms.is_some());
+    sink.shutdown().await?;
+    source.shutdown().await?;
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn tcp_keeps_transferring_while_utp_is_unresponsive() -> Result<()> {
+    use std::{fs, time::Duration};
+    let root = std::env::temp_dir().join(format!("zt-probe-{:032x}", rand::random::<u128>()));
+    let open = |name, utp| {
+        Client::builder()
+            .listen(([127, 0, 0, 1], 0).into())
+            .download_dir(root.join(name))
+            .utp(utp)
+            .dht(false)
+            .trackers(false)
+            .build()
+    };
+    let source = open("source", false).await?;
+    let sink = open("sink", true).await?;
+    let udp = tokio::net::UdpSocket::bind(source.local_addr()).await?;
+    let data = vec![37; 256 << 10];
+    fs::write(root.join("source/sample"), &data)?;
+    let seed = source.seed("sample").await?;
+    seed.wait().await?;
+    // Hold the second block until the alternate transport starts dialing.
+    source.0.up.set(NonZeroU32::new(512));
+    let copy = sink.add(seed.metainfo()?.as_slice()).await?;
+    copy.add_peer(source.local_addr()).await?;
+    tokio::time::timeout(Duration::from_secs(14), udp.recv(&mut [0; 128])).await??;
+    assert_eq!(copy.activity()?.transports[0].active, 1);
+    source.0.up.set(None);
+    tokio::time::timeout(Duration::from_secs(4), copy.wait()).await??;
+    assert_eq!(fs::read(root.join("sink/sample"))?, data);
+    let [tcp, utp, _] = copy.activity()?.transports;
+    assert_eq!(tcp.connections, 1);
+    assert_eq!(utp.attempts, 1);
+    assert_eq!(utp.connections, 0);
+    sink.shutdown().await?;
+    source.shutdown().await?;
     fs::remove_dir_all(root)?;
     Ok(())
 }

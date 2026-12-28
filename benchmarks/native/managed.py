@@ -1,4 +1,4 @@
-"""Loopback, file-backed Rust sessions. Discovery is outside this benchmark."""
+"""Loopback Rust sessions. Discovery is outside this benchmark."""
 import os
 import sys
 import time
@@ -8,12 +8,32 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "bindings/python"))
 from session import Session
 
 
+class MemoryStore:
+    def __init__(self, path, meta, seed):
+        self.pieces = {}
+        if seed:
+            # run.fixture always writes a single-file v1 torrent.
+            size = int(meta.split(b"12:piece lengthi", 1)[1].split(b"e", 1)[0])
+            with path.open("rb") as f:
+                while piece := f.read(size):
+                    self.pieces[len(self.pieces)] = piece
+
+    def read(self, swarm, index, offset, length):
+        data = self.pieces.get(index)
+        return None if data is None else data[offset:offset+length]
+
+    def write(self, swarm, index, data):
+        self.pieces[index] = data
+
+
 def main():
     _, source, folder, port, *limit = sys.argv
     meta = Path(source).read_bytes()
     seed = int(port) == 0
-    engine = "native" if os.environ["ZT_ENGINE"] == "rust-native" else "rqbit"
-    with Session(folder, engine=engine, listen="127.0.0.1:0", ipv4_only=True,
+    engine = "rqbit" if os.environ["ZT_ENGINE"] == "rust-session" else "native"
+    path = Path(folder) / "bench"
+    store = MemoryStore(path, meta, seed) if os.getenv("ZT_BENCH_RAM") == "1" else None
+    with Session(folder, store=store, engine=engine, listen="127.0.0.1:0", ipv4_only=True,
                  dht=False, trackers=False) as client:
         assert client.call("info")["engine"] == engine
         if limit:
@@ -34,6 +54,10 @@ def main():
                     print(stats["uploaded_bytes"], flush=True)
             print(time.process_time() - cpu, flush=True)
         else:
+            if store:
+                with path.open("xb") as file:
+                    for index in sorted(store.pieces):
+                        file.write(store.pieces[index])
             print(elapsed, used, flush=True)
 
 

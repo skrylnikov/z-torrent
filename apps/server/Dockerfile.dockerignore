@@ -6,7 +6,6 @@
 !Cargo.lock
 !rust-toolchain.toml
 !apps/desktop/Cargo.toml
-!crates/engine/build.rs
 !crates/engine/README.md
 !apps/server/Cargo.*
 !apps/server/src/**

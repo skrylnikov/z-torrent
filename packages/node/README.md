@@ -53,6 +53,14 @@ Static fields on the class:
 - `ZTorrent.WEBRTC_SUPPORT` — whether WebRTC data channels are available
 - `ZTorrent.UTP_SUPPORT` — whether µTP listener support is available (native `utp-native`)
 
+## Adaptive peer connections
+
+The JS engine starts with TCP for a new IPv4 peer. If the BitTorrent handshake is still pending after 250 ms, it also tries µTP. An error starts the alternate immediately. The first valid handshake wins one peer slot. Set `utp: false` for TCP only.
+
+Torrents on the same client share up to 1,024 recent peer addresses for ten minutes. Handshake times, failures and download rates determine which transport starts first and its 100–250 ms head start. After two slow or stalled three-second samples with outstanding requests, the client can probe the other transport once per minute. It keeps the original connection if data arrives during the probe. A configured download cap disables these probes.
+
+WebRTC peers use separate tracker signaling. IPv6 and clients without µTP support use TCP for direct connections.
+
 ## Choosing an engine
 
 Use `createClient` to choose between the JS and Rust engines. The default is JS. Existing `new ZTorrent(options)` calls continue using JS and do not load the native addon. The browser package stays on JS.

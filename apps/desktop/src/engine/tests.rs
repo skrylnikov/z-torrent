@@ -668,3 +668,53 @@ async fn queue_is_newest_first_after_removal() -> Result<(), Error> {
     task.await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn interrupted_magnet_restores_only_in_original_folder() -> Result<(), Error> {
+    let dir = tempfile::tempdir()?;
+    let local = |name: &str| {
+        Client::builder()
+            .download_dir(dir.path().join(name))
+            .listen(([127, 0, 0, 1], 0).into())
+            .dht(false)
+    };
+    let source = local("source").trackers(false).build().await?;
+    fs::write(dir.path().join("source/data"), b"after restart")?;
+    let seed = source.seed("data").await?;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let uri = format!(
+        "{}&tr=http://{}/announce",
+        seed.magnet()?,
+        listener.local_addr()?
+    );
+    let open = || {
+        local("target")
+            .state_dir(dir.path().join("state"))
+            .build_sqlite()
+    };
+    let client = Arc::new(open().await?);
+    let task = tokio::spawn(add(client.clone(), Command::Magnet(uri)));
+    let (stream, _) = timeout(Duration::from_secs(5), listener.accept()).await??;
+    task.abort();
+    assert!(matches!(task.await,Err(e) if e.is_cancelled()));
+    drop(stream);
+    client.shutdown().await?;
+    drop(client);
+    let client = open().await?;
+    client.set_download_dir(dir.path().join("source"))?;
+    assert!(client.interrupted_magnets()?.is_empty());
+    client.set_download_dir(dir.path().join("target"))?;
+    let mut lookups = client.interrupted_magnets()?;
+    assert_eq!(lookups.len(), 1);
+    let tracker = announce_once(listener, source.local_addr().port());
+    let job = timeout(
+        Duration::from_secs(6),
+        download_magnet(lookups.pop().unwrap()),
+    )
+    .await??;
+    tracker.await??;
+    timeout(Duration::from_secs(5), job.wait()).await??;
+    assert_eq!(fs::read(dir.path().join("target/data"))?, b"after restart");
+    assert!(client.interrupted_magnets()?.is_empty());
+    Ok(())
+}

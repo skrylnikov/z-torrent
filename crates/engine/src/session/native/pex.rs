@@ -1,10 +1,12 @@
 //! BEP 11. Keep referrals separate from connected peers and from discovery
 //! through trackers/DHT so a drop can only withdraw the sender's own hints.
+mod holepunch;
 use super::*;
 use crate::meta::{blob, field, int};
 use network::Endpoint;
 use std::net::{IpAddr, Ipv6Addr};
 use tokio::sync::Notify;
+use tokio::sync::mpsc;
 
 const PERIOD: Duration = Duration::from_secs(60);
 const LIMIT: usize = 50;
@@ -42,6 +44,9 @@ fn addresses(body: &[u8], keys: [&[u8]; 2]) -> impl Iterator<Item = SocketAddr> 
 
 #[derive(Default)]
 struct Contact {
+    hole_id: Option<u8>,
+    tx: Option<mpsc::Sender<holepunch::Message>>,
+    last_request: Option<Instant>,
     port: u16,
     flags: u8,
     hints: HashSet<SocketAddr>,
@@ -49,6 +54,8 @@ struct Contact {
 
 #[derive(Default)]
 pub(super) struct Swarm {
+    pub punches: Mutex<Vec<SocketAddr>>,
+    pub punch_ready: Notify,
     contacts: Mutex<HashMap<SocketAddr, Contact>>,
     pub found: Notify,
     pub changed: Notify,
@@ -81,6 +88,9 @@ pub(super) struct Exchange<'a> {
     sent: HashSet<SocketAddr>,
     id: Option<u8>,
     last_received: Option<Instant>,
+    rx: Option<mpsc::Receiver<holepunch::Message>>,
+    last_relay: Option<Instant>,
+    last_connect: Option<Instant>,
     pub next: Option<Instant>,
 }
 
@@ -89,7 +99,7 @@ impl<'a> Exchange<'a> {
         swarm.contacts.lock().insert(
             addr,
             Contact {
-                port: if outgoing { addr.port() } else { 0 },
+                port: if outgoing || utp { addr.port() } else { 0 },
                 flags: if outgoing { 16 } else { 0 } | if utp { 4 } else { 0 },
                 ..Default::default()
             },
@@ -103,6 +113,9 @@ impl<'a> Exchange<'a> {
             sent: HashSet::new(),
             id: None,
             last_received: None,
+            rx: None,
+            last_relay: None,
+            last_connect: None,
             next: None,
         }
     }
@@ -113,13 +126,21 @@ impl<'a> Exchange<'a> {
         }
         let mut contacts = self.swarm.contacts.lock();
         let c = contacts.get_mut(&self.addr).unwrap();
+        if let Some(id) = field(dict, b"m").and_then(|m| int(m, b"ut_holepunch")) {
+            c.hole_id = u8::try_from(id).ok().filter(|v| *v != 0);
+            if c.hole_id.is_some() {
+                c.flags |= 8;
+            } else {
+                c.flags &= !8;
+            }
+        }
         if int(dict, b"e") == Some(1) {
             c.flags |= 1;
         }
         if int(dict, b"upload_only") == Some(1) {
             c.flags |= 2;
         }
-        if c.flags & 16 == 0
+        if c.flags & (16 | 4) == 0
             && let Some(port) = int(dict, b"p").and_then(|p| u16::try_from(p).ok())
         {
             c.port = port;

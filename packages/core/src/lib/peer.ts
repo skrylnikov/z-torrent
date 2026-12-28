@@ -91,6 +91,7 @@ export class Peer extends EventEmitter {
   destroyed: boolean
   timeout: ReturnType<typeof setTimeout> | null
   retries: number
+  dialResult: ((accepted: boolean) => void) | undefined
   connectTimeout!: ReturnType<typeof setTimeout> | null
   handshakeTimeout!: ReturnType<typeof setTimeout> | null
   _connectTimeoutTcp: number
@@ -321,6 +322,10 @@ export class Peer extends EventEmitter {
     clearTimeout(this.handshakeTimeout!)
 
     this.retries = 0
+    const complete = this.dialResult
+    this.dialResult = undefined
+    complete?.(true)
+    if (this.destroyed || !this.swarm) return
 
     let addr = this.addr
     if (!addr && this.conn?.remoteAddress && this.conn.remotePort) {
@@ -367,7 +372,7 @@ export class Peer extends EventEmitter {
     this.handshakeTimeout?.unref?.()
   }
 
-  destroy(err?: Error): void {
+  destroy(err?: Error, replaced = false): void {
     if (this.destroyed) return
     this.destroyed = true
     if (this.connected) this.emit('disconnect', err)
@@ -395,7 +400,10 @@ export class Peer extends EventEmitter {
       conn.destroy()
     }
     if (wire) wire.destroy()
-    if (swarm) swarm.removePeer(this.id)
+    const complete = this.dialResult
+    this.dialResult = undefined
+    if (complete) complete(false)
+    else if (!replaced) swarm?.removePeer(this.id)
   }
 
   static TYPE_TCP_INCOMING = TYPE_TCP_INCOMING

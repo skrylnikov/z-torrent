@@ -27,7 +27,7 @@ def trial(url, mib, backend):
     with tempfile.TemporaryDirectory() as src, tempfile.TemporaryDirectory() as dst, \
             Session(src, **settings) as seed, Session(dst, **settings) as receiver:
         for peer in (seed, receiver):
-            if peer.call("info").get("webrtc_backend", "libdatachannel") != backend:
+            if peer.call("info").get("webrtc_backend") != backend:
                 raise RuntimeError("wrong WebRTC backend")
         Path(src, "x").write_bytes(data)
         seed.call("add", meta, overwrite=True)
@@ -59,10 +59,7 @@ if __name__ == "__main__":
     parser.add_argument("url")
     parser.add_argument("--mib", type=int, default=64)
     parser.add_argument("--runs", type=int, default=3)
-    parser.add_argument("--backend", choices=["libdatachannel", "rtc", "both"], default="libdatachannel")
+    parser.add_argument("--backend", choices=["rtc"], default="rtc")
     args = parser.parse_args()
-    order = ["libdatachannel", "rtc"] if args.backend == "both" else [args.backend]
     for _ in range(args.runs):
-        for backend in order:
-            print(json.dumps(trial(args.url.encode(), args.mib, backend)), flush=True)
-        order.reverse()
+        print(json.dumps(trial(args.url.encode(), args.mib, args.backend)), flush=True)

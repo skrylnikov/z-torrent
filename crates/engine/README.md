@@ -8,7 +8,7 @@ Use Rust 2024 (tested with Rust 1.95). For a local checkout replace the crate ve
 
 ```toml
 [dependencies]
-ztorrent-rust = "0.2.0"
+ztorrent-rust = "0.3.0"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "net"] }
 ```
 
@@ -42,10 +42,18 @@ Use `client.add(uri.as_str())` for a magnet and `client.add(bytes.as_slice())` f
 
 `torrent.read(file_index, offset, length).await` waits for verified pieces and returns up to 8 MiB. File indices start at zero. Use `select_files` and `select_pieces` to change the selection. Removing a torrent keeps its files. Closing the client cancels waiting reads and saves fast-resume checkpoints when a separate state directory is configured.
 
+## Connection recovery and diagnostics
+
+The client restarts peer discovery, active connections, pending magnet lookups and enabled port forwarding after a monitoring gap of at least 15 seconds or two consecutive samples confirming a change in the local IPv4 or IPv6 source address. Route checks use local UDP sockets without sending packets. A Wi-Fi switch that keeps the same addresses can go unnoticed. Paused and queued torrents retain their state.
+
+`client.network_restarts()` counts long pauses and route changes in that order. `torrent.activity()?.transports` reports active and cumulative connections, payload bytes and recent bytes per second for TCP, µTP and WebRTC. The counters cover the current torrent session, including disconnected peers. HTTP web seeds are excluded.
+
+The same rows count attempts, successful handshakes, failures and cancellations separately. Average time covers successful attempts only. For TCP and µTP it starts at dial time. For WebRTC it starts when the data channel is available, excluding signaling and ICE. With µTP and peer exchange enabled, public torrents can use [BEP 55](https://www.bittorrent.org/beps/bep_0055.html) through a shared peer after a direct connection fails.
+
 ## Features
 
-- Default builds omit libdatachannel and the direct C transport functions. The managed session ABI remains available.
-- `webrtc` includes the C++17 adapter in this crate. Set `RTC_PREFIX` to a libdatachannel installation with `include/rtc` and `lib`. Build libdatachannel with WebSocket support and OpenSSL. Its shared library and dependencies must be available to the runtime loader. Enable signaling with `ClientBuilder::webrtc`.
+- The C ABI exports `zt_session_*` and `zt_buffer_free`. Callers of the removed `direct` feature must migrate to the session API in `ztorrent.h`.
+- `webrtc` enables Rust DataChannels, UDP STUN/TURN and WS/WSS signaling with native certificate roots. Call `ClientBuilder::webrtc` with ICE URLs or an empty list for host candidates. The older `webrtc-rtc` feature remains an alias.
 - `rqbit` enables the optional legacy backend for managed C sessions. Rust clients always use the native engine.
 - `bench` enables experimental storage benchmarks.
 

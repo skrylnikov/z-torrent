@@ -14,18 +14,18 @@ RTC := libdatachannel.so.0.24
 ALIAS := libdatachannel.so
 endif
 
-RUST_LIBRARIES := dist/libztorrent_rust_rtc.$(EXT) dist/libztorrent_rust.$(EXT) dist/libztorrent_rust_bench.$(EXT) dist/libztorrent_rust_native.$(EXT) dist/libztorrent_rust_storage.$(EXT)
+RUST_LIBRARIES := dist/libztorrent_rust_rtc.$(EXT) dist/libztorrent_rust.$(EXT) dist/libztorrent_rust_native.$(EXT) dist/libztorrent_rust_storage.$(EXT)
 ifeq ($(UNAME),Darwin)
 $(RUST_LIBRARIES): export MACOSX_DEPLOYMENT_TARGET := 15.0
 endif
 
 .PHONY: rust-rtc test-rtc-session all blood rust rust-native check test test-session test-native test-wire test-http test-v2 test-v2-rasterbar test-webrtc-session bench bench-large bench-memory bench-storage diagnose
-all: blood rust
+all: rust
 blood: dist/libztorrent.$(EXT)
 rust: dist/libztorrent_rust.$(EXT) dist/ztorrent_rust.h
 rust-rtc: dist/libztorrent_rust_rtc.$(EXT) dist/ztorrent_rust.h
 test-rtc-session: rust-rtc
-	ZT_RTC_BUILD=1 ZT_SESSION_RTC=1 ZT_ENGINE=rust ZT_RUST_NATIVE_ONLY=1 node ../tests/native/interop.mjs
+	ZT_RTC_BUILD=1 ZT_ENGINE=rust ZT_RUST_NATIVE_ONLY=1 node ../tests/native/interop.mjs
 rust-native: dist/libztorrent_rust_native.$(EXT) dist/ztorrent_rust.h
 
 dist/ztorrent_rust.h: ../crates/engine/ztorrent.h
@@ -41,15 +41,14 @@ RUST_TARGET := ../crates/engine/target
 RUST_FEATURES := --features rqbit,webrtc
 dist/libztorrent_rust_rtc.$(EXT): RUST_TARGET := ../crates/engine/target/rtc
 dist/libztorrent_rust_rtc.$(EXT): RUST_FEATURES := --features webrtc-rtc
-dist/libztorrent_rust_bench.$(EXT): RUST_TARGET := ../crates/engine/target/bench
-dist/libztorrent_rust_bench.$(EXT): RUST_FEATURES := --features bench,rqbit,webrtc
 dist/libztorrent_rust_native.$(EXT): RUST_TARGET := ../crates/engine/target/native
 dist/libztorrent_rust_native.$(EXT): RUST_FEATURES := --features webrtc
 dist/libztorrent_rust_storage.$(EXT): RUST_TARGET := ../crates/engine/target/storage
 dist/libztorrent_rust_storage.$(EXT): RUST_FEATURES := --features bench,webrtc
 RUST_SOURCES := $(wildcard ../crates/engine/src/*.rs ../crates/engine/src/session/*.rs ../crates/engine/src/session/native/*.rs ../crates/engine/src/session/native/*/*.rs)
-$(RUST_LIBRARIES): $(RUST_SOURCES) ../crates/engine/Cargo.toml ../crates/engine/Cargo.lock ../crates/engine/build.rs ../crates/engine/io.cpp dist/$(RTC)
-	RTC_PREFIX="$(abspath $(RTC_PREFIX))" cargo build --locked --release --manifest-path ../crates/engine/Cargo.toml --target-dir $(RUST_TARGET) $(RUST_FEATURES)
+$(RUST_LIBRARIES): $(RUST_SOURCES) ../crates/engine/Cargo.toml ../crates/engine/Cargo.lock Makefile
+	mkdir -p dist
+	cargo build --locked --release --manifest-path ../crates/engine/Cargo.toml --target-dir $(RUST_TARGET) $(RUST_FEATURES)
 	cp $(RUST_TARGET)/release/libztorrent_rust.$(EXT) $@
 
 dist/$(RTC): $(RTC_PREFIX)/lib/$(RTC)
@@ -57,19 +56,19 @@ dist/$(RTC): $(RTC_PREFIX)/lib/$(RTC)
 	cp -L "$(RTC_PREFIX)/lib/$(RTC)" dist/$(RTC)
 	ln -sf $(RTC) dist/$(ALIAS)
 
-dist/libztio.a: ../crates/engine/io.cpp Makefile $(RTC_PREFIX)/include/rtc/rtc.hpp
+dist/libztio.a: ../experiments/blood/io.cpp Makefile $(RTC_PREFIX)/include/rtc/rtc.hpp
 	mkdir -p dist
 	$(CXX) $(CXXFLAGS) -std=c++17 -DRTC_ENABLE_MEDIA=0 -fPIC -fvisibility=hidden -Wall -Wextra -I"$(RTC_PREFIX)/include" -c $< -o dist/io.o
 	$(AR) rcs $@ dist/io.o
 
-check: all
-	DYLD_LIBRARY_PATH="$(CURDIR)/dist$${DYLD_LIBRARY_PATH:+:$$DYLD_LIBRARY_PATH}" \
-	LD_LIBRARY_PATH="$(CURDIR)/dist$${LD_LIBRARY_PATH:+:$$LD_LIBRARY_PATH}" \
-	RTC_PREFIX="$(abspath $(RTC_PREFIX))" cargo test --features rqbit,webrtc --locked --manifest-path ../crates/engine/Cargo.toml
+check: rust
+	cargo test --features rqbit,webrtc --locked --manifest-path ../crates/engine/Cargo.toml
 	$(CC) -std=c11 -Wall -Wextra -Werror -Idist -fsyntax-only ../bindings/c/example.c
-	$(CC) -std=c11 -Wall -Wextra -Werror -Idist -DZT_RUST -fsyntax-only ../bindings/c/example.c
+
+.PHONY: test-blood
+test-blood: blood
 	ZT_ENGINE=blood python3 ../tests/native/abi.py
-	ZT_ENGINE=rust python3 ../tests/native/abi.py
+	ZT_ENGINE=blood node ../tests/native/interop.mjs
 
 test-session: rust
 	python3 ../tests/native/streaming.py
@@ -105,11 +104,9 @@ test-native: rust-native test-wire test-v2 test-webrtc-session test-http
 	ZT_RUST_NATIVE_ONLY=1 node ../tests/native/session.mjs
 
 test-webrtc-session: rust-native
-	ZT_SESSION_RTC=1 ZT_ENGINE=rust ZT_RUST_NATIVE_ONLY=1 node ../tests/native/interop.mjs
+	ZT_ENGINE=rust ZT_RUST_NATIVE_ONLY=1 node ../tests/native/interop.mjs
 
-test: check test-session
-	ZT_ENGINE=blood node ../tests/native/interop.mjs
-	ZT_ENGINE=rust node ../tests/native/interop.mjs
+test: check test-session test-webrtc-session
 
 bench: all dist/rakshasa
 	python3 ../benchmarks/native/run.py $(BENCH_ARGS)
@@ -117,13 +114,17 @@ bench: all dist/rakshasa
 bench-large:
 	python3 ../benchmarks/native/run.py --engines node webtorrent --mib 2048 --piece-kib 256 --runs 5 $(BENCH_ARGS)
 
-bench-memory: all
+bench-memory: rust
+	python3 ../benchmarks/native/run.py --engines rust-ram node-ram $(BENCH_ARGS)
+
+.PHONY: bench-blood-memory
+bench-blood-memory: blood
 	node ../tests/native/bench.mjs
 
 bench-storage: dist/libztorrent_rust_storage.$(EXT)
 	python3 ../benchmarks/native/storage.py $(BENCH_ARGS)
 
-diagnose: dist/libztorrent_rust_bench.$(EXT) dist/rakshasa
+diagnose: rust dist/rakshasa
 	python3 ../benchmarks/native/diagnose.py $(BENCH_ARGS)
 
 RAK_CACHELINE ?= $(if $(filter arm64 aarch64,$(shell uname -m)),128,64)
@@ -147,5 +148,5 @@ endif
 
 .PHONY: test-node
 test-node: node
-	../node_modules/.bin/tsc --noEmit --module NodeNext --target ES2022 --strict --skipLibCheck --types node ../tests/native/node-client.ts
+	../node_modules/.bin/tsc --ignoreConfig --noEmit --module NodeNext --target ES2022 --strict --skipLibCheck --types node ../tests/native/node-client.ts
 	node ../tests/native/node-binding.mjs

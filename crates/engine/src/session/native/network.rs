@@ -1,4 +1,5 @@
 mod rotation;
+mod route;
 
 use super::*;
 use announce::{TorrentStatsProvider, TrackerComms, TrackerCommsStats, TrackerCommsStatsState};
@@ -80,35 +81,185 @@ impl TorrentStatsProvider for Lookup {
     }
 }
 
+const HEAD_START: Duration = Duration::from_millis(250);
+
+pub(super) const SLOW_BPS: u64 = 250_000;
+pub(super) use route::Route;
+type Link = (mse::Stream, (Id20, peer::Features));
+
+#[derive(PartialEq)]
+enum Outcome {
+    Done,
+    DialFailed,
+    ExchangeFailed,
+}
+
+#[derive(Clone, Copy)]
+struct Candidate {
+    ready: Instant,
+    failures: u8,
+    seed_wait: bool,
+}
+
+impl Candidate {
+    fn new() -> Self {
+        Self {
+            ready: Instant::now(),
+            failures: 0,
+            seed_wait: false,
+        }
+    }
+
+    fn retry(&mut self, failed: bool, seed: bool) {
+        self.failures = if failed {
+            (self.failures + 1).min(5)
+        } else {
+            0
+        };
+        self.seed_wait = seed;
+        let seconds = if seed {
+            180
+        } else if failed {
+            3 << (self.failures - 1)
+        } else {
+            0
+        };
+        self.ready = Instant::now() + Duration::from_secs(seconds);
+    }
+}
+
+async fn race<T>(
+    delay: Duration,
+    first: impl Future<Output = Result<T>>,
+    second: impl Future<Output = Result<T>>,
+) -> Result<T> {
+    tokio::pin!(first);
+    tokio::select! {
+        biased;
+        result = &mut first => return match result {
+            Ok(value) => Ok(value),
+            Err(_) => second.await,
+        },
+        _ = tokio::time::sleep(delay) => {}
+    }
+    tokio::pin!(second);
+    futures::future::select_ok([first.left_future(), second.right_future()])
+        .await
+        .map(|(socket, _)| socket)
+}
+
 impl Native {
-    pub(super) async fn dial(&self, addr: SocketAddr, hash: Id20) -> Result<mse::Stream> {
-        if self.tcp {
-            let wait = Duration::from_secs(if self.utp.is_some() { 2 } else { 7 });
-            if let Ok(Ok(stream)) = timeout(wait, TcpStream::connect(addr)).await {
-                stream.set_nodelay(true)?;
-                if self.encryption == Encryption::Off {
-                    return Ok(mse::Stream::plain(Box::new(stream)));
-                }
-                match timeout(
-                    Duration::from_secs(4),
-                    mse::Stream::initiate(Box::new(stream), hash),
-                )
-                .await
-                {
-                    Ok(Ok(stream)) => return Ok(stream),
-                    _ if self.encryption == Encryption::Required => {
-                        bail!("TCP encryption required")
-                    }
-                    _ => {
-                        let plain = timeout(wait, TcpStream::connect(addr)).await??;
-                        plain.set_nodelay(true)?;
-                        return Ok(mse::Stream::plain(Box::new(plain)));
+    fn remember_route(&self, addr: SocketAddr, transport: &str, elapsed: Duration) {
+        if !self.tcp || self.utp.is_none() {
+            return;
+        }
+        let mut routes = self.routes.lock();
+        if routes.len() >= 1024 && !routes.contains_key(&addr) {
+            routes.retain(|_, r| r.preference().is_some());
+            if routes.len() >= 1024 {
+                let oldest = *routes.iter().min_by_key(|(_, r)| r.learned).unwrap().0;
+                routes.remove(&oldest);
+            }
+        }
+        routes
+            .entry(addr)
+            .or_insert_with(Route::new)
+            .handshake(transport == "utp", elapsed);
+    }
+
+    async fn tcp_stream(&self, addr: SocketAddr, hash: Id20) -> Result<mse::Stream> {
+        let tcp = || async {
+            let stream = TcpStream::connect(addr).await?;
+            stream.set_nodelay(true)?;
+            Ok::<Box<dyn Socket>, anyhow::Error>(Box::new(stream))
+        };
+        let socket = tcp().await?;
+        if self.encryption == Encryption::Off || socket.transport() != "tcp" {
+            return Ok(mse::Stream::plain(socket));
+        }
+        match timeout(Duration::from_secs(4), mse::Stream::initiate(socket, hash)).await {
+            Ok(Ok(stream)) => Ok(stream),
+            _ if self.encryption == Encryption::Required => bail!("TCP encryption required"),
+            _ => Ok(mse::Stream::plain(tcp().await?)),
+        }
+    }
+
+    async fn dial(
+        &self,
+        addr: SocketAddr,
+        hash: Id20,
+        upgrade: Option<Id20>,
+        job: Option<&Torrent>,
+        only: Option<bool>,
+    ) -> Result<Link> {
+        let connected = &std::sync::atomic::AtomicBool::new(false);
+        let attempt = |utp: bool| async move {
+            let start = Instant::now();
+            let handshake = async {
+                let mut socket = if utp {
+                    mse::Stream::plain(Box::new(
+                        self.utp
+                            .as_ref()
+                            .context("µTP disabled")?
+                            .connect(addr)
+                            .await?,
+                    ))
+                } else {
+                    self.tcp_stream(addr, hash).await?
+                };
+                connected.store(true, Ordering::Relaxed);
+                let link = peer::connect(&mut socket, hash, self.id, None, upgrade).await?;
+                ensure!(job.is_some() || link.1.extended, "peer lacks BEP 10");
+                Ok((socket, link))
+            };
+            let deadline = Duration::from_secs(8);
+            let result = if let Some(t) = job {
+                t.diagnostics.transports[usize::from(utp)]
+                    .measure(deadline, handshake)
+                    .await
+            } else {
+                timeout(deadline, handshake)
+                    .await
+                    .map_err(anyhow::Error::from)
+                    .and_then(|r| r)
+            };
+            match &result {
+                Ok((stream, _)) => self.remember_route(addr, stream.transport(), start.elapsed()),
+                Err(_) => {
+                    if let Some(route) = self.routes.lock().get_mut(&addr) {
+                        route.failed(utp);
                     }
                 }
             }
+            result
+        };
+        let result = if let Some(utp) = only {
+            attempt(utp).await
+        } else if !self.tcp {
+            attempt(true).await
+        } else if self.utp.is_none() {
+            attempt(false).await
+        } else {
+            let (first, delay) = self
+                .routes
+                .lock()
+                .get(&addr)
+                .copied()
+                .and_then(Route::preference)
+                .unwrap_or((false, HEAD_START));
+            race(delay, attempt(first), attempt(!first)).await
+        };
+        if result.is_err()
+            && let Some(t) = job
+        {
+            let counter = if connected.load(Ordering::Relaxed) {
+                &t.diagnostics.handshake_failures
+            } else {
+                &t.diagnostics.dial_failures
+            };
+            counter.fetch_add(1, Ordering::Relaxed);
         }
-        let utp = self.utp.as_ref().context("TCP connection failed")?;
-        Ok(mse::Stream::plain(Box::new(utp.connect(addr).await?)))
+        result
     }
 
     fn sources(
@@ -194,6 +345,20 @@ impl Native {
         uri: &str,
         peers: &[SocketAddr],
     ) -> Result<(Vec<u8>, Option<SocketAddr>, Option<Vec<usize>>)> {
+        let mut network = self.recovery.subscribe();
+        loop {
+            tokio::select! {
+                _ = network.changed() => continue,
+                result = self.resolve_once(uri, peers) => return result,
+            }
+        }
+    }
+
+    async fn resolve_once(
+        &self,
+        uri: &str,
+        peers: &[SocketAddr],
+    ) -> Result<(Vec<u8>, Option<SocketAddr>, Option<Vec<usize>>)> {
         ensure!(uri.starts_with("magnet:?"), "expected magnet URI");
         let magnet = Magnet::parse(uri)?;
         let hashes: Vec<_> = magnet
@@ -204,20 +369,33 @@ impl Native {
         let mut source = self.discover(&hashes, peers, &magnet.trackers, None);
         let magnet = &magnet;
         let mut attempts = FuturesUnordered::new();
+        let mut retries = FuturesUnordered::new();
+        let attempt = |addr, hash, round: usize| {
+            async move {
+                let bytes = timeout(
+                    Duration::from_secs(20),
+                    self.lookup_metadata(addr, hash, magnet),
+                )
+                .await;
+                (Some((addr, hash, round)), bytes)
+            }
+            .boxed()
+        };
         let mut seen = HashSet::new();
         let mut rtc = signaling::Peers::new(self, &hashes, &magnet.trackers, None);
         let mut rtc_open = true;
         let mut ended = false;
-        while !ended || rtc_open || !attempts.is_empty() {
+        while !ended || rtc_open || !attempts.is_empty() || !retries.is_empty() {
             tokio::select! {
                 next=source.next(), if !ended && attempts.len()<8=>{
                     let Some((addr,hash))=next else{ended=true;continue};
                     if !self.eligible(addr)||!seen.insert(addr){continue;}
                     ensure!(seen.len()<=1024,"metadata peer limit exceeded");
-                    attempts.push(async move{
-                        let bytes=timeout(Duration::from_secs(20),self.lookup_metadata(addr,hash,magnet)).await;
-                        (Some(addr),bytes)
-                    }.boxed());
+                    attempts.push(attempt(addr,hash,0));
+                }
+                _=self.cancel.cancelled()=>bail!("session closed"),
+                Some((addr,hash,round))=retries.next(), if attempts.len()<8 && !retries.is_empty()=>{
+                    attempts.push(attempt(addr,hash,round));
                 }
                 next=rtc.recv(), if rtc_open && attempts.len()<8=>{
                     let Some((remote,hash,pc))=next else{rtc_open=false;continue};
@@ -227,9 +405,18 @@ impl Native {
                         (None,bytes)
                     }.boxed());
                 }
-                Some((addr,result))=attempts.next(), if !attempts.is_empty()=>{
+                Some((peer,result))=attempts.next(), if !attempts.is_empty()=>{
                     if let Ok(Ok(raw))=result && Layout::parse(&raw,&self.root).is_ok(){
-                        return Ok((webseed::from_magnet(raw,uri)?,addr,magnet.get_select_only()));
+                        return Ok((webseed::from_magnet(raw,uri)?,peer.map(|p|p.0),magnet.get_select_only()));
+                    }
+                    // Backoff must not occupy one of the eight lookup slots.
+                    if let Some((addr, hash, round)) = peer
+                        && let Some(&delay) = [1, 4, 16].get(round)
+                    {
+                        retries.push(async move {
+                            tokio::time::sleep(Duration::from_secs(delay)).await;
+                            (addr, hash, round + 1)
+                        });
                     }
                 }
             }
@@ -244,8 +431,16 @@ impl Native {
         magnet: &Magnet,
     ) -> Result<Vec<u8>> {
         let fetch = |swarm| async move {
-            let socket = self.dial(addr, swarm).await?;
-            peer::metadata_on(socket, swarm, self.id, None, magnet).await
+            let upgrade = magnet.as_id32().map(v2::swarm).filter(|h| *h != swarm);
+            let (socket, (_, features)) = self.dial(addr, swarm, upgrade, None, None).await?;
+            let utp = socket.transport() == "utp";
+            let result = peer::fetch_metadata(socket, features, magnet).await;
+            if result.is_err()
+                && let Some(route) = self.routes.lock().get_mut(&addr)
+            {
+                route.failed(utp);
+            }
+            result
         };
         // A hybrid seed can reject simultaneous handshakes with our same peer ID.
         // Ask the v2 swarm for the piece layers first and keep v1 as a fallback.
@@ -272,6 +467,7 @@ impl Native {
                 continue;
             };
             let client = self.clone();
+            let mut network = self.recovery.subscribe();
             tokio::spawn(async move {
                 let _permit = permit;
                 let handshake = async {
@@ -299,6 +495,7 @@ impl Native {
                 let mut policy = t.addresses.subscribe();
                 tokio::select! {
                     biased;
+                    _=network.changed()=>(),
                     _=token.cancelled()=>(),
                     _=policy.wait_for(|p|p.blocked.contains(&addr))=>(),
                     _=peer::exchange(&client,t,socket,Endpoint::Ip(addr),(hash,ext),false)=>(),
@@ -312,11 +509,16 @@ impl Native {
             return;
         };
         let (client, t) = (self.clone(), t.clone());
+        let mut network = self.recovery.subscribe();
         tokio::spawn(async move {
-            tokio::select! {
-                _=token.cancelled()=>(),
-                _=t.rotate_uploads(client.upload_slots)=>(),
-                _=client.manage(t.clone())=>(),
+            loop {
+                tokio::select! {
+                    biased;
+                    _ = token.cancelled() => break,
+                    _ = network.changed() => continue,
+                    _ = t.rotate_uploads(client.upload_slots) => break,
+                    _ = client.manage(t.clone()) => break,
+                }
             }
         });
     }
@@ -326,37 +528,29 @@ impl Native {
         job: Arc<Torrent>,
         addr: SocketAddr,
         hash: Id20,
-    ) -> (SocketAddr, Id20, Instant) {
-        let mut connected = false;
-        let handshake = async {
-            let mut socket = self.dial(addr, hash).await?;
-            connected = true;
-            let ext = peer::connect(
-                &mut socket,
-                hash,
-                self.id,
-                None,
-                job.store.layout.other_swarm().filter(|h| *h != hash),
-            )
-            .await?;
-            Ok::<_, anyhow::Error>((socket, ext))
+        punch: bool,
+    ) -> Outcome {
+        let upgrade = job.store.layout.other_swarm().filter(|h| *h != hash);
+        let Ok(mut link) = self
+            .dial(addr, hash, upgrade, Some(&job), punch.then_some(true))
+            .await
+        else {
+            return Outcome::DialFailed;
         };
-        if let Ok(Ok((socket, ext))) = timeout(Duration::from_secs(8), handshake).await {
-            if peer::exchange(self, job, socket, Endpoint::Ip(addr), ext, true)
-                .await
-                .is_ok()
-            {
-                return (addr, hash, Instant::now());
-            }
-        } else {
-            let counter = if connected {
-                &job.diagnostics.handshake_failures
-            } else {
-                &job.diagnostics.dial_failures
+        loop {
+            let utp = link.0.transport() == "utp";
+            let exchange =
+                peer::exchange(self, job.clone(), link.0, Endpoint::Ip(addr), link.1, true);
+            link = tokio::select! {
+                biased;
+                result = exchange => {
+                    if result.is_ok() { return Outcome::Done; }
+                    if let Some(route) = self.routes.lock().get_mut(&addr) { route.failed(utp); }
+                    return Outcome::ExchangeFailed;
+                }
+                next = self.alternate(&job, addr, hash, utp), if self.tcp && self.utp.is_some() => next,
             };
-            counter.fetch_add(1, Ordering::Relaxed);
         }
-        (addr, hash, Instant::now() + Duration::from_secs(3))
     }
 
     async fn manage(self: &Arc<Self>, t: Arc<Torrent>) {
@@ -371,7 +565,7 @@ impl Native {
             web.start(&mut channels, self, t.clone());
         }
         let mut referred = HashSet::new();
-        let mut known = HashMap::<(SocketAddr, Id20), Instant>::new();
+        let mut known = HashMap::<(SocketAddr, Id20), Candidate>::new();
         let mut active = HashSet::new();
         let mut tried = HashSet::new();
         let mut rotation = rotation::Rotation::default();
@@ -384,6 +578,8 @@ impl Native {
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut tasks = tokio::task::JoinSet::new();
         let mut refresh = true;
+        t.pex.punches.lock().clear();
+        let mut punches = Vec::new();
         loop {
             if refresh {
                 let addresses = policy.borrow_and_update();
@@ -393,7 +589,7 @@ impl Native {
                     if self.eligible(addr) {
                         for &hash in &hashes {
                             referred.remove(&(addr, hash));
-                            known.entry((addr, hash)).or_insert_with(Instant::now);
+                            known.entry((addr, hash)).or_insert_with(Candidate::new);
                         }
                     }
                 }
@@ -418,24 +614,51 @@ impl Native {
             if can_dial && self.peer_slots.available_permits() == 0 {
                 retry = Some(Instant::now() + Duration::from_millis(250));
             } else if can_dial {
+                let now = Instant::now();
+                let routes = self.routes.lock();
                 let mut queue: Vec<_> = known
                     .iter()
                     .filter(|((addr, _), _)| !active.contains(addr))
-                    .map(|(&(addr, hash), &at)| {
-                        (tried.len() < 1024 && tried.contains(&addr), at, addr, hash)
+                    .filter_map(|(&(addr, hash), candidate)| {
+                        let at = candidate.ready;
+                        // A wider selection can turn a seed back into a downloader.
+                        if at > now && (seed || !candidate.seed_wait) {
+                            retry = Some(retry.map_or(at, |r| r.min(at)));
+                            return None;
+                        }
+                        // Give proven routes a bounded lead, keeping older candidates eligible.
+                        let lead = routes
+                            .get(&addr)
+                            .copied()
+                            .and_then(Route::preference)
+                            .map_or(Duration::ZERO, |(_, delay)| Duration::from_secs(1) - delay);
+                        Some((
+                            tried.len() < 1024 && tried.contains(&addr),
+                            at.checked_sub(lead).unwrap_or(at),
+                            addr,
+                            hash,
+                        ))
                     })
                     .collect();
+                drop(routes);
                 queue.sort_unstable_by_key(|&(tried, at, ..)| (tried, at));
-                for (_, at, addr, hash) in queue {
+                let direct = queue
+                    .into_iter()
+                    .map(|(_, _, addr, hash)| (addr, hash, false));
+                let requested = punches.drain(..).map(|addr| (addr, l.hash, true));
+                for (addr, hash, punch) in requested.chain(direct) {
+                    if punch
+                        && (!self.eligible(addr)
+                            || policy.borrow().blocked.contains(&addr)
+                            || t.progress.lock().peers.contains_key(&Endpoint::Ip(addr)))
+                    {
+                        continue;
+                    }
                     if active.len() >= limit {
                         break;
                     }
                     if active.contains(&addr) {
                         continue;
-                    }
-                    if at > Instant::now() {
-                        retry = Some(at);
-                        break;
                     }
                     let Ok(slot) = self.peer_slots.clone().try_acquire_owned() else {
                         retry = Some(Instant::now() + Duration::from_millis(250));
@@ -449,16 +672,22 @@ impl Native {
                     let mut watch = policy.clone();
                     tasks.spawn(async move {
                         let _slot = slot;
-                        let connection=client.connect_peer(job,addr,hash);
-                        tokio::select! {
+                        let connection = client.connect_peer(job, addr, hash, punch);
+                        let outcome = tokio::select! {
                             biased;
-                            _=watch.wait_for(|p|p.blocked.contains(&addr))=>(addr,hash,Instant::now()),
+                            _=watch.wait_for(|p|p.blocked.contains(&addr))=>Outcome::Done,
                             result=connection=>result,
-                        }
+                        };
+                        (addr, hash, outcome, punch)
                     });
                 }
             }
+            punches.clear();
             let candidate = tokio::select! {
+                _=t.pex.punch_ready.notified()=>{
+                    std::mem::swap(&mut punches,&mut t.pex.punches.lock());
+                    None
+                }
                 _=tokio::time::sleep_until(startup), if probing => {
                     probing = false;
                     self.try_fast_start(&t, known.len());
@@ -477,8 +706,10 @@ impl Native {
                     channels.spawn(async move {
                         let mut socket=mse::Stream::plain(pc);
                         let hello=peer::connect(&mut socket,hash,client.id,Some(id),job.store.layout.other_swarm().filter(|h|*h!=hash));
-                        if let Ok(Ok(ext))=timeout(Duration::from_secs(20),hello).await{
+                        if let Ok(ext)=job.diagnostics.transports[2].measure(Duration::from_secs(20),hello).await{
                             let _=peer::exchange(&client,job,socket,Endpoint::Rtc(id),ext,false).await;
+                        } else {
+                            job.diagnostics.handshake_failures.fetch_add(1, Ordering::Relaxed);
                         }
                     });
                     None
@@ -498,17 +729,21 @@ impl Native {
                     for addr in current {
                         let key=(addr,l.hash);
                         if known.len()<1024 && self.eligible(addr) && !policy.borrow().blocked.contains(&addr) && !known.contains_key(&key) {
-                            known.insert(key,Instant::now());
+                            known.insert(key,Candidate::new());
                             referred.insert(key);
                         }
                     }
                     None
                 },
                 Some(result)=tasks.join_next(), if !tasks.is_empty()=>{
-                    if let Ok((addr,hash,next))=result{
+                    if let Ok((addr,hash,outcome,punch))=result{
                         active.remove(&addr);
-                        if let Some(at) = known.get_mut(&(addr, hash)) {
-                            *at = if seed { Instant::now() + Duration::from_secs(180) } else { next };
+                        if outcome == Outcome::DialFailed && !punch && self.utp.is_some()
+                            && self.pex && !l.private && !policy.borrow().blocked.contains(&addr) {
+                            t.pex.rendezvous(addr);
+                        }
+                        if let Some(candidate) = known.get_mut(&(addr, hash)) {
+                            candidate.retry(outcome != Outcome::Done,t.progress.lock().finished());
                         }
                     }
                     None
@@ -521,8 +756,69 @@ impl Native {
                 && !policy.borrow().blocked.contains(&addr)
                 && known.len() < 1024
             {
-                known.entry((addr, hash)).or_insert_with(Instant::now);
+                known.entry((addr, hash)).or_insert_with(Candidate::new);
             }
         }
     }
+}
+
+#[tokio::test]
+async fn staggered_dials_keep_the_first_success() {
+    use std::future::pending;
+    assert_eq!(
+        race(HEAD_START, async { Ok(1) }, async {
+            panic!("unnecessary fallback")
+        })
+        .await
+        .unwrap(),
+        1
+    );
+    let fail = || async { bail!("refused") };
+    assert_eq!(
+        timeout(
+            Duration::from_millis(100),
+            race(HEAD_START, fail(), async { Ok(2) })
+        )
+        .await
+        .unwrap()
+        .unwrap(),
+        2
+    );
+    assert_eq!(
+        race(HEAD_START, pending(), async { Ok(3) }).await.unwrap(),
+        3
+    );
+    assert_eq!(
+        race(
+            HEAD_START,
+            async {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                Ok(4)
+            },
+            fail()
+        )
+        .await
+        .unwrap(),
+        4
+    );
+    assert!(race::<i32>(HEAD_START, fail(), fail()).await.is_err());
+}
+
+#[test]
+fn route_expiry_and_failure_backoff() {
+    let mut route = Route::new();
+    route.handshake(true, HEAD_START);
+    assert_eq!(route.preference(), Some((true, HEAD_START)));
+    route.learned -= Duration::from_secs(601);
+    assert_eq!(route.preference(), None);
+    let mut peer = Candidate::new();
+    for seconds in [3, 6, 12, 24, 48, 48] {
+        let before = Instant::now();
+        peer.retry(true, false);
+        assert!(peer.ready >= before + Duration::from_secs(seconds));
+        assert!(peer.ready <= Instant::now() + Duration::from_secs(seconds));
+    }
+    peer.retry(false, false);
+    assert_eq!(peer.failures, 0);
+    assert!(peer.ready <= Instant::now());
 }

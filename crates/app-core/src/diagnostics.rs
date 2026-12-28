@@ -23,8 +23,11 @@ pub fn tracker_failure(error: TrackerFailure, ru: bool) -> String {
 }
 
 pub fn diagnosis(s: &Status, a: &Activity, ru: bool) -> &'static str {
+    if s.queued {
+        return tr!(ru, "В очереди на загрузку", "Queued for download");
+    }
     if s.paused {
-        return tr!(ru, "Раздача на паузе", "Seeding paused");
+        return tr!(ru, "Торрент на паузе", "Torrent paused");
     }
     if s.error.is_some() {
         return tr!(
@@ -33,15 +36,14 @@ pub fn diagnosis(s: &Status, a: &Activity, ru: bool) -> &'static str {
             "Torrent error — see the queue"
         );
     }
+    if s.download_bps > 0 {
+        return tr!(ru, "Идёт загрузка данных", "Downloading data");
+    }
     if s.upload_bps > 0 {
         return tr!(ru, "Идёт отдача данных", "Uploading data");
     }
-    if s.progress_bytes == 0 {
-        return tr!(
-            ru,
-            "Нет проверенных данных для отдачи",
-            "No verified data to upload"
-        );
+    if !s.finished && s.peers > 0 {
+        return tr!(ru, "Ждём блоки от пиров", "Waiting for blocks from peers");
     }
     if a.read_errors > 0 && s.uploaded_bytes == 0 {
         return tr!(
@@ -145,4 +147,117 @@ pub fn diagnosis(s: &Status, a: &Activity, ru: bool) -> &'static str {
         "Слот открыт. Ожидаем запросы блоков",
         "Slot open. Waiting for block requests"
     )
+}
+
+pub fn bytes(n: u64, ru: bool) -> String {
+    if n == 0 {
+        return tr!(ru, "0 Б", "0 B").into();
+    }
+    let mut value = n as f64;
+    for unit in [
+        tr!(ru, "Б", "B"),
+        tr!(ru, "КиБ", "KiB"),
+        tr!(ru, "МиБ", "MiB"),
+        tr!(ru, "ГиБ", "GiB"),
+        tr!(ru, "ТиБ", "TiB"),
+    ] {
+        if value < 1024. || unit == tr!(ru, "ТиБ", "TiB") {
+            return format!("{value:.1} {unit}");
+        }
+        value /= 1024.;
+    }
+    unreachable!()
+}
+
+pub fn network_facts(a: &Activity, ru: bool) -> Vec<(&'static str, String)> {
+    let [wake, route] = a.network_restarts;
+    let mut rows = vec![
+        (
+            tr!(ru, "За сеанс", "This session"),
+            tf!(
+                ru,
+                "Входящих {} · Исходящих {} · Адресов сейчас {}",
+                "Incoming {} · Outgoing {} · Current addresses {}",
+                a.incoming,
+                a.outgoing,
+                a.candidates
+            ),
+        ),
+        (
+            tr!(ru, "Неудачи", "Failures"),
+            tf!(
+                ru,
+                "Подключение {} · BitTorrent {} · Чтение {}",
+                "Connect {} · BitTorrent {} · Read {}",
+                a.dial_failures,
+                a.handshake_failures,
+                a.read_errors
+            ),
+        ),
+        (
+            tr!(ru, "Запросы", "Requests"),
+            tf!(
+                ru,
+                "Ждут данные {} · Слотов открыто {} · Запросов {} · Отклонено {}",
+                "Waiting {} · Open slots {} · Requests {} · Rejected {}",
+                a.demand,
+                a.unchoked,
+                a.requests,
+                a.rejected
+            ),
+        ),
+        (
+            tr!(ru, "Перезапуски", "Restarts"),
+            if ru {
+                format!("После паузы {wake} · Смена сети {route}")
+            } else {
+                format!("After pause {wake} · Network change {route}")
+            },
+        ),
+    ];
+    let unit = tr!(ru, "с", "s");
+    let peers = tr!(ru, "Сейчас/всего", "Active/total");
+    for t in &a.transports {
+        let name = match t.transport {
+            "tcp" => "TCP",
+            "utp" => "µTP",
+            _ => "WebRTC",
+        };
+        rows.push((
+            name,
+            format!(
+                "{peers} {}/{} · ↓ {} ({}/{unit}) · ↑ {} ({}/{unit})",
+                t.active,
+                t.connections,
+                bytes(t.downloaded, ru),
+                bytes(t.download_bps, ru),
+                bytes(t.uploaded, ru),
+                bytes(t.upload_bps, ru)
+            ),
+        ));
+        if t.attempts > 0 {
+            let time = t.average_ms.map_or_else(
+                || "—".to_owned(),
+                |ms| format!("{ms} {}", tr!(ru, "мс", "ms")),
+            );
+            rows.push((
+                match t.transport {
+                    "tcp" => tr!(ru, "TCP · старт", "TCP dial"),
+                    "utp" => tr!(ru, "µTP · старт", "µTP dial"),
+                    _ => "WebRTC BT",
+                },
+                tf!(
+                    ru,
+                    "Попыток {} · Успех {} · Ошибок {} · Отмен {} · Среднее {}",
+                    "Attempts {} · Success {} · Failed {} · Cancelled {} · Average {}",
+                    t.attempts,
+                    t.successes,
+                    t.failures,
+                    t.cancelled,
+                    time
+                ),
+            ));
+        }
+    }
+    rows
 }

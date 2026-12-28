@@ -1,4 +1,4 @@
-//! A closed signaling source lets the TCP/uTP peer loop run without libdatachannel.
+//! A closed signaling source lets the TCP/uTP peer loop run without WebRTC.
 use super::*;
 
 pub(super) struct Peers {

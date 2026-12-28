@@ -1,5 +1,7 @@
 # What changes the TCP benchmark?
 
+> Historical results for the single-peer Rust ABI use the original binaries. Current `rust` and `rust-native` runs use native sessions. `rust-ram` uses a Python piece store. The `rust-prepared` and seed scan modes have been retired. Build Blood separately to include it.
+
 The measurements below use the same M3 Pro as the [baseline](README.md), one TCP pair, 32 KiB v1 pieces, a warmup, rotating case order and a full SHA-256 comparison on every transfer. Numbers are medians. Compare engines **within** a run. Loopback speeds varied substantially across runs.
 
 ## Reproduce
@@ -90,7 +92,7 @@ Reading a header and then receiving the block directly into its destination avoi
 | Rust → Rakshasa | 690.5 | 690.5 | 2.113 |
 | Rakshasa → Rust | 658.5 | 488.5 | 2.800 |
 
-The [Rust seed](../../crates/engine/src/wire.rs) in this run rechecked data per connection. The Rust receiver also verified each completed piece on the receiving thread and copied blocks from its message buffer. Rakshasa can read directly into a chunk and dispatch checks to a disk thread. See the [subsequent Rust measurements](README.md#rust-transfer-optimizations) for the effect of batching, parallel verification and preparing a reusable seed.
+The Rust seed in this run rechecked data per connection. The Rust receiver also verified each completed piece on the receiving thread and copied blocks from its message buffer. Rakshasa can read directly into a chunk and dispatch checks to a disk thread. See the [subsequent Rust measurements](README.md#rust-transfer-optimizations) for the effect of batching, parallel verification and preparing a reusable seed.
 
 ## Same-session comparison at 512 MiB
 

@@ -5,12 +5,6 @@ macro_rules! tr {
     };
 }
 
-macro_rules! tf {
-    ($ru:literal, $en:literal $(, $arg:expr)* $(,)?) => {
-        if crate::russian() { format!($ru $(, $arg)*) } else { format!($en $(, $arg)*) }
-    };
-}
-
 tokio::task_local! { static RUSSIAN: bool; }
 
 fn russian() -> bool {
@@ -30,7 +24,9 @@ use axum::{
 };
 use serde_json::{Value, json};
 use subtle::ConstantTimeEq;
-use tokio::{signal, time::timeout};
+use tokio::signal;
+#[cfg(test)]
+use tokio::time::timeout;
 use tower_http::services::ServeDir;
 use ztorrent_rust::Client;
 
@@ -142,13 +138,12 @@ async fn main() -> anyhow::Result<()> {
         .map(str::parse)
         .collect::<Result<Vec<_>, _>>()?;
     let client = Arc::new(
-        Client::builder()
+        ztorrent_app_core::client_builder(p.trackers, p.webrtc)
             .download_slots(extensions::download_slots())
             .listen(([0, 0, 0, 0], p.port).into())
             .utp(p.utp)
             .dht(p.dht)
             .dht_contacts(contacts)
-            .trackers(p.trackers)
             .peer_exchange(p.pex)
             .web_seeds(p.web_seeds)
             .download_dir(root.join("downloads"))
@@ -157,6 +152,14 @@ async fn main() -> anyhow::Result<()> {
             .await?,
     );
     p.apply(&root, &client)?;
+    let mut lookups = tokio::task::JoinSet::new();
+    for lookup in client.interrupted_magnets()? {
+        lookups.spawn(async move {
+            if let Err(e) = lookup.download(Duration::from_secs(120)).await {
+                eprintln!("Restoring magnet: {e}");
+            }
+        });
+    }
     let config = Arc::new(Config::new(&client, root, p));
     config.extensions.lock().await.restore(&client).await;
     let background = tokio::spawn(extensions::manager::Manager::background(
@@ -167,6 +170,7 @@ async fn main() -> anyhow::Result<()> {
     let result = axum::serve(listener, app(client.clone(), password, config.clone()))
         .with_graceful_shutdown(shutdown())
         .await;
+    lookups.shutdown().await;
     background.abort();
     let _ = background.await;
     config.extensions.lock().await.shutdown().await;

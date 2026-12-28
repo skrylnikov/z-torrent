@@ -75,7 +75,7 @@ impl Native {
                     "peer_slots_used":self.session_peer_limit-self.peer_slots.available_permits(),"event_stats":true,"storage":self.backend.info(),"read_ahead_bytes":self.read_ahead,"playback_bps":self.playback_bps,"rebuffer_ms":self.rebuffer_ms,"fast_resume":self.fast_resume,"memory":self.memory.stats(),"tcp_encryption":self.encryption,"upload_slots":self.upload_slots,"webrtc":self.webrtc_backend().is_some(),"webrtc_backend":self.webrtc_backend(),"ut_pex":self.pex,
                     "web_seeds":self.web.is_some(),"http_base":self.http.as_ref().map(|h|&h.base),"listen":self.listen,"announce_port":self.announce,"nat_pmp":self.mapping.as_ref().map(|m|m.status()),"dht":dht,
                     "limits":{"download_bps":self.down.rate(),"upload_bps":self.up.rate()}});
-                #[cfg(feature = "webrtc-rtc")]
+                #[cfg(feature = "webrtc")]
                 let info = {
                     let mut info = info;
                     if let Some(stats) = self.rtc.as_ref().and_then(rtc::Settings::window_stats) {

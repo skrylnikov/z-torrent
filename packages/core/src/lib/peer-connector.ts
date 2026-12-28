@@ -1,13 +1,20 @@
 import { addrToIPPort } from '../utils/addr-ip-port.js'
 
-import { Peer, type PeerConnection, type PeerSource } from './peer.js'
+import { Peer, type PeerSource } from './peer.js'
+import { TransportRoute, HEAD_START, type Transport } from './transport-route.js'
 import type { ZTorrentClient } from './torrent-types.js'
 
 const RECONNECT_WAIT = [1_000, 5_000, 15_000]
 
+const DIAL_TIMEOUT = 8000
+const ROUTE_TTL = 600_000
+const histories = new WeakMap<ZTorrentClient, Map<string, TransportRoute>>()
+
 export class PeerConnector {
   #queue: Peer[] = []
-  #pending = new Set<Peer>()
+  #pending = new Map<Peer, () => void>()
+  #routes: Map<string, TransportRoute>
+  #active = new Map<Peer, { at: number; bytes: number; slow: boolean; cancel?: () => void }>()
   #epoch = 0
 
   constructor(
@@ -16,23 +23,30 @@ export class PeerConnector {
       addr: string,
       type: string,
       source: PeerSource,
-      useV2: boolean
+      useV2: boolean,
+      retries: number
     ) => Peer | null,
-    private readonly debug: (...args: unknown[]) => void
-  ) {}
+    private readonly debug: (...args: unknown[]) => void,
+    private readonly register: (peer: Peer) => void
+  ) {
+    this.#routes = histories.get(client) ?? new Map<string, TransportRoute>()
+    histories.set(client, this.#routes)
+  }
 
   enqueue(peer: Peer): void {
     this.#queue.push(peer)
   }
 
   remove(peer: Peer): void {
-    this.#pending.delete(peer)
+    this.#pending.get(peer)?.()
   }
 
   reset(): void {
     this.#epoch++
     this.#queue.length = 0
-    this.#pending.clear()
+    for (const cancel of this.#pending.values()) cancel()
+    for (const state of this.#active.values()) state.cancel?.()
+    this.#active.clear()
   }
 
   get queued(): boolean {
@@ -45,76 +59,155 @@ export class PeerConnector {
 
   drain(capacity: number): void {
     if (!this.client.platform.connectPeer) return
-    while (this.#queue.length && this.#pending.size < capacity) this.#connect()
+    while (this.#queue.length && this.#pending.size < capacity) {
+      const peer = this.#queue.shift()!
+      if (!peer.destroyed) this.#dial(peer)
+    }
   }
 
-  #connect(): void {
-    const platform = this.client.platform
-
-    if (!platform.connectPeer) return
-
-    let peer = this.#queue.shift()
-    while (peer?.destroyed) peer = this.#queue.shift()
-    if (!peer) return
+  #dial(peer: Peer, probe?: Transport): void {
     const epoch = this.#epoch
+    const addr = peer.addr!
+    const [host, port] = addrToIPPort(addr)
+    const dual = this.client.utp && (probe != null || peer.type === Peer.TYPE_UTP_OUTGOING)
+    const route = this.#routes.get(addr)
+    const known = dual && route && performance.now() - route.learned < ROUTE_TTL ? route : undefined
+    const first = probe ?? known?.preference() ?? 'tcp'
+    const attempts = new Set<Peer>()
+    const previous = this.#active.get(peer)
+    const bytes = peer.wire?.downloaded
+    let fallback: Transport | undefined =
+      dual && !probe ? (first === 'tcp' ? 'utp' : 'tcp') : undefined
+    let timer: ReturnType<typeof setTimeout> | undefined
 
-    this.debug('%s connect attempt to %s', peer.type, peer.addr)
-
-    const parts = addrToIPPort(peer.addr!)
-    const type = this.client.utp && peer.type === Peer.TYPE_UTP_OUTGOING ? 'utp' : 'tcp'
-    let conn: PeerConnection | null
-    try {
-      conn = platform.connectPeer({ host: parts[0], port: parts[1] }, type, this.client)
-    } catch (error) {
-      peer.destroy(error as Error)
-      if (type === 'utp') this.addPeer(peer.addr!, 'tcp', peer.source!, peer.useV2)
-      return
+    const cancel = (): void => {
+      this.#pending.delete(peer)
+      if (previous) delete previous.cancel
+      clearTimeout(timer)
+      for (const candidate of attempts) {
+        attempts.delete(candidate)
+        candidate.destroy()
+      }
+    }
+    const next = (): void => {
+      if (fallback) {
+        clearTimeout(timer)
+        const type = fallback
+        fallback = undefined
+        attempt(type)
+      } else if (!attempts.size) {
+        cancel()
+        if (probe) return
+        peer.destroy()
+        this.#retry(peer, dual, epoch)
+      }
+    }
+    const attempt = (type: Transport): void => {
+      this.debug('%s connect attempt to %s', type, addr)
+      const start = performance.now()
+      const candidate = Peer._createOutgoingPeer(
+        addr,
+        peer.swarm!,
+        type === 'tcp' ? 'tcpOutgoing' : 'utpOutgoing',
+        peer.throttleGroups!,
+        peer.source,
+        { useV2: peer.useV2, connectTimeoutTcp: DIAL_TIMEOUT, connectTimeoutUtp: DIAL_TIMEOUT }
+      )
+      candidate.retries = peer.retries
+      attempts.add(candidate)
+      candidate.dialResult = (accepted) => {
+        if (!attempts.delete(candidate)) return
+        if (!accepted) {
+          if (known) known[type].failures = Math.min(4, known[type].failures + 1)
+          return next()
+        }
+        cancel()
+        if (probe && (peer.wire?.downloaded !== bytes || !this.#waiting(peer))) {
+          candidate.destroy(undefined, true)
+          return
+        }
+        this.#active.delete(peer)
+        peer.destroy(undefined, true)
+        this.register(candidate)
+        if (dual) {
+          const history = known ?? new TransportRoute()
+          history.success(type, performance.now() - start)
+          this.#routes.delete(addr)
+          if (this.#routes.size >= 1024) this.#routes.delete(this.#routes.keys().next().value!)
+          this.#routes.set(addr, history)
+          this.#active.set(candidate, { at: performance.now(), bytes: 0, slow: false })
+        }
+        candidate.once('disconnect', () => {
+          const state = this.#active.get(candidate)
+          if (dual && !state) return
+          state?.cancel?.()
+          this.#active.delete(candidate)
+          this.#retry(candidate, dual, epoch)
+        })
+      }
+      try {
+        const conn = this.client.platform.connectPeer!({ host, port }, type, this.client)
+        if (!conn) return candidate.destroy()
+        candidate.conn = conn
+        conn.once('error', (err) => candidate.destroy(err))
+        conn.once('close', () => candidate.destroy())
+        conn.once('connect', () => {
+          candidate._handshakeTimeout = Math.max(1, DIAL_TIMEOUT - (performance.now() - start))
+          candidate.onConnect()
+        })
+        candidate.startConnectTimeout()
+      } catch (error) {
+        candidate.destroy(error as Error)
+      }
     }
 
-    if (!conn) return peer.destroy()
-    this.#pending.add(peer)
-    peer.conn = conn
-
-    let connected = false
-    conn.once('connect', () => {
-      this.#pending.delete(peer)
-      connected = true
-      if (epoch === this.#epoch && !peer.destroyed) peer.onConnect()
-    })
-    conn.once('error', (err: Error) => {
-      peer.destroy(err)
-    })
-    peer.startConnectTimeout()
-
-    conn.once('close', () => {
-      if (!connected) peer.destroy()
-      if (epoch !== this.#epoch) return
-
-      if (!connected && peer.type === Peer.TYPE_UTP_OUTGOING) {
-        this.addPeer(peer.addr!, 'tcp', peer.source!, peer.useV2)
-        return
-      }
-
-      if (peer.retries >= RECONNECT_WAIT.length) {
-        this.debug('conn %s closed: retry limit reached', peer.addr)
-        return
-      }
-
-      const ms = RECONNECT_WAIT[peer.retries]
-      this.debug(
-        'conn %s closed: will re-add to queue in %sms (attempt %s)',
-        peer.addr,
-        ms,
-        peer.retries + 1
+    if (previous) previous.cancel = cancel
+    else this.#pending.set(peer, cancel)
+    if (fallback) {
+      const delay = Math.min(
+        HEAD_START,
+        Math.max(100, 2 * (known?.[first].handshake ?? HEAD_START))
       )
+      timer = setTimeout(next, delay)
+      timer.unref?.()
+    }
+    attempt(first)
+  }
 
-      const reconnectTimeout = setTimeout(() => {
-        if (epoch !== this.#epoch) return
-        const type = this.client.utp && peer.type === Peer.TYPE_UTP_OUTGOING ? 'utp' : 'tcp'
-        const newPeer = this.addPeer(peer.addr!, type, peer.source!, peer.useV2)
-        if (newPeer) newPeer.retries = peer.retries + 1
-      }, ms)
-      reconnectTimeout.unref?.()
-    })
+  #waiting(peer: Peer): boolean {
+    return (this.client.downloadLimit ?? -1) < 0 && !!peer.wire?.requests.length
+  }
+
+  review(now: number, retiring: ReadonlyMap<unknown, number>): void {
+    for (const [peer, state] of this.#active) {
+      const elapsed = now - state.at
+      if (elapsed < 3000 || !peer.wire) continue
+      const bytes = peer.wire.downloaded - state.bytes
+      state.bytes = peer.wire.downloaded
+      state.at = now
+      const route = this.#routes.get(peer.addr!)
+      if (!route || !this.client.utp || !this.#waiting(peer) || retiring.has(peer.wire)) {
+        state.slow = false
+        continue
+      }
+      const type = peer.type === 'tcpOutgoing' ? 'tcp' : 'utp'
+      const slow = route.sample(type, (bytes * 1000) / elapsed, state.slow)
+      if (slow && state.slow && !state.cancel && now - route.lastProbe >= 60000) {
+        route.lastProbe = now
+        this.#dial(peer, type === 'tcp' ? 'utp' : 'tcp')
+      }
+      state.slow = slow
+    }
+  }
+
+  #retry(peer: Peer, dual: boolean, epoch: number): void {
+    const ms = RECONNECT_WAIT[peer.retries]
+    if (ms === undefined || epoch !== this.#epoch) return
+    const timeout = setTimeout(() => {
+      if (epoch !== this.#epoch) return
+      const type = dual && this.client.utp ? 'utp' : 'tcp'
+      this.addPeer(peer.addr!, type, peer.source!, peer.useV2, peer.retries + 1)
+    }, ms)
+    timeout.unref?.()
   }
 }
