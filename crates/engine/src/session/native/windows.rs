@@ -97,9 +97,10 @@ mod tests {
         let mut data = [0; 8];
         file.read_exact_at(&mut data, 0)?;
         assert_eq!(&data, b"headtail");
-        assert!(info(&file).is_ok());
+        assert!(info(&file, false).is_ok());
         std::fs::hard_link(&path, &link)?;
-        assert!(info(&file).is_err());
+        assert!(info(&file, false).is_err());
+        assert!(info(&file, true).is_ok());
         drop(file);
         std::fs::remove_file(link)?;
         std::fs::remove_file(path)
