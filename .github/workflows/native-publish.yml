@@ -40,6 +40,4 @@ jobs:
           gh run download "$RUN" --pattern 'npm-*' --dir artifacts
           for dir in artifacts/npm-*; do (cd "$dir" && sha256sum -c SHA256SUMS); done
       - name: Publish platform packages before the loader
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: node bindings/node/publish.mjs artifacts

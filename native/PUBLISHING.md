@@ -28,7 +28,20 @@ python3 bindings/node/smoke.py
 python3 bindings/node/smoke.py --manager pnpm
 ```
 
-The packer writes a loader and a single platform tarball to `native/dist/npm`. The test serves those archives through a temporary loopback registry and uses the built Node adapter with JS-only dependencies removed. It verifies platform installation, a byte-for-byte TCP transfer and the error when optional packages are omitted. Test the complete Node package against a staging registry before a public release.
+The packer writes a loader and a single platform tarball to `native/dist/npm`. A temporary loopback registry serves those archives. The smoke test bundles the built native entry with its JS dependencies and checks platform installation, a byte-for-byte TCP transfer and the error when optional packages are omitted.
+
+### Publish from GitHub Actions
+
+The loader and all five platform packages trust `skrylnikov/z-torrent` and [native-publish.yml](../.github/workflows/native-publish.yml) through npm OIDC. The JS packages, including `@z-torrent/manifest`, use [release.yml](../.github/workflows/release.yml). Keep the workflow filenames aligned with the npm settings. Neither workflow needs a long-lived npm publish token.
+
+Select a successful Native npm packages run for the current `main` commit. If the branch has advanced, build again from the new commit. Supply the numeric run ID to the publish workflow.
+
+```sh
+gh run list --workflow native-packages.yml --branch main
+gh workflow run native-publish.yml --ref main -f build=RUN_ID
+```
+
+The workflow checks the source commit and archive checksums, then submits the platform packages followed by the loader. npm may take several minutes to serve the new versions. Verify all six registry SHA-512 digests against the build artifacts and run the [transfer example](../packages/node/docs/get-started.md) from a clean installation.
 
 For distribution, pin toolchains and dependencies, inventory third-party licenses and notices, and review signing and redistribution requirements. Test the deployment floor of **all** bundled libraries, including the Rust session library. Run tests on a clean runner without build paths. For Linux, test glibc and musl separately, declare `libc`, check shared library versions and use origin-relative paths. Windows needs a socket port first.
 
