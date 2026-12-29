@@ -78,13 +78,38 @@ test('private torrents preserve announce tiers when serialized', async () => {
   const { client, discoveries } = simulatedClient()
   const torrent = client.add(data)
   await waitForEvent(torrent, 'ready')
-  expect(discoveries[0]!.options.announce).toEqual([tiers[0]![0]])
+  const first = discoveries[0]!
+  expect(first.options.announce).toHaveLength(1)
+  expect(tiers[0]).toContain(first.options.announce![0])
+  first.events.emit('trackerError', new Error('first failed'))
+  expect(discoveries[1]!.options.announce).toEqual(
+    tiers[0]!.filter((url) => url !== first.options.announce![0])
+  )
+  discoveries[1]!.events.emit('trackerError', new Error('second failed'))
+  expect(discoveries[2]!.options.announce).toEqual(tiers[1])
   const encoded = (
     bencode.decode(Buffer.from(torrent.torrentFile!)) as { 'announce-list': Uint8Array[][] }
   )['announce-list']
   expect(
     encoded.map((tier: Uint8Array[]) => tier.map((url) => Buffer.from(url).toString()))
   ).toEqual(tiers)
+})
+
+test('public tracker failover keeps connected peers', async () => {
+  const { client, sockets, discoveries } = simulatedClient()
+  const announce = ['https://first.invalid', 'https://backup.invalid']
+  const torrent = client.add({
+    ...fixtures.leaves.parsedTorrent!,
+    announce,
+    announceList: announce.map((url) => [url]),
+  })
+  await waitForEvent(torrent, 'ready')
+  const first = discoveries[0]!
+  expect(first.options.announce).toEqual(announce.slice(0, 1))
+  first.events.emit('peer', '192.0.2.1:6881', 'tracker')
+  first.events.emit('trackerError', new Error('tracker failed'))
+  expect(discoveries[1]!.options.announce).toEqual(announce.slice(1))
+  expect(sockets[0]!.destroy).not.toHaveBeenCalled()
 })
 
 test('verified hybrid torrents discover both swarm IDs', async () => {

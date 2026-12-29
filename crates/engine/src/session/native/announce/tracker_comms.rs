@@ -409,7 +409,7 @@ impl TrackerComms {
             match addrs {
                 UdpTrackerResolveResult::One(addr) => {
                     match self
-                        .tracker_one_request_udp(addr, &client)
+                        .tracker_one_request_udp(addr, &client, &url)
                         .instrument(trace_span!("udp request", ?addr))
                         .await
                     {
@@ -426,9 +426,9 @@ impl TrackerComms {
                 }
                 UdpTrackerResolveResult::Two(v4, v6) => {
                     let (r4, r6) = tokio::join!(
-                        self.tracker_one_request_udp(v4.into(), &client)
+                        self.tracker_one_request_udp(v4.into(), &client, &url)
                             .instrument(trace_span!("udp request", addr=?v4)),
-                        self.tracker_one_request_udp(v6.into(), &client)
+                        self.tracker_one_request_udp(v6.into(), &client, &url)
                             .instrument(trace_span!("udp request", addr=?v6))
                     );
                     self.stats.report(
@@ -454,11 +454,13 @@ impl TrackerComms {
         &self,
         addr: SocketAddr,
         client: &UdpTrackerClient,
+        url: &Url,
     ) -> anyhow::Result<Duration> {
         use tracker_comms_udp::*;
 
         let stats = self.stats.get();
         let request = AnnounceFields {
+            url_data: url[url::Position::BeforePath..url::Position::AfterQuery].to_owned(),
             info_hash: self.info_hash,
             peer_id: self.peer_id,
             downloaded: stats.downloaded_bytes,

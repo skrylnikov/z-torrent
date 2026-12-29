@@ -73,7 +73,7 @@ impl Native {
     pub(super) async fn add(
         self: &Arc<Self>,
         raw: Vec<u8>,
-        opts: Options,
+        mut opts: Options,
         overwrite: bool,
         created: bool,
         previous: Option<[u64; 2]>,
@@ -163,6 +163,9 @@ impl Native {
         let id = opts
             .reserved_id
             .unwrap_or_else(|| self.next_id.fetch_add(1, Ordering::Relaxed));
+        if store.layout.private {
+            opts.peers.clear();
+        }
         let mut torrent = Torrent::new(
             id,
             raw,

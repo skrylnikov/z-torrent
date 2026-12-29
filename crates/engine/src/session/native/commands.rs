@@ -28,6 +28,10 @@ impl Native {
                 let t = self.torrent(id)?;
                 let add = matches!(cmd, Command::AddPeer { .. });
                 ensure!(
+                    !add || !t.store.layout.private,
+                    "private torrents only accept tracker peers"
+                );
+                ensure!(
                     self.eligible(addr),
                     "invalid IP peer or disabled IP transport"
                 );

@@ -239,7 +239,7 @@ impl<'a> From<&'a [u8]> for TorrentSource<'a> {
 /// Per-download settings.
 #[derive(Default, Debug, Clone)]
 pub struct AddOptions {
-    /// Initial peer endpoints, also used to resolve magnets.
+    /// Initial peers for magnet lookup and public transfers. Ignored once private metadata is known.
     pub peers: Vec<SocketAddr>,
     /// Start paused after metadata is available.
     pub paused: bool,
@@ -1018,7 +1018,7 @@ impl Torrent {
         Ok(())
     }
 
-    /// Connect to a manually supplied peer.
+    /// Connect to a manually supplied peer on a public torrent.
     pub async fn add_peer(&self, addr: SocketAddr) -> Result<()> {
         self.control(Command::AddPeer { id: self.id, addr }).await
     }

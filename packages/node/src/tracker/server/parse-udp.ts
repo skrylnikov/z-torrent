@@ -20,6 +20,7 @@ interface ParsedParams {
   numwant?: number
   port?: number | undefined
   addr?: string | undefined
+  urlData?: string
   compact?: number
 }
 
@@ -63,6 +64,17 @@ export function parseUdpRequest(msg: Uint8Array | Buffer, rinfo: RemoteInfo): Pa
     params.port = bufferMsg.readUInt16BE(96) || rinfo.port
     params.addr = `${params.ip}:${params.port}`
     params.compact = 1
+    const chunks: Uint8Array[] = []
+    for (let i = 98; i < msg.length;) {
+      const type = msg[i++]
+      if (type === 0) break
+      if (type === 1) continue
+      const length = msg[i++]
+      if (length === undefined || i + length > msg.length) throw new Error('Invalid UDP option')
+      if (type === 2) chunks.push(msg.subarray(i, i + length))
+      i += length
+    }
+    if (chunks.length) params.urlData = Buffer.concat(chunks).toString('utf8')
   } else if (params.action === common.ACTIONS.SCRAPE) {
     if ((bufferMsg.length - 16) % 20 !== 0) throw new Error('invalid scrape message')
     params.info_hash = []

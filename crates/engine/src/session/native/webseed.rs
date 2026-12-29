@@ -212,12 +212,16 @@ impl Client {
         let mut ranges = Vec::new();
         let size = layout.len(lease.i);
         layout.ranges(lease.i * layout.piece, size, |file, offset, range| {
-            ranges.push((file, offset as usize, range.len()));
+            ranges.push((file, offset as usize, range));
             Ok(())
         })?;
         let mut data = lease.buffer.take().unwrap();
-        let mut cursor = 0;
-        for (file, start, len) in ranges {
+        if !layout.padding.is_empty() {
+            data.fill(0);
+        }
+        for (file, start, range) in ranges {
+            let mut cursor = range.start;
+            let len = range.len();
             let end = start + len - 1;
             let total = layout.files[file].length;
             let url = file_url(&layout.web_seeds[index], layout, file);
@@ -262,7 +266,6 @@ impl Client {
             }
             ensure!(left == 0, "truncated web seed body");
         }
-        ensure!(cursor == size, "short web seed piece");
         tokio::task::spawn_blocking(move || lease.commit(&data).map(|_| ())).await?
     }
 }

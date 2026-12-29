@@ -124,6 +124,8 @@ pub(super) struct Torrent {
     pub playback_demands: AtomicUsize,
     pub pex: pex::Swarm,
     pub contested: Notify,
+    pub tracker_changed: Notify,
+    pub tracker_epoch: tokio::sync::watch::Sender<()>,
     pub reports: Mutex<HashMap<url::Url, api::TrackerState>>,
     pub candidates: AtomicUsize,
     #[cfg(feature = "bench")]
@@ -271,6 +273,8 @@ impl Torrent {
             pex: pex::Swarm::default(),
             contested: Notify::new(),
             reports: Default::default(),
+            tracker_changed: Notify::new(),
+            tracker_epoch: tokio::sync::watch::channel(()).0,
             diagnostics: Default::default(),
             candidates: AtomicUsize::new(0),
             #[cfg(feature = "bench")]
@@ -845,6 +849,7 @@ pub(super) struct TrackerStats(pub Arc<Torrent>);
 impl TorrentStatsProvider for TrackerStats {
     fn report(&self, url: &url::Url, success: api::TrackerState) {
         self.0.reports.lock().insert(url.clone(), success);
+        self.0.tracker_changed.notify_one();
     }
     fn get(&self) -> TrackerCommsStats {
         TrackerCommsStats {

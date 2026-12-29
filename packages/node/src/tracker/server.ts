@@ -61,6 +61,7 @@ interface RequestParams {
   ip?: string | undefined
   type?: 'http' | 'udp' | 'ws'
   transactionId?: number
+  urlData?: string
   connectionId?: Uint8Array
   socket?: WebSocketWithExtra
   httpReq?: IncomingMessage

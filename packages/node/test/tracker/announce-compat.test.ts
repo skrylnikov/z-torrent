@@ -3,8 +3,10 @@ import { EventEmitter } from 'node:events'
 import bencode from 'bencode'
 import { expect, test } from 'vitest'
 
-import { HTTPTracker } from '../../src/tracker/client/http-tracker.js'
 import { CONNECTION_ID } from '@z-torrent/core/tracker/common'
+
+import { HTTPTracker } from '../../src/tracker/client/http-tracker.js'
+import { urlDataOptions } from '../../src/tracker/client/udp-tracker.js'
 import { parseUdpRequest } from '../../src/tracker/server/parse-udp.js'
 
 test('UDP announce preserves large counters and explicit IPv4 address', () => {
@@ -24,6 +26,21 @@ test('UDP announce preserves large counters and explicit IPv4 address', () => {
     uploaded: 2 ** 44 + 7,
     addr: '192.0.2.1:6881',
   })
+})
+
+test('BEP 41 preserves encoded URLData across options and rejects truncated fields', () => {
+  const url = new URL('udp://tracker.invalid:80/' + 'a'.repeat(254) + '?key=a%2Fb#ignored')
+  const header = Buffer.alloc(98)
+  header.set(CONNECTION_ID)
+  header.writeUInt32BE(1, 8)
+  const packet = Buffer.concat([header, Buffer.from([1, 8, 1, 9]), ...urlDataOptions(url)])
+  const source = { address: '127.0.0.1', port: 1234, family: 'IPv4', size: packet.length } as const
+  expect(packet.subarray(102, 104)).toEqual(Buffer.from([2, 255]))
+  expect(parseUdpRequest(packet, source).urlData).toBe(url.pathname + url.search)
+  expect(() => parseUdpRequest(packet.subarray(0, -1), source)).toThrow('Invalid UDP option')
+  expect(
+    parseUdpRequest(Buffer.concat([header, Buffer.from([0, 2])]), source).urlData
+  ).toBeUndefined()
 })
 
 test('noncompact HTTP announces decode IP bytes for both families', () => {

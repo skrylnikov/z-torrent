@@ -48,7 +48,7 @@ impl BenchWriter {
             Ok("grouped") => Self::Grouped,
             Ok("pwritev") => Self::Vectored,
             Ok(mode @ ("reserved" | "mapped" | "window")) => {
-                if overwrite || layout.files.len() != 1 {
+                if overwrite || !layout.padding.is_empty() || layout.files.len() != 1 {
                     return Ok(Self::Ordinary);
                 }
                 let window = match mode {
@@ -75,6 +75,8 @@ pub(super) struct Layout {
     pub name: String,
     pub private: bool,
     pub trackers: Vec<String>,
+    pub tiers: Vec<std::ops::Range<usize>>,
+    pub padding: Vec<std::ops::Range<usize>>,
     pub web_seeds: Vec<url::Url>,
     pub files: Vec<Entry>,
     pub base: PathBuf,
@@ -137,6 +139,7 @@ impl Layout {
         let info = field(raw, b"info").context("invalid torrent")?;
         let name = component(blob(info, b"name").context("missing name")?)?.to_owned();
         let mut folder = root.to_owned();
+        let mut padding = Vec::new();
         let (files, piece, size, hash, hashes, v2) =
             if field(info, b"meta version").is_some() || field(info, b"file tree").is_some() {
                 let tree = v2::Tree::parse(info)?;
@@ -161,6 +164,12 @@ impl Layout {
                     let mut offset = 0;
                     let mut seen = HashSet::new();
                     list(raw, |f| {
+                        let length = int(f, b"length").context("missing length")?;
+                        if blob(f, b"attr").is_some_and(|attr| attr.contains(&b'p')) {
+                            padding.push(offset..offset + length);
+                            offset += length;
+                            return Ok(());
+                        }
                         let mut path = PathBuf::new();
                         list(field(f, b"path").context("missing path")?, |mut part| {
                             path.push(component(string(&mut part).context("invalid path")?)?);
@@ -170,7 +179,6 @@ impl Layout {
                             !path.as_os_str().is_empty() && seen.insert(path.clone()),
                             "invalid or duplicate path"
                         );
-                        let length = int(f, b"length").context("missing length")?;
                         files.push(Entry {
                             path,
                             length,
@@ -186,6 +194,7 @@ impl Layout {
                         offset: 0,
                     });
                 }
+                ensure!(!files.is_empty(), "no payload files");
                 let hashes = m
                     .hashes
                     .context("expected v1 hashes")?
@@ -195,7 +204,8 @@ impl Layout {
                 (files, m.piece, m.size, Id20::new(m.swarm), hashes, None)
             };
         let mut trackers = Vec::new();
-        let mut push = |b: &[u8]| {
+        let mut tiers = Vec::new();
+        let push = |trackers: &mut Vec<String>, b: &[u8]| {
             if let Ok(url) = std::str::from_utf8(b)
                 && trackers.len() < 64
                 && !trackers.iter().any(|u| u == url)
@@ -203,20 +213,26 @@ impl Layout {
                 trackers.push(url.to_owned());
             }
         };
-        if let Some(url) = blob(raw, b"announce") {
-            push(url);
-        }
-        if let Some(tiers) = field(raw, b"announce-list") {
-            list(tiers, |tier| {
+        if let Some(listed) = field(raw, b"announce-list") {
+            list(listed, |tier| {
+                let start = trackers.len();
                 list(tier, |mut value| {
                     if let Some(url) = string(&mut value) {
-                        push(url);
+                        push(&mut trackers, url);
                     }
                     Ok(())
-                })
+                })?;
+                if start < trackers.len() {
+                    tiers.push(start..trackers.len());
+                }
+                Ok(())
             })?;
+        } else if let Some(url) = blob(raw, b"announce") {
+            push(&mut trackers, url);
         }
         Ok(Self {
+            tiers,
+            padding,
             hash,
             name,
             files,
@@ -317,6 +333,20 @@ impl Layout {
             }
             return v2::padded_sha1(data, self.wire_len(i)) == self.hashes[i];
         }
+        let start = i * self.piece;
+        let end = start + data.len();
+        let first = self.padding.partition_point(|p| p.end <= start);
+        for pad in &self.padding[first..] {
+            if pad.start >= end {
+                break;
+            }
+            if data[pad.start.saturating_sub(start)..pad.end.min(end) - start]
+                .iter()
+                .any(|&b| b != 0)
+            {
+                return false;
+            }
+        }
         Sha1::digest(data)[..] == self.hashes[i]
     }
     pub fn inspect(&self) -> Value {
@@ -333,15 +363,15 @@ impl Layout {
         let mut i = self
             .files
             .partition_point(|f| f.offset + f.length <= offset);
-        let mut done = 0;
-        while done < len {
-            let f = &self.files[i];
-            let local = offset + done - f.offset;
-            let end = len.min(done + f.length - local);
-            if end > done {
-                visit(i, local as u64, done..end)?;
+        while let Some(f) = self.files.get(i) {
+            if f.offset >= offset + len {
+                break;
             }
-            done = end;
+            let start = f.offset.saturating_sub(offset);
+            let end = len.min(f.offset + f.length - offset);
+            if end > start {
+                visit(i, offset.saturating_sub(f.offset) as u64, start..end)?;
+            }
             i += 1;
         }
         Ok(())
@@ -479,6 +509,9 @@ impl Store {
         if let Some(chunks) = &self.chunks {
             return chunks.read(&self.layout, offset, buf);
         }
+        if !self.layout.padding.is_empty() {
+            buf.fill(0);
+        }
         self.layout.ranges(offset, buf.len(), |i, pos, range| {
             self.files[i].read_exact_at(&mut buf[range], pos)
         })
@@ -500,7 +533,10 @@ impl Store {
 
     #[cfg(feature = "bench")]
     pub fn write_run(&self, mut offset: usize, bufs: &mut [IoSlice<'_>]) -> io::Result<()> {
-        if matches!(self.writer, BenchWriter::Vectored) && bufs.len() > 1 {
+        if self.layout.padding.is_empty()
+            && matches!(self.writer, BenchWriter::Vectored)
+            && bufs.len() > 1
+        {
             let i = self
                 .layout
                 .files

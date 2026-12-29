@@ -223,6 +223,7 @@ impl Tracker {
     fn report(&self, url: &Url, state: api::TrackerState) {
         if let Some(t) = &self.torrent {
             t.reports.lock().insert(url.clone(), state);
+            t.tracker_changed.notify_one();
         }
     }
 

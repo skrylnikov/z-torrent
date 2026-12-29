@@ -10,6 +10,16 @@ import * as common from '@z-torrent/core/tracker/common'
 import { Tracker, type TrackerClientContext } from '@z-torrent/core/tracker'
 import { arrayRemove, compact2stringMulti } from '@z-torrent/core/utils'
 
+export function urlDataOptions(url: URL): Uint8Array[] {
+  const data = new TextEncoder().encode(url.pathname + url.search)
+  const options: Uint8Array[] = []
+  for (let i = 0; i < data.length; i += 255) {
+    const chunk = data.subarray(i, i + 255)
+    options.push(Uint8Array.of(2, chunk.length), chunk)
+  }
+  return options
+}
+
 const debug = Debug('@z-torrent/node:tracker:udp-tracker')
 const requireModule = createRequire(import.meta.url)
 
@@ -235,6 +245,7 @@ export class UDPTracker extends Tracker {
           common.toUInt32(0),
           common.toUInt32(opts.numwant || 0),
           toUInt16(this.client.port),
+          ...urlDataOptions(new URL(this.announceUrl)),
         ]),
         relay
       )

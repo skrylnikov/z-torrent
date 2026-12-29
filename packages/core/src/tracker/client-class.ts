@@ -242,7 +242,9 @@ export function createTrackerClient(
           return announceUrl
         })
         .map((announceUrl: string) =>
-          announceUrl.endsWith('/') ? announceUrl.slice(0, -1) : announceUrl
+          !/^udp:/i.test(announceUrl) && announceUrl.endsWith('/')
+            ? announceUrl.slice(0, -1)
+            : announceUrl
         )
       announce = Array.from(new Set(announce))
 

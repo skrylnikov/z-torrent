@@ -7,6 +7,7 @@ import type { Torrent } from './torrent.js'
 const USER_AGENT = 'Z-Torrent/2.8.5 (https://github.com/webtorrent/webtorrent)'
 
 export class TorrentDiscovery {
+  #order?: string[]
   #index = 0
   #failures = 0
   #trackerCount = 0
@@ -42,16 +43,35 @@ export class TorrentDiscovery {
         ? arr2hex(torrent.infoHashV2Buffer.subarray(0, 20))
         : undefined
 
-    const trackers =
-      torrent.private && torrent.client.platform.isBrowser
-        ? torrent.announce?.filter((url) => /^wss?:\/\//i.test(url))
-        : torrent.announce
+    const urls = torrent.announce ?? []
+    const tiers = torrent.announceList
+    const mixed =
+      urls.some((url) => /^wss?:/i.test(url)) && urls.some((url) => !/^wss?:/i.test(url))
+    const rotate =
+      torrent.private || (tiers?.length && (!mixed || torrent.client.platform.isBrowser))
+    if (rotate && !this.#order) {
+      const remaining = new Set(urls)
+      const ordered: string[] = []
+      for (const tier of tiers ?? []) {
+        const members = tier.filter((url) => remaining.delete(url))
+        for (let i = members.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1))
+          const tmp = members[i]!
+          members[i] = members[j]!
+          members[j] = tmp
+        }
+        for (const url of members) ordered.push(url)
+      }
+      for (const url of remaining) ordered.push(url)
+      this.#order = torrent.client.platform.isBrowser
+        ? ordered.filter((url) => /^wss?:\/\//i.test(url))
+        : ordered
+    }
+    const trackers = this.#order?.slice(this.#index, this.#index + 1) ?? torrent.announce
     const discovery = torrent.client.platform.createDiscovery({
       infoHash: torrent.infoHash,
       ...(v2Trunc ? { infoHashV2Truncated: v2Trunc } : {}),
-      ...(trackers
-        ? { announce: torrent.private ? trackers.slice(this.#index, this.#index + 1) : trackers }
-        : {}),
+      ...(trackers ? { announce: trackers } : {}),
       peerId: torrent.client.peerId,
       dht: torrent.private ? false : (torrent.client.dht ?? false),
       ...(trackerOpts !== undefined ? { tracker: trackerOpts } : {}),
@@ -62,7 +82,7 @@ export class TorrentDiscovery {
         : {}),
     })
 
-    this.#trackerCount = torrent.private ? (trackers?.length ?? 0) : 0
+    this.#trackerCount = this.#order?.length ?? 0
     return discovery
   }
 

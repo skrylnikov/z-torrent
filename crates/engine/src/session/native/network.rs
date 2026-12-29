@@ -262,6 +262,21 @@ impl Native {
         result
     }
 
+    fn ip_tracker(&self, url: &Url) -> bool {
+        (matches!(url.scheme(), "http" | "https")
+            || (url.scheme() == "udp" && url.port().is_some()))
+            && match url.host() {
+                Some(url::Host::Ipv4(ip)) => {
+                    !self.public_trackers_only || ports::external(ip.into())
+                }
+                Some(url::Host::Ipv6(ip)) => {
+                    !self.public_trackers_only || ports::external(ip.into())
+                }
+                Some(url::Host::Domain(_)) => true,
+                None => false,
+            }
+    }
+
     fn sources(
         &self,
         hash: Id20,
@@ -294,16 +309,7 @@ impl Native {
                 .iter()
                 .take(64)
                 .filter_map(|s| Url::parse(s).ok())
-                .filter(|url| matches!(url.scheme(), "http" | "https" | "udp"))
-                .filter(|url| {
-                    !self.public_trackers_only
-                        || match url.host() {
-                            Some(url::Host::Ipv4(ip)) => ports::external(ip.into()),
-                            Some(url::Host::Ipv6(ip)) => ports::external(ip.into()),
-                            Some(url::Host::Domain(_)) => true,
-                            None => false,
-                        }
-                })
+                .filter(|url| self.ip_tracker(url))
                 .collect();
             if let Some(s) = TrackerComms::start(
                 hash,
@@ -526,9 +532,11 @@ impl Native {
                     return;
                 };
                 let mut policy = t.addresses.subscribe();
+                let mut epoch = t.tracker_epoch.subscribe();
                 tokio::select! {
                     biased;
                     _=network.changed()=>(),
+                    _=epoch.changed()=>(),
                     _=token.cancelled()=>(),
                     _=policy.wait_for(|p|p.blocked.contains(&addr))=>(),
                     _=peer::exchange(&client,t,socket,Endpoint::Ip(addr),(hash,ext),false)=>(),
@@ -589,10 +597,33 @@ impl Native {
     async fn manage(self: &Arc<Self>, t: Arc<Torrent>) {
         let l = &t.store.layout;
         t.reports.lock().clear();
+        use rand::seq::SliceRandom;
+        let mut urls = l.trackers.clone();
+        for tier in &l.tiers {
+            urls[tier.clone()].shuffle(&mut rand::rng());
+        }
+        urls.retain(|s| {
+            Url::parse(s).is_ok_and(|url| {
+                url.host().is_some()
+                    && match url.scheme() {
+                        "ws" | "wss" => self.webrtc_backend().is_some() && s.len() <= 4096,
+                        _ => self.trackers.is_some() && self.ip_tracker(&url),
+                    }
+            })
+        });
+        // Public WebTorrent signaling has its own fallback timer alongside IP discovery.
+        let ws = urls
+            .iter()
+            .filter(|s| s.starts_with("ws:") || s.starts_with("wss:"))
+            .count();
+        let rotate = urls.len() > 1 && (l.private || ws == 0 || ws == urls.len());
+        let mut index = 0;
+        let mut failures = 0;
+        let selected = |i: usize| if rotate { &urls[i..=i] } else { &urls[..] };
         let hashes: Vec<_> = std::iter::once(l.hash).chain(l.other_swarm()).collect();
         let mut policy = t.addresses.subscribe();
-        let mut source = self.discover(&hashes, &[], &l.trackers, Some(t.clone()));
-        let mut rtc = signaling::Peers::new(self, &hashes, &l.trackers, Some(t.clone()));
+        let mut source = self.discover(&hashes, &[], selected(index), Some(t.clone()));
+        let mut rtc = signaling::Peers::new(self, &hashes, selected(index), Some(t.clone()));
         let mut channels = tokio::task::JoinSet::new();
         if let Some(web) = &self.web {
             web.start(&mut channels, self, t.clone());
@@ -717,6 +748,36 @@ impl Native {
             }
             punches.clear();
             let candidate = tokio::select! {
+                _=t.tracker_changed.notified(), if rotate => {
+                    let url = Url::parse(&urls[index]).unwrap();
+                    let state = t.reports.lock().get(&url).copied();
+                    if !matches!(state, Some(api::TrackerState::Failed(_))) {
+                        failures = 0;
+                        continue;
+                    }
+                    failures += 1;
+                    // Let the active tracker's retry timer pace the next pass.
+                    if failures == urls.len() {
+                        failures = 0;
+                        continue;
+                    }
+                    if l.private {
+                        t.tracker_epoch.send_replace(());
+                        tasks.shutdown().await;
+                        channels.shutdown().await;
+                        known.clear();
+                        active.clear();
+                        tried.clear();
+                        if let Some(web) = &self.web {
+                            web.start(&mut channels, self, t.clone());
+                        }
+                    }
+                    index = (index + 1) % urls.len();
+                    t.reports.lock().remove(&Url::parse(&urls[index]).unwrap());
+                    source = self.discover(&hashes, &[], selected(index), Some(t.clone()));
+                    rtc = signaling::Peers::new(self, &hashes, selected(index), Some(t.clone()));
+                    None
+                }
                 _=t.pex.punch_ready.notified()=>{
                     std::mem::swap(&mut punches,&mut t.pex.punches.lock());
                     None

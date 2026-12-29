@@ -43,6 +43,7 @@ pub struct AnnounceFields {
     pub event: u32,
     pub key: u32,
     pub port: u16,
+    pub url_data: String,
 }
 
 #[derive(Debug)]
@@ -94,6 +95,10 @@ impl Request {
                 w.extend_from_slice(&fields.key.to_be_bytes())?;
                 w.extend_from_slice(&(-1i32).to_be_bytes())?; // num want -1
                 w.extend_from_slice(&fields.port.to_be_bytes())?;
+                for chunk in fields.url_data.as_bytes().chunks(255) {
+                    w.extend_from_slice(&[2, chunk.len() as u8])?;
+                    w.extend_from_slice(chunk)?;
+                }
             }
         }
         Ok(w.offset)
@@ -357,7 +362,7 @@ impl UdpTrackerClient {
         let (tx, rx) = tokio::sync::oneshot::channel();
         let tid_g = self.reserve_transaction_id(tx)?;
 
-        let mut write_buf = [0u8; 1024];
+        let mut write_buf = [0u8; 4352];
         let len = request.serialize(tid_g.tid, &mut write_buf)?;
         self.state
             .sock
@@ -419,7 +424,30 @@ impl UdpTrackerClient {
 
 #[cfg(test)]
 mod tests {
-    use super::Response;
+    use super::*;
+    #[test]
+    fn announce_url_data() {
+        let request = Request::Announce(
+            1,
+            AnnounceFields {
+                info_hash: Id20::new([1; 20]),
+                peer_id: Id20::new([2; 20]),
+                downloaded: 0,
+                left: 1,
+                uploaded: 0,
+                event: EVENT_STARTED,
+                key: 1,
+                port: 6881,
+                url_data: format!("/{}?a=b", "a".repeat(254)),
+            },
+        );
+        let mut buf = [0; 512];
+        let n = request.serialize(2, &mut buf).unwrap();
+        assert_eq!(&buf[98..101], &[2, 255, b'/']);
+        assert_eq!(&buf[355..n], b"\x02\x04?a=b");
+        assert!(request.serialize(2, &mut buf[..n - 1]).is_err());
+    }
+
     #[test]
     fn test_parse_announce() {
         let b = include_bytes!("udp-tracker-announce-response.bin");

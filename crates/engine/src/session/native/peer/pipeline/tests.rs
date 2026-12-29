@@ -26,6 +26,8 @@ fn test_torrent(mode: storage::BenchWriter) -> Arc<Torrent> {
         name: "test".into(),
         private: true,
         trackers: Vec::new(),
+        tiers: Vec::new(),
+        padding: Vec::new(),
         web_seeds: Vec::new(),
         files: [(0, 13), (13, 0), (13, 9)]
             .into_iter()

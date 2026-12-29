@@ -98,6 +98,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
   declare peerAddresses?: string[]
   #instanceDebugId: string
   client: ZTorrentClient
+  declare announceList?: string[][]
   announce?: string[] | undefined
   urlList?: string[] | undefined
   path: string | null
@@ -503,7 +504,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     const switchTracker = (): boolean => {
       if (this.destroyed || this.discovery !== discovery || !this.#discoveryPlan.advance())
         return false
-      this.#retireDiscovery()
+      this.#retireDiscovery(!!this.private)
       this.#startDiscovery()
       return true
     }

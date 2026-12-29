@@ -745,3 +745,114 @@ async fn public_tracker_policy_blocks_local_addresses() -> Result<(), Error> {
     );
     client.shutdown().await
 }
+
+#[tokio::test]
+async fn private_tracker_failover() -> Result<(), Error> {
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+    let dir = Sandbox::new();
+    let first = TcpListener::bind("127.0.0.1:0").await?;
+    let backup = TcpListener::bind("127.0.0.1:0").await?;
+    let ignored = TcpListener::bind("127.0.0.1:0").await?;
+    let url = |listener: &TcpListener| {
+        let s = format!("http://{}/announce", listener.local_addr().unwrap());
+        format!("{}:{s}", s.len())
+    };
+    let raw = format!(
+        "d8:announce{}13:announce-listll{}el{}ee4:infod6:lengthi1e4:name1:x12:piece lengthi16384e6:pieces20:abcdefghijklmnopqrst7:privatei1eee",
+        url(&ignored),
+        url(&first),
+        url(&backup)
+    );
+    let client = dir.client("root").trackers(true).build().await?;
+    let job = client.add(raw.as_bytes()).await?;
+    let (mut socket, _) = timeout(Duration::from_secs(3), first.accept()).await??;
+    assert!(socket.read(&mut [0; 2048]).await? > 0);
+    for listener in [&backup, &ignored] {
+        assert!(
+            timeout(Duration::from_millis(150), listener.accept())
+                .await
+                .is_err()
+        );
+    }
+    let peer = TcpListener::bind("127.0.0.1:0").await?;
+    assert!(job.add_peer(peer.local_addr()?).await.is_err());
+    let mut response =
+        b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nd8:intervali1e5:peers6:\x7f\x00\x00\x01"
+            .to_vec();
+    response.extend_from_slice(&peer.local_addr()?.port().to_be_bytes());
+    response.push(b'e');
+    socket.write_all(&response).await?;
+    drop(socket);
+    let (mut old, _) = timeout(Duration::from_secs(3), peer.accept()).await??;
+    let mut hello = [0; 68];
+    old.read_exact(&mut hello).await?;
+    hello[48..].fill(42);
+    old.write_all(&hello).await?;
+    let (mut socket, _) = timeout(Duration::from_secs(3), first.accept()).await??;
+    assert!(socket.read(&mut [0; 2048]).await? > 0);
+    socket
+        .write_all(b"HTTP/1.1 503 Failed\r\nContent-Length: 0\r\n\r\n")
+        .await?;
+    let (mut next, _) = timeout(Duration::from_secs(3), backup.accept()).await??;
+    assert!(next.read(&mut [0; 2048]).await? > 0);
+    timeout(Duration::from_secs(2), old.read_to_end(&mut Vec::new())).await??;
+    next.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nd8:intervali600e5:peers0:e")
+        .await?;
+    drop(next);
+    timeout(Duration::from_secs(3), async {
+        while job.activity().unwrap().trackers[1] != ztorrent_rust::TrackerState::Success {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await?;
+    client.shutdown().await
+}
+
+#[tokio::test]
+async fn v1_padding_is_virtual_on_disk() -> Result<(), Error> {
+    use sha1::{Digest, Sha1};
+    let dir = Sandbox::new();
+    let client = dir.client("root").build().await?;
+    let root = dir.0.join("root/set");
+    fs::create_dir_all(&root)?;
+    fs::write(root.join("a"), b"a")?;
+    fs::write(root.join("b"), b"b")?;
+    let pad = "d4:attr1:p6:lengthi3e4:pathl4:.pad1:3ee";
+    let mut raw = format!("d4:infod5:filesld6:lengthi1e4:pathl1:aee{pad}d6:lengthi1e4:pathl1:bee{pad}e4:name3:set12:piece lengthi4e6:pieces40:").into_bytes();
+    for data in [b"a\0\0\0", b"b\0\0\0"] {
+        raw.extend_from_slice(&Sha1::digest(data));
+    }
+    raw.extend_from_slice(b"ee");
+    let job = client
+        .add_with(
+            raw.as_slice(),
+            AddOptions {
+                overwrite: true,
+                ..Default::default()
+            },
+        )
+        .await?;
+    timeout(Duration::from_secs(2), job.wait()).await??;
+    assert_eq!(job.files()?.len(), 2);
+    assert_eq!(job.read(1, 0, 1).await?, b"b");
+    assert!(!root.join(".pad").exists());
+    let target = dir.client("target").build().await?;
+    let copy = target
+        .add_with(
+            raw.as_slice(),
+            AddOptions {
+                peers: vec![client.local_addr()],
+                ..Default::default()
+            },
+        )
+        .await?;
+    timeout(Duration::from_secs(5), copy.wait()).await??;
+    assert_eq!(fs::read(dir.0.join("target/set/a"))?, b"a");
+    assert_eq!(fs::read(dir.0.join("target/set/b"))?, b"b");
+    assert!(!dir.0.join("target/set/.pad").exists());
+    target.shutdown().await?;
+    client.shutdown().await
+}
