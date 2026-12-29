@@ -733,7 +733,7 @@ mod tests {
     fn backup_prefers_shorter_eta_but_expires_when_peer_leaves() {
         let mut choice = None;
         let due = Instant::now();
-        let mut retry = |n, ms, pending, at| {
+        let mut retry = |n, ms, pending: bool, at| {
             BackupChoice::retry(
                 &mut choice,
                 Endpoint::Web(n),

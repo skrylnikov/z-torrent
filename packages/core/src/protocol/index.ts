@@ -1,12 +1,12 @@
 import bencode from 'bencode'
-import BitField from 'bitfield'
 import Debug from 'debug'
 import RC4 from 'rc4'
 import { Duplex, type DuplexEvents } from 'streamx'
 import { hash, concat, equal, hex2arr, arr2hex, text2arr, arr2text, randomBytes } from 'uint8-util'
-import throughput from 'throughput'
-import arrayRemove from 'unordered-array-remove'
 
+import { throughput } from '../lib/bandwidth.js'
+import { BitField } from './bitfield.js'
+import { arrayRemove } from '../utils/array.js'
 import { createDiffieHellman, type DiffieHellman } from './dh-browser.js'
 import {
   dispatchMessage,
@@ -17,6 +17,7 @@ import {
   type HashWirePayload,
 } from './message-codec.js'
 
+export { BitField }
 export type { HashWirePayload } from './message-codec.js'
 
 const debug = Debug('@z-torrent/core:protocol:wire')
@@ -85,17 +86,16 @@ class Request {
 }
 
 class HaveAllBitField {
-  buffer: Uint8Array
+  buffer = new Uint8Array()
+  readonly #missing = new BitField(0, { grow: BITFIELD_GROW })
 
-  constructor() {
-    this.buffer = new Uint8Array() // dummy
+  get(index: number): boolean {
+    return !this.#missing.get(index)
   }
 
-  get(_index: number): boolean {
-    return true
+  set(index: number, value = true): void {
+    this.#missing.set(index, !value)
   }
-
-  set(_index: number, _value?: boolean): void {}
 }
 
 export interface ProtocolExtensions {
@@ -124,6 +124,7 @@ export type ProtocolExtensionConstructor = {
 }
 
 type BitFieldLike = BitField | HaveAllBitField
+type ByteGenerator = { randomByte(): number }
 
 interface WireEvents extends DuplexEvents {
   error: [Error]
@@ -209,8 +210,8 @@ class Wire extends Duplex<WireEvents> {
   _cryptoSyncPattern: Uint8Array | null
   _waitMaxBytes: number | null
   _encryptionMethod: number | null
-  _encryptGenerator: RC4 | null
-  _decryptGenerator: RC4 | null
+  _encryptGenerator: ByteGenerator | null
+  _decryptGenerator: ByteGenerator | null
   _setGenerators: boolean
 
   _infoHash: Uint8Array | null
@@ -572,9 +573,9 @@ class Wire extends Duplex<WireEvents> {
     this._message(4, [index], null)
   }
 
-  bitfield(bitfield: BitField | Uint8Array): void {
+  bitfield(bitfield: Pick<BitField, 'buffer'> | Uint8Array): void {
     this._debug('bitfield')
-    const data = ArrayBuffer.isView(bitfield) ? bitfield : (bitfield as BitField).buffer
+    const data = ArrayBuffer.isView(bitfield) ? bitfield : bitfield.buffer
     this._message(5, [], data)
   }
 
@@ -1385,7 +1386,7 @@ class Wire extends Duplex<WireEvents> {
     debug(...(args as [string, ...unknown[]]))
   }
 
-  // Timeouts and extensions such as lt_donthave remove entries directly from wire.requests.
+  // Timeouts and external extensions remove entries directly from wire.requests.
   #syncRequestIndex(): void {
     if (this.#indexedRequests === this.requests.length) return
     this.#outgoingByPiece.clear()
@@ -1398,6 +1399,15 @@ class Wire extends Duplex<WireEvents> {
     const positions = this.#outgoingByPiece.get(piece)
     if (positions) positions.push(position)
     else this.#outgoingByPiece.set(piece, [position])
+  }
+
+  _rejectPieceRequests(piece: number): void {
+    this.#syncRequestIndex()
+    const positions = this.#outgoingByPiece.get(piece)
+    if (!positions) return
+    const cancelled: Request[] = []
+    while (positions.length) cancelled.push(this.#removeRequest(positions[0]!))
+    for (const request of cancelled) this._callback(request, new Error('peer sent donthave'), null)
   }
 
   #removeRequest(position: number): Request {

@@ -20,6 +20,18 @@ pub struct Client(Arc<Native>);
 pub struct ClientBuilder(Config);
 
 impl ClientBuilder {
+    /// Open newly created seeds for reading only. Allows hard links and prevents payload deletion.
+    pub fn read_only_seeds(mut self) -> Self {
+        self.0.read_only_seeds = true;
+        self
+    }
+
+    /// Keep peers choked and never grant allowed-fast requests for file data.
+    pub fn download_only(mut self) -> Self {
+        self.0.download_only = true;
+        self
+    }
+
     /// Set the download root. Relative paths resolve against the current directory.
     pub fn download_dir(mut self, path: impl Into<PathBuf>) -> Self {
         self.0.root = path.into();
@@ -88,6 +100,30 @@ impl ClientBuilder {
         self
     }
 
+    /// Restrict tracker connections to public addresses, including DNS results.
+    pub fn public_trackers_only(mut self) -> Self {
+        self.0.public_trackers_only = true;
+        self
+    }
+
+    /// Enable or disable TCP peer connections.
+    pub fn tcp(mut self, enabled: bool) -> Self {
+        self.0.tcp = Some(enabled);
+        self
+    }
+
+    /// Accept plaintext peers and try MSE first on outgoing TCP connections.
+    pub fn prefer_tcp_encryption(mut self) -> Self {
+        self.0.tcp_encryption = Some(super::Encryption::Preferred);
+        self
+    }
+
+    /// Require MSE for TCP connections, with no plaintext retry.
+    pub fn require_tcp_encryption(mut self) -> Self {
+        self.0.tcp_encryption = Some(super::Encryption::Required);
+        self
+    }
+
     /// Enable uTP alongside TCP.
     pub fn utp(mut self, enabled: bool) -> Self {
         self.0.utp = Some(enabled);
@@ -111,6 +147,27 @@ impl ClientBuilder {
     pub fn webrtc(mut self, ice_servers: Vec<String>) -> Self {
         self.0.webrtc = Some(true);
         self.0.ice_servers = Some(ice_servers);
+        self
+    }
+
+    /// Race WebRTC with IP transports and retry one unanswered offer after three seconds.
+    #[cfg(feature = "webrtc")]
+    pub fn low_latency(mut self) -> Self {
+        self.0.low_latency = true;
+        self
+    }
+
+    /// Restrict WebRTC sockets to an inclusive UDP port range above 1024.
+    #[cfg(feature = "webrtc")]
+    pub fn rtc_port_range(mut self, first: u16, last: u16) -> Self {
+        self.0.rtc_port_range = Some([first, last]);
+        self
+    }
+
+    /// Advertise only TURN relay candidates.
+    #[cfg(feature = "webrtc")]
+    pub fn rtc_relay_only(mut self, enabled: bool) -> Self {
+        self.0.rtc_relay_only = enabled;
         self
     }
 
@@ -155,16 +212,6 @@ impl ClientBuilder {
             .as_ref()
             .map(|p| directory(&std::path::absolute(p)?))
             .transpose()?;
-        if let Some(dir) = &state {
-            ensure!(
-                !dir.starts_with(&root) && !root.starts_with(dir),
-                "keep session state separate from downloads"
-            );
-            ensure!(
-                !dir.join("session.json").exists(),
-                "legacy state requires the rqbit engine"
-            );
-        }
         Ok(Client(Native::open(cfg, root, state, sqlite).await?))
     }
 }
@@ -411,6 +458,34 @@ impl Client {
             url_list: None,
         };
         Ok(self.handle(self.0.register(cmd, &[], Vec::new(), None).await?.id))
+    }
+
+    /// Register a complete read-only seed. Only pass trusted local checkpoint bytes.
+    /// Missing or invalid snapshots force verification before the seed can be announced.
+    pub async fn resume_seed(
+        &self,
+        base: PathBuf,
+        metainfo: Vec<u8>,
+        snapshot: Vec<u8>,
+        paused: bool,
+    ) -> Result<Torrent> {
+        ensure!(
+            matches!(self.0.backend, super::chunks::Backend::Disk),
+            "disk storage required"
+        );
+        ensure!(
+            !metainfo.is_empty() && metainfo.len() <= MAX_METAINFO,
+            "invalid metainfo length"
+        );
+        let options = super::Options {
+            base,
+            paused,
+            read_only: true,
+            seed_resume: Some(snapshot),
+            ..Default::default()
+        };
+        let job = self.0.add(metainfo, options, true, false, None).await?;
+        Ok(self.handle(job.id))
     }
 
     /// Cancel transfers and save persistent state even when other owners retain the client.
@@ -895,6 +970,12 @@ impl Torrent {
         Ok(self.job()?.raw.clone())
     }
 
+    /// Private resume state and the number of pieces restored and checked at registration.
+    pub fn seed_checkpoint(&self) -> Result<(Vec<u8>, usize, usize)> {
+        let job = self.job()?;
+        Ok((job.snapshot()?, job.resumed, job.checked))
+    }
+
     /// Return the magnet URI for sharing.
     pub fn magnet(&self) -> Result<String> {
         self.job()?.store.layout.magnet()
@@ -1063,6 +1144,11 @@ impl MagnetLookup {
 }
 
 impl ResolvedMagnet {
+    /// Cache these bytes before registration. Registration retains the responding peer.
+    pub fn metainfo(&self) -> &[u8] {
+        &self.1
+    }
+
     /// Register the resolved torrent using the ID reserved before lookup.
     pub async fn register(
         self,
@@ -1107,6 +1193,120 @@ impl Client {
                 Ok(lookup)
             })
             .collect()
+    }
+
+    /// Validate external BEP 52 metadata before registration. Only the local
+    /// magnet may supply trackers. No URLs or peer hints from the mirror survive.
+    pub fn verified_v2_metainfo(uri: &str, raw: &[u8]) -> Result<Vec<u8>> {
+        let magnet = super::Magnet::parse(uri)?;
+        let expected = magnet.as_id32().context("missing v2 hash")?;
+        ensure!(
+            magnet.as_id20().is_none() && raw.len() <= MAX_METAINFO,
+            "expected v2 magnet"
+        );
+        let clean = Self::magnet_envelope(raw, &magnet.trackers)?;
+        let layout = super::Layout::parse(&clean, Path::new(""))?;
+        ensure!(
+            layout.v2.is_some_and(|v| v.id == expected) && layout.hashes.is_empty(),
+            "unexpected v2 info hash"
+        );
+        Ok(clean)
+    }
+
+    /// Keep only the submitted public tracker URLs, never peer or web seed hints.
+    pub fn download_magnet(hash: &str, uri: &str) -> String {
+        let hash = percent_encoding::utf8_percent_encode(hash, percent_encoding::NON_ALPHANUMERIC);
+        let mut out = url::Url::parse(&format!("magnet:?xt=urn:btih:{hash}")).unwrap();
+        if let Ok(input) = url::Url::parse(uri) {
+            for (_, value) in input.query_pairs().filter(|(k, _)| k == "tr").take(64) {
+                if value.len() > 2048 {
+                    continue;
+                }
+                let Ok(u) = url::Url::parse(&value) else {
+                    continue;
+                };
+                if !u.username().is_empty()
+                    || u.password().is_some()
+                    || u.fragment().is_some()
+                    || !matches!(u.scheme(), "http" | "https" | "udp")
+                    || u.port_or_known_default().unwrap_or(0) == 0
+                {
+                    continue;
+                }
+                let valid = match u.host() {
+                    Some(url::Host::Ipv4(ip)) => super::ports::external(ip.into()),
+                    Some(url::Host::Ipv6(ip)) => super::ports::external(ip.into()),
+                    Some(url::Host::Domain(name)) => {
+                        let name = name.trim_end_matches('.').to_ascii_lowercase();
+                        name.contains('.')
+                            && !name.ends_with(".localhost")
+                            && !name.ends_with(".local")
+                            && name.parse().map(super::ports::external).unwrap_or(true)
+                    }
+                    None => false,
+                };
+                if valid {
+                    out.query_pairs_mut().append_pair("tr", u.as_str());
+                }
+            }
+        }
+        out.into()
+    }
+
+    fn magnet_envelope(raw: &[u8], trackers: &[String]) -> Result<Vec<u8>> {
+        use crate::meta::field;
+        let info = field(raw, b"info").context("missing info")?;
+        let mut clean = super::storage::envelope(info, trackers);
+        if let Some(layers) = field(raw, b"piece layers") {
+            clean.pop();
+            clean.extend_from_slice(b"12:piece layers");
+            clean.extend_from_slice(layers);
+            clean.push(b'e');
+        }
+        Ok(clean)
+    }
+
+    /// Validate cached v1 metadata and retain only trackers from the magnet.
+    pub fn cached_metainfo(uri: &str, raw: &[u8]) -> Result<Vec<u8>> {
+        ensure!(raw.len() <= MAX_METAINFO, "oversized metainfo");
+        let magnet = super::Magnet::parse(uri)?;
+        let clean = Self::magnet_envelope(raw, &magnet.trackers)?;
+        let id = magnet.as_id20().context("missing v1 hash")?;
+        ensure!(
+            Self::matches_btih(&clean, &id.as_string()),
+            "unexpected cached hash"
+        );
+        Ok(clean)
+    }
+
+    /// Validate cached v1 metadata before opening any payload files.
+    pub fn matches_btih(raw: &[u8], hash: &str) -> bool {
+        super::Layout::parse(raw, Path::new(""))
+            .is_ok_and(|layout| !layout.hashes.is_empty() && layout.hash.as_string() == hash)
+    }
+
+    /// Count IP peers currently exchanging metadata after a successful handshake.
+    pub async fn resolve_metainfo_observed(
+        &self,
+        uri: &str,
+        peers: &[SocketAddr],
+        exchanges: &std::sync::atomic::AtomicUsize,
+    ) -> Result<(Vec<u8>, Option<SocketAddr>)> {
+        self.0.ensure_open()?;
+        let (raw, peer, _) = self.0.resolve_observed(uri, peers, exchanges).await?;
+        Ok((raw, peer))
+    }
+
+    /// Resolve a magnet without registering a transfer. Preserve a responding
+    /// IP peer for callers that subsequently add the returned metainfo.
+    pub async fn resolve_metainfo(
+        &self,
+        uri: &str,
+        peers: &[SocketAddr],
+    ) -> Result<(Vec<u8>, Option<SocketAddr>)> {
+        self.0.ensure_open()?;
+        let (raw, peer, _) = self.0.resolve(uri, peers).await?;
+        Ok((raw, peer))
     }
 
     /// Validate a magnet, capture the destination and reserve a stable session ID.

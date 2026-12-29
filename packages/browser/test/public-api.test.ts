@@ -23,7 +23,7 @@ test('ZTorrent static fields and destroy', async () => {
   expect(ZTorrent.UTP_SUPPORT).toBe(false)
   expect(typeof ZTorrent.VERSION).toBe('string')
   expect(ZTorrent.VERSION.length).toBeGreaterThan(0)
-  expect(typeof ZTorrent.WEBRTC_SUPPORT).toBe('boolean')
+  expect(ZTorrent.WEBRTC_SUPPORT).toBe(Boolean(globalThis.RTCPeerConnection))
 
   await new Promise<void>((resolve, reject) =>
     client.destroy((err?: Error) => {

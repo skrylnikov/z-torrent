@@ -1,4 +1,5 @@
 //! Native torrent session. IP discovery and WebTorrent signaling feed a shared peer loop.
+
 mod announce;
 pub mod api;
 mod chunks;
@@ -80,7 +81,8 @@ pub(super) struct Native {
     database: Option<database::Database>,
     torrents: Mutex<HashMap<usize, Arc<Torrent>>>,
     // Lock order: additions before mutations. Controls only need mutations.
-    additions: Arc<tokio::sync::Mutex<()>>,
+    additions: Arc<tokio::sync::RwLock<()>>,
+    folders: Mutex<HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>,
     mutations: tokio::sync::Mutex<()>,
     next_id: AtomicUsize,
     download_slots: AtomicUsize,
@@ -108,6 +110,8 @@ pub(super) struct Native {
     incoming: Arc<Semaphore>,
     id: Id20,
     dht: Option<Dht>,
+    read_only_seeds: bool,
+    public_trackers_only: bool,
     trackers: Option<(reqwest::Client, UdpTrackerClient)>,
     down: Arc<Limit>,
     up: Limit,
@@ -119,6 +123,10 @@ struct Options {
     policy: policy::Policy,
     #[serde(skip)]
     reserved_id: Option<usize>,
+    #[serde(skip)]
+    seed_resume: Option<Vec<u8>>,
+    #[serde(default)]
+    read_only: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     labels: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -179,7 +187,7 @@ impl Native {
     }
 
     async fn finish_shutdown(&self) -> Result<()> {
-        let _add = self.additions.lock().await;
+        let _add = self.additions.write().await;
         let _guard = self.mutations.lock().await;
         let jobs: Vec<_> = self.torrents.lock().values().cloned().collect();
         let mut failure = None;

@@ -349,6 +349,7 @@ impl Layout {
 }
 
 pub(super) struct Store {
+    pub read_only: bool,
     chunks: Option<chunks::Chunks>,
     pub layout: Layout,
     pub files: Vec<File>,
@@ -388,8 +389,8 @@ impl Store {
                 }
                 #[cfg(windows)]
                 {
-                    let (a, b, _) = super::windows::info(open)?;
-                    let (c, d, _) = super::windows::info(&current)?;
+                    let (a, b, _) = super::windows::info(open, false)?;
+                    let (c, d, _) = super::windows::info(&current, false)?;
                     ensure!((a, b) == (c, d), "payload was replaced");
                 }
                 Ok(path)
@@ -400,6 +401,7 @@ impl Store {
     pub fn custom(layout: Layout, chunks: chunks::Chunks) -> Self {
         Self {
             layout,
+            read_only: false,
             chunks: Some(chunks),
             files: Vec::new(),
             #[cfg(feature = "bench")]
@@ -407,6 +409,14 @@ impl Store {
         }
     }
     pub fn open(root: &Path, layout: Layout, overwrite: bool) -> Result<Self> {
+        Self::open_files(root, layout, overwrite, false)
+    }
+    // Completed imports may be hard links. Never open those in
+    // write mode. Add/resume still require exclusively owned payloads.
+    pub fn open_seed(root: &Path, layout: Layout) -> Result<Self> {
+        Self::open_files(root, layout, true, true)
+    }
+    fn open_files(root: &Path, layout: Layout, overwrite: bool, seed: bool) -> Result<Self> {
         let mut files = Vec::new();
         let mut unique = HashSet::new();
         for entry in &layout.files {
@@ -414,7 +424,7 @@ impl Store {
             let mut parent = root.to_owned();
             for component in path.parent().unwrap().strip_prefix(root)?.components() {
                 parent.push(component);
-                if !parent.try_exists()? {
+                if !seed && !parent.try_exists()? {
                     std::fs::create_dir(&parent)?;
                 }
                 let metadata = parent.symlink_metadata()?;
@@ -429,21 +439,21 @@ impl Store {
             }
             let file = OpenOptions::new()
                 .read(true)
-                .write(true)
-                .create(true)
-                .create_new(!overwrite)
+                .write(!seed)
+                .create(!seed)
+                .create_new(!overwrite && !seed)
                 .custom_flags(OPEN_FLAGS)
                 .open(&path)
                 .with_context(|| format!("opening {}", path.display()))?;
             let stat = file.metadata()?;
             #[cfg(unix)]
             let identity = {
-                ensure!(stat.nlink() == 1, "invalid or shared file");
+                ensure!(seed || stat.nlink() == 1, "invalid or shared file");
                 (stat.dev(), stat.ino())
             };
             #[cfg(windows)]
             let identity = {
-                let (volume, index, _) = super::windows::info(&file)?;
+                let (volume, index, _) = super::windows::info(&file, seed)?;
                 (volume, index)
             };
             ensure!(
@@ -451,7 +461,7 @@ impl Store {
                 "invalid or shared file"
             );
             ensure!(
-                stat.len() <= entry.length as u64,
+                stat.len() <= entry.length as u64 && (!seed || stat.len() == entry.length as u64),
                 "existing file exceeds declared length"
             );
             files.push(file);
@@ -459,6 +469,7 @@ impl Store {
         Ok(Self {
             #[cfg(feature = "bench")]
             writer: BenchWriter::configured(&layout, overwrite)?,
+            read_only: seed,
             chunks: None,
             layout,
             files,

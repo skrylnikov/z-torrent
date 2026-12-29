@@ -1,5 +1,5 @@
 import { fixtures } from '@z-torrent/fixtures'
-import MemoryChunkStore from 'memory-chunk-store'
+import { MemoryChunkStore } from '@z-torrent/core/utils'
 import dgram from 'dgram'
 import { test, expect } from 'vitest'
 import { LOCAL_CLIENT_OPTIONS } from '../common.js'

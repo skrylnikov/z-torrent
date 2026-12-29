@@ -10,6 +10,21 @@ npm install @z-torrent/node
 
 Requires **Node.js ≥ 24**.
 
+### SOCKS5 for UDP trackers
+
+Install `socks@^2.8.7` for UDP announce and scrape requests through a SOCKS5 relay.
+Pass the following option to the tracker `Client`, or under `tracker` on `ZTorrent`.
+
+```js
+const proxyOpts = {
+  socksProxy: { proxy: { type: 5, host: '127.0.0.1', port: 1080 } },
+}
+```
+
+If the module is missing, the tracker emits `trackerError` and `warning` and skips
+the request. Direct UDP trackers work without the module. This setting does not
+route peer connections or DHT traffic through the proxy.
+
 ## API
 
 Use named imports from the tracker entry point.

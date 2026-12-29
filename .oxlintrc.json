@@ -59,6 +59,7 @@
           {
             "patterns": [
               "@z-torrent/**",
+              "!@z-torrent/manifest",
               "@thaunknown/simple-peer",
               "@thaunknown/simple-peer/**",
               "node-datachannel",

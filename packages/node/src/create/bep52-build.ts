@@ -14,7 +14,7 @@ export function alignUpByteOffset(offset: number, align: number): number {
 export function toBep52PieceLength(requested: number): number {
   if (requested < BEP52_BLOCK_SIZE) return BEP52_BLOCK_SIZE
   let p = BEP52_BLOCK_SIZE
-  while (p < requested) p <<= 1
+  while (p < requested) p *= 2
   return p
 }
 

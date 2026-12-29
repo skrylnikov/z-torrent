@@ -19,6 +19,30 @@ def until(client, kind, after=0):
         after = page["cursor"]
 
 
+def native_only(root):
+    opts = LOCAL.copy()
+    opts.pop("engine")
+    with Session(root, **opts) as client:
+        assert client.call("info")["engine"] == "native"
+    try:
+        with Session(root, engine="rqbit", **opts):
+            raise AssertionError("accepted removed engine")
+    except SessionError as error:
+        assert error.code == -1 and "rqbit" in str(error), error
+
+    state = root.parent / "legacy"
+    state.mkdir()
+    marker = state / "session.json"
+    marker.write_bytes(b"{}")
+    for config in (opts, LOCAL):
+        try:
+            with Session(root, state_dir=str(state), **config):
+                raise AssertionError("opened legacy state")
+        except SessionError as error:
+            assert error.code == -2 and "session.json" in str(error), error
+    assert list(state.iterdir()) == [marker] and marker.read_bytes() == b"{}"
+
+
 def control(root):
     data = os.urandom(BLOCK * 4)
     meta, digest = fixture(data, BLOCK)
@@ -139,6 +163,7 @@ def ratios(root):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
+        native_only(Path(tmp) / "native")
         control(Path(tmp) / "control")
         ratios(Path(tmp) / "ratio")
         selection(Path(tmp) / "selection")

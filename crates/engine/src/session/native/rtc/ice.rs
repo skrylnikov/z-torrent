@@ -1,6 +1,7 @@
 //! Gather on the same UDP socket that will carry ICE checks and peer traffic.
 use anyhow::{Result, bail, ensure};
 use bytes::BytesMut;
+use percent_encoding::percent_decode_str;
 use rtc_stack::{
     crypto,
     ice::candidate::{
@@ -51,8 +52,16 @@ async fn request(socket: &UdpSocket, url: &Url) -> Result<Relay> {
         .with_transport_protocol(TransportProtocol::UDP)
         .with_stun_serv_addr(server)
         .with_turn_serv_addr(server)
-        .with_username(urlencoding::decode(url.username())?.into_owned())
-        .with_password(urlencoding::decode(url.password().unwrap_or_default())?.into_owned());
+        .with_username(
+            percent_decode_str(url.username())
+                .decode_utf8()?
+                .into_owned(),
+        )
+        .with_password(
+            percent_decode_str(url.password().unwrap_or_default())
+                .decode_utf8()?
+                .into_owned(),
+        );
     let mut client = Client::new(config, crypto::default_provider()?)?;
     if url.scheme() == "turn" {
         client.allocate(Instant::now())?;
@@ -93,10 +102,11 @@ pub(super) async fn gather(
     socket: &UdpSocket,
     servers: &[Url],
     pc: &mut RTCPeerConnection,
+    relay_only: bool,
 ) -> Result<Option<Relay>> {
     let local = socket.local_addr()?;
     let mut relay = None;
-    let mut mapped = false;
+    let mut mapped = relay_only;
     let end = tokio::time::Instant::now() + Duration::from_secs(8);
     for url in servers {
         let turn = url.scheme() == "turn";
@@ -236,7 +246,7 @@ async fn local_stun_and_authenticated_turn() -> Result<()> {
             }
         }
     };
-    // Keep the IP for TURN permissions but make both direct UDP ports unreachable.
+    // Keep the IP for TURN permissions but make the direct UDP port unreachable.
     fn block_host(sdp: String) -> String {
         let mut result = String::new();
         for line in sdp.lines() {
@@ -261,17 +271,23 @@ async fn local_stun_and_authenticated_turn() -> Result<()> {
             client.local_addr()?
         );
         let mut settings = super::Settings {
+            ports: None,
+            relay_only: true,
+            low_latency: false,
+            public_trackers_only: false,
             servers: std::sync::Arc::new(vec![
-                super::ice_url(&format!("turn:user:p%40ss@{addr}")).unwrap(),
+                super::ice_url(&format!("turn:us%65r:p%40ss@{addr}")).unwrap(),
             ]),
             host: Some(std::net::Ipv4Addr::LOCALHOST),
             adaptive: None,
             slots: std::sync::Arc::new(tokio::sync::Semaphore::new(2)),
         };
         let mut a = settings.peer(true)?;
+        settings.relay_only = false;
         settings.servers = Default::default();
         let mut b = settings.peer(false)?;
-        let offer = block_host(a.local().await?);
+        let offer = a.local().await?;
+        assert!(!offer.contains(" typ host") && !offer.contains(" typ srflx"));
         assert!(offer.contains(" typ relay "), "{offer}");
         b.remote(&offer, true)?;
         a.remote(&block_host(b.local().await?), false)?;

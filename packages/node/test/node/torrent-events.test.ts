@@ -1,6 +1,6 @@
 import type { Torrent } from '@z-torrent/core'
 import { fixtures } from '@z-torrent/fixtures'
-import MemoryChunkStore from 'memory-chunk-store'
+import { MemoryChunkStore } from '@z-torrent/core/utils'
 import { randomBytes } from 'uint8-util'
 import { test, expect } from 'vitest'
 import { ZTorrent } from '../../dist/index.js'

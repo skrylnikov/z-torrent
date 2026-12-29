@@ -1,7 +1,34 @@
-import thirtyTwo from '@thaunknown/thirty-two'
-import { parse, compose } from 'bep53-range'
-import { hex2arr, arr2hex } from 'uint8-util'
+import { hex2arr, arr2hex, base322arr } from 'uint8-util'
+
 import type { MagnetURI, MagnetURIEncodeInput } from './types.js'
+
+// Bound the expanded BEP 53 list even when the link repeats the so parameter.
+const MAX_SELECTED_FILES = 1_000_000
+
+function appendSelection(indices: number[], value: string): void {
+  for (const part of value.split(',')) {
+    const match = /^(\d+)(?:-(\d+))?$/.exec(part)
+    if (!match) continue
+    const start = Number(match[1])
+    const end = Number(match[2] ?? match[1])
+    if (!Number.isSafeInteger(end) || end < start) continue
+    if (end - start + 1 > MAX_SELECTED_FILES - indices.length) {
+      throw new RangeError('Magnet file selection is too large')
+    }
+    for (let i = start; i <= end; i++) indices.push(i)
+  }
+}
+
+function encodeSelection(indices: number[]): string {
+  const ranges: string[] = []
+  for (let i = 0; i < indices.length; i++) {
+    const start = indices[i]!
+    while (i + 1 < indices.length && indices[i + 1] === indices[i]! + 1) i++
+    const end = indices[i]!
+    ranges.push(start === end ? String(start) : `${start}-${end}`)
+  }
+  return ranges.join(',')
+}
 
 function decode(uri: string): MagnetURI {
   const result: MagnetURI = {
@@ -33,7 +60,8 @@ function decode(uri: string): MagnetURI {
     } else if (key === 'ix') {
       val = Number(rawVal)
     } else if (key === 'so') {
-      val = parse(decodeURIComponent(rawVal).split(','))
+      appendSelection((result.so ??= []), decodeURIComponent(rawVal))
+      continue
     }
 
     const existing = (result as Record<string, unknown>)[key]
@@ -57,8 +85,8 @@ function decode(uri: string): MagnetURI {
     for (const xtItem of xts) {
       if ((m = xtItem.match(/^urn:btih:(.{40})/))) {
         result.infoHash = m[1]!.toLowerCase()
-      } else if ((m = xtItem.match(/^urn:btih:(.{32})/))) {
-        result.infoHash = arr2hex(thirtyTwo.decode(m[1]!))
+      } else if ((m = xtItem.match(/^urn:btih:([A-Za-z2-7]{32})$/))) {
+        result.infoHash = arr2hex(base322arr(m[1]!))
       } else if ((m = xtItem.match(/^urn:btmh:1220(.{64})/))) {
         result.infoHashV2 = m[1]!.toLowerCase()
       }
@@ -141,8 +169,13 @@ function encode(obj: MagnetURIEncodeInput): string {
       const values = Array.isArray((obj as Record<string, unknown>)[key])
         ? ((obj as Record<string, unknown>)[key] as unknown[])
         : [(obj as Record<string, unknown>)[key]]
+      if (key === 'so') {
+        if (i > 0) result += '&'
+        result += `so=${encodeSelection(values as number[])}`
+        return
+      }
       values.forEach((val, j) => {
-        if ((i > 0 || j > 0) && ((key !== 'kt' && key !== 'so') || j === 0)) result += '&'
+        if ((i > 0 || j > 0) && (key !== 'kt' || j === 0)) result += '&'
 
         if (key === 'dn') val = encodeURIComponent(val as string).replace(/%20/g, '+')
         if (key === 'tr' || key === 'as' || key === 'ws') {
@@ -152,12 +185,10 @@ function encode(obj: MagnetURIEncodeInput): string {
           val = encodeURIComponent(val)
         }
         if (key === 'kt') val = encodeURIComponent(val as string)
-        if (key === 'so') return
 
         if (key === 'kt' && j > 0) result += `+${String(val)}`
         else result += `${key}=${String(val)}`
       })
-      if (key === 'so') result += `${key}=${compose(values as number[]).join(',')}`
     })
 
   return result

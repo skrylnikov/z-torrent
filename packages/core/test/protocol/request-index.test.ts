@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test, vi } from 'vitest'
 
-import Wire from '@z-torrent/core/protocol'
+import Wire from '../../src/protocol/index.js'
+import { LtDontHave } from '../../src/protocol/lt-donthave.js'
 
 function unchokedWire(): Wire {
   const wire = new Wire()
@@ -74,7 +75,6 @@ test('an extension can remove a request directly and move the tail into its slot
   const reply = vi.fn()
   wire.request(0, 0, 1)
   wire.request(1, 0, 1, reply)
-  // lt_donthave edits the public array before notifying the cancelled request.
   const removed = wire.requests[0]!
   wire.requests[0] = wire.requests.pop()!
   wire._callback(removed, new Error('peer sent donthave'), null)
@@ -95,4 +95,41 @@ test('a late reply after choke cannot consume a new request for another piece', 
   expect(reply).not.toHaveBeenCalled()
   wire._onPiece(2, 0, Uint8Array.of(2))
   expect(reply).toHaveBeenCalledOnce()
+})
+
+test('lt_donthave withdraws a piece and cancels only its outstanding blocks', () => {
+  const wire = unchokedWire()
+  wire.use(LtDontHave)
+  wire.hasFast = true
+  wire._onHaveAll()
+  const failed = vi.fn()
+  const kept = vi.fn()
+  wire.request(3, 0, 1, failed)
+  wire.request(4, 0, 1, kept)
+  wire.request(3, 1, 1, failed)
+  const extension = wire._ext['lt_donthave']!
+  extension.onMessage(Uint8Array.of(3))
+  expect(wire.requests).toHaveLength(3)
+  extension.onMessage(Uint8Array.of(0, 0, 0, 3))
+  expect(wire.peerPieces.get(3)).toBe(false)
+  expect(failed).toHaveBeenCalledTimes(2)
+  expect(failed).toHaveBeenCalledWith(expect.any(Error), null)
+  const data = Uint8Array.of(42)
+  wire._onPiece(4, 0, data)
+  expect(kept).toHaveBeenCalledWith(null, data)
+  wire._onHave(3)
+  expect(wire.peerPieces.get(3)).toBe(true)
+})
+
+test('lt_donthave sends a big-endian index only while negotiated', () => {
+  const wire = unchokedWire()
+  const extension = new LtDontHave(wire)
+  const send = vi.spyOn(wire, 'extended')
+  extension.donthave(42)
+  wire.peerExtendedMapping['lt_donthave'] = 7
+  extension.donthave(0x01020304)
+  wire.peerExtendedMapping['lt_donthave'] = 0
+  extension.donthave(42)
+  expect(send).toHaveBeenCalledOnce()
+  expect(send).toHaveBeenCalledWith('lt_donthave', Uint8Array.of(1, 2, 3, 4))
 })

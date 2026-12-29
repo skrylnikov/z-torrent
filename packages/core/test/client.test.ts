@@ -1,4 +1,4 @@
-import { test, expect } from 'vitest'
+import { test, expect, vi } from 'vitest'
 import { ZTorrentCore } from '../src/client.js'
 import type { ChunkStore, PlatformAdapter } from '../src/interfaces.js'
 
@@ -51,3 +51,32 @@ test('ZTorrentCore constructs with platform', () => {
   expect(client.debugId.length).toBeGreaterThan(0)
   client.destroy()
 })
+
+test.each([
+  [{}, true, true, false],
+  [{ natUpnp: false }, false, true, false],
+  [{ natPmp: false }, true, false, false],
+  [{ natUpnp: 'permanent', natPmp: false }, true, false, true],
+  [{ natUpnp: false, natPmp: false }, false, false, false],
+] as const)(
+  'NAT protocol selection with %j',
+  async (opts, enableUPNP, enablePMP, upnpPermanentFallback) => {
+    const destroy = vi.fn(async () => {})
+    const createNatTraversal = vi.fn(() => ({ map: vi.fn(), destroy }))
+    const client = new ZTorrentCore({
+      ...opts,
+      platform: { ...minimalPlatform(), createNatTraversal },
+    })
+    await new Promise<void>((resolve) => client.destroy(resolve))
+    if (enableUPNP || enablePMP) {
+      expect(createNatTraversal).toHaveBeenCalledExactlyOnceWith({
+        enableUPNP,
+        enablePMP,
+        upnpPermanentFallback,
+      })
+      expect(destroy).toHaveBeenCalledOnce()
+    } else {
+      expect(createNatTraversal).not.toHaveBeenCalled()
+    }
+  }
+)

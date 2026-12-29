@@ -12,7 +12,11 @@ npm install @z-torrent/browser
 
 ## Bundler-friendly entry (default)
 
-The main export (`@z-torrent/browser`) is **unbundled ESM**: dependencies such as `@z-torrent/core` and `@thaunknown/simple-peer` stay external so your bundler (Vite, Webpack, etc.) can tree-shake and dedupe. Configure Node polyfills in your bundler where needed (e.g. `vite-plugin-node-polyfills`).
+The main and tracker ESM entries share a bundled copy of Simple Peer Lite that uses
+the browser's WebRTC APIs. Installing `@z-torrent/browser` does not require the native
+Node.js WebRTC binding. The bundler can still deduplicate `@z-torrent/core`, `streamx`,
+`uint8-util` and `debug` across your application. The `events` package supplies the
+EventEmitter used by `streamx` in browser builds.
 
 ```javascript
 import { ZTorrent } from '@z-torrent/browser'

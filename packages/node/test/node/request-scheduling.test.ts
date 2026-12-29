@@ -3,7 +3,7 @@ import { hash } from 'node:crypto'
 import { setImmediate } from 'node:timers/promises'
 
 import bencode from 'bencode'
-import MemoryChunkStore from 'memory-chunk-store'
+import { MemoryChunkStore } from '@z-torrent/core/utils'
 import { expect, onTestFinished, test, vi } from 'vitest'
 
 import type { Torrent } from '@z-torrent/core'

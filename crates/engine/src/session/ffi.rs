@@ -1,5 +1,5 @@
 //! C session entry points, host callbacks and reply buffer ownership.
-use super::{Backend, Client, Config, Reply};
+use super::{Client, Config, Reply};
 use crate::{INVALID, IO, bytes};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::Duration;
@@ -145,22 +145,16 @@ unsafe extern "C" fn zt_session_subscribe(
     let Some(client) = (unsafe { client.as_ref() }) else {
         return INVALID;
     };
-    match &client.backend {
-        Backend::Native(n) => {
-            n.subscribe(
-                wake.map(|f| Box::new(move || unsafe { f(context) }) as Box<dyn Fn() + Send>),
-            );
-            0
-        }
-        #[cfg(feature = "rqbit")]
-        Backend::Rqbit(_) => INVALID,
-    }
+    client
+        .native
+        .subscribe(wake.map(|f| Box::new(move || unsafe { f(context) }) as Box<dyn Fn() + Send>));
+    0
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn zt_session_cancel(client: *const Client) {
     if let Some(client) = unsafe { client.as_ref() } {
-        client.cancel.cancel();
+        client.native.cancel.cancel();
     }
 }
 

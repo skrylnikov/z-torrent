@@ -56,7 +56,8 @@ The Node build exports `import { ZTorrent } from '@z-torrent/node'`. The browser
 
 ## `ZTorrent.WEBRTC_SUPPORT`
 
-Is WebRTC natively supported in the environment?
+Reports whether the client has a WebRTC transport. The Node.js JavaScript engine
+requires the [optional WebRTC package](../README.md#webrtc-for-the-javascript-engine).
 
 ```js
 if (ZTorrent.WEBRTC_SUPPORT) {
@@ -84,7 +85,7 @@ If `opts` is specified, then the default options (shown below) will be overridde
   natUpnp: Boolean | String, // Enable NAT port mapping via NAT-UPnP (default=true). NodeJS only
   natPmp: Boolean,         // Enable NAT port mapping via NAT-PMP (default=true). NodeJS only.
   webSeeds: Boolean,       // Enable BEP19 web seeds (default=true)
-  utp: Boolean,            // Enable BEP29 uTP when supported (default=true)
+  utp: Boolean,            // BEP29 uTP (enabled by default with the optional utp-native binding)
   seedOutgoingConnections: Boolean // Enable outgoing connections when seeding (default=true)
   blocklist: Array|String, // List of IP's to block
   downloadLimit: Number,   // Max download speed (bytes/sec) over all torrents (default=-1)
@@ -98,7 +99,9 @@ For possible values of `opts.tracker` see [@z-torrent/node/tracker](https://gith
 
 For possible values of `opts.blocklist` see [@z-torrent/node/load-ip-set](https://github.com/skrylnikov/z-torrent/tree/main/packages/core/docs/utils).
 
-For `opts.natUpnp` and `opts.natPmp`, if both are set to `true`, PMP will be attempted first, then fallback to UPNP. NodeJS only.
+The Node.js JavaScript engine requires the [optional port mapping package](../README.md#automatic-port-mapping).
+Each protocol can be disabled independently. When both are enabled, NAT-PMP is tried first
+with UPnP as a fallback. Setting both to `false` skips loading the package entirely.
 
 For `opts.natUpnp`, if set to `true`, a temporary mapping is used, if set to `permanent`, a permanent TTL will be used for UPNP if the router only supports permanent leases. NodeJS only.
 

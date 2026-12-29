@@ -1,5 +1,5 @@
 import { fixtures } from '@z-torrent/fixtures'
-import series from 'run-series'
+import { series } from './series.js'
 import { test } from 'vitest'
 import { Server as TrackerServer } from '@z-torrent/node/tracker'
 import { ZTorrent } from '../../dist/index.js'

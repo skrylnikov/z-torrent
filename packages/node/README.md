@@ -10,6 +10,60 @@ Node.js entry for [Z-Torrent](https://github.com/skrylnikov/z-torrent): streamin
 npm install @z-torrent/node
 ```
 
+### µTP for the JavaScript engine
+
+The default installation uses TCP for direct peer connections. To keep µTP support
+when upgrading, install the optional native binding alongside the client.
+
+```sh
+npm install @z-torrent/node utp-native@^2.5.3
+```
+
+With the binding available, µTP is enabled by default. Set `utp: false` for TCP only.
+Without the binding, `ZTorrent.UTP_SUPPORT` is `false` and explicitly setting `utp: true`
+emits a `warning` event. The Rust engine handles µTP independently.
+
+### WebRTC for the JavaScript engine
+
+To connect to browser peers via WebSocket trackers, install the optional WebRTC peer
+when upgrading or installing the client.
+
+```sh
+npm install @z-torrent/node @thaunknown/simple-peer@^10.1.0
+```
+
+`@thaunknown/simple-peer` brings in `webrtc-polyfill` and its native binding.
+Without it, `ZTorrent.WEBRTC_SUPPORT` is `false`. TCP, optional µTP, DHT, and HTTP and UDP
+trackers still work. The tracker client skips WebSocket URLs and emits a warning for each.
+
+### Automatic port mapping
+
+The JavaScript engine uses the optional peer `@silentbot1/nat-api` for UPnP and NAT-PMP.
+To keep automatic port mapping when upgrading, install both packages together.
+
+```sh
+npm install @z-torrent/node @silentbot1/nat-api@^0.4.9
+```
+
+With the peer installed, both protocols default to enabled. Set `natUpnp: false` or
+`natPmp: false` independently. Setting both to `false` skips loading the peer.
+Without the peer the client runs without port mapping. Explicitly enabling a protocol
+in that case emits a `warning` event.
+
+### SOCKS5 for UDP trackers
+
+If you use `tracker.proxyOpts.socksProxy` for UDP trackers, install the optional peer
+when upgrading or installing the JavaScript client.
+
+```sh
+npm install @z-torrent/node socks@^2.8.7
+```
+
+Without this package, a configured SOCKS5 request fails without sending a direct UDP
+request. See the [tracker configuration](docs/tracker/README.md#socks5-for-udp-trackers).
+
+### Rust engine
+
 For the prebuilt Rust engine on Node.js 24.11 or newer, keep optional dependencies enabled.
 
 ```sh
@@ -55,7 +109,7 @@ Static fields on the class:
 
 ## Adaptive peer connections
 
-The JS engine starts with TCP for a new IPv4 peer. If the BitTorrent handshake is still pending after 250 ms, it also tries µTP. An error starts the alternate immediately. The first valid handshake wins one peer slot. Set `utp: false` for TCP only.
+With µTP enabled, the JS engine starts with TCP for a new IPv4 peer. If the BitTorrent handshake is still pending after 250 ms, it also tries µTP. An error starts the alternate immediately. The first valid handshake wins one peer slot.
 
 Torrents on the same client share up to 1,024 recent peer addresses for ten minutes. Handshake times, failures and download rates determine which transport starts first and its 100–250 ms head start. After two slow or stalled three-second samples with outstanding requests, the client can probe the other transport once per minute. It keeps the original connection if data arrives during the probe. A configured download cap disables these probes.
 

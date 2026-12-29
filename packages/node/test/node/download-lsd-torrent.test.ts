@@ -1,5 +1,5 @@
 import { fixtures } from '@z-torrent/fixtures'
-import MemoryChunkStore from 'memory-chunk-store'
+import { MemoryChunkStore } from '@z-torrent/core/utils'
 import { test } from 'vitest'
 import { ZTorrent } from '../../dist/index.js'
 

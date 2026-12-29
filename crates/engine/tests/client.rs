@@ -120,6 +120,23 @@ async fn reject_unsafe_roots_and_invalid_input() -> Result<(), Error> {
 }
 
 #[tokio::test]
+async fn reject_legacy_state_before_writing_files() -> Result<(), Error> {
+    let dir = Sandbox::new();
+    let state = dir.0.join("state");
+    fs::create_dir(&state)?;
+    let legacy = state.join("session.json");
+    fs::write(&legacy, b"{}")?;
+    let result = dir.client("files").state_dir(&state).build().await;
+    let Err(error) = result else {
+        panic!("opened a legacy session");
+    };
+    assert!(error.to_string().contains("session.json"));
+    assert_eq!(fs::read(legacy)?, b"{}");
+    assert_eq!(fs::read_dir(state)?.count(), 1);
+    Ok(())
+}
+
+#[tokio::test]
 async fn restore_seed() -> Result<(), Error> {
     let dir = Sandbox::new();
     let open = || dir.client("root").state_dir(dir.0.join("state")).build();
@@ -531,4 +548,200 @@ async fn idle_ip_peer_does_not_suppress_webtorrent() -> Result<(), Error> {
     })
     .await??;
     Ok(())
+}
+
+#[tokio::test]
+async fn read_only_seed_survives_restart_and_verifies_changed_links() -> Result<(), Error> {
+    let dir = Sandbox::new();
+    let open = || dir.client("root").state_dir(dir.0.join("state")).build();
+    let owner = dir
+        .client("root")
+        .read_only_seeds()
+        .state_dir(dir.0.join("state"))
+        .build()
+        .await?;
+    let original = dir.0.join("original");
+    fs::write(&original, b"verified")?;
+    fs::hard_link(&original, dir.0.join("root/sample"))?;
+    let seed = owner.seed("sample").await?;
+    let raw = seed.metainfo()?;
+    let (checkpoint, _, _) = seed.seed_checkpoint()?;
+    owner.shutdown().await?;
+    let owner = open().await?;
+    let seed = &owner.torrents()[0];
+    let (_, resumed, checked) = seed.seed_checkpoint()?;
+    assert_eq!((resumed, checked), (1, 0));
+    assert!(seed.remove_with_files().await.is_err());
+    seed.remove().await?;
+    let verified = owner
+        .resume_seed(PathBuf::new(), raw.clone(), vec![0], true)
+        .await?;
+    assert_eq!(verified.seed_checkpoint()?.2, 1);
+    verified.remove().await?;
+    fs::write(&original, b"modified")?;
+    assert!(
+        owner
+            .resume_seed(PathBuf::new(), raw, checkpoint, false)
+            .await
+            .is_err()
+    );
+    assert!(owner.torrents().is_empty());
+    assert_eq!(fs::read(original)?, b"modified");
+    Ok(())
+}
+
+#[tokio::test]
+async fn cached_lookup_preserves_the_peer_and_rejects_another_hash() -> Result<(), Error> {
+    let dir = Sandbox::new();
+    let source = dir.client("source").build().await?;
+    fs::write(dir.0.join("source/example"), b"payload")?;
+    let seed = source.seed("example").await?;
+    let target = dir.client("target").download_only().build().await?;
+    let magnet = seed.magnet()?;
+    let (raw, peer) = timeout(
+        Duration::from_secs(5),
+        target.resolve_metainfo(&magnet, &[source.local_addr()]),
+    )
+    .await??;
+    assert_eq!(peer, Some(source.local_addr()));
+    assert!(
+        Client::cached_metainfo(&magnet.replace(&seed.info_hash()?, &"0".repeat(40)), &raw)
+            .is_err()
+    );
+    let clean = Client::cached_metainfo(&magnet, &raw)?;
+    let copy = target
+        .add_with(
+            clean.as_slice(),
+            AddOptions {
+                peers: peer.into_iter().collect(),
+                ..Default::default()
+            },
+        )
+        .await?;
+    timeout(Duration::from_secs(5), copy.wait()).await??;
+    assert_eq!(copy.read(0, 0, 7).await?, b"payload");
+    Ok(())
+}
+
+#[test]
+fn independent_hash_folders_can_register_while_a_scan_is_blocked() -> Result<(), Error> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()?
+        .block_on(async {
+            let dir = Sandbox::new();
+            let source = dir.client("source").build().await?;
+            let target = dir.client("target").build().await?;
+            fs::write(dir.0.join("source/a"), b"a")?;
+            fs::write(dir.0.join("source/b"), b"b")?;
+            let a = source.seed("a").await?;
+            let b = source.seed("b").await?;
+            let raw = a.metainfo()?;
+            let (release, wait) = tokio::sync::oneshot::channel::<()>();
+            let blocker = tokio::task::spawn_blocking(move || wait.blocking_recv());
+            let add = |overwrite| {
+                target.add_labeled(
+                    raw.as_slice(),
+                    AddOptions {
+                        overwrite,
+                        paused: true,
+                        ..Default::default()
+                    },
+                    vec![],
+                    Some(a.info_hash().unwrap()),
+                )
+            };
+            let mut first = Box::pin(add(true));
+            assert!(futures::poll!(&mut first).is_pending());
+            let mut duplicate = Box::pin(add(false));
+            assert!(futures::poll!(&mut duplicate).is_pending());
+            timeout(
+                Duration::from_secs(1),
+                target.add_labeled(
+                    b.metainfo()?.as_slice(),
+                    AddOptions::default(),
+                    vec![],
+                    Some(b.info_hash()?),
+                ),
+            )
+            .await??;
+            release.send(()).unwrap();
+            blocker.await??;
+            assert_eq!(first.await?.session_id(), duplicate.await?.session_id());
+            Ok(())
+        })
+}
+
+#[tokio::test]
+#[ignore = "local timing run, requires 1000 open files"]
+async fn seed_restart_timing() -> Result<(), Error> {
+    use std::time::Instant;
+    let dir = Sandbox::new();
+    let source = dir.client("seed").read_only_seeds().build().await?;
+    let payload = vec![42; 256 << 10];
+    let mut seeds = Vec::new();
+    for index in 0..1000 {
+        let name = format!("{index}.bin");
+        fs::write(dir.0.join("seed").join(&name), &payload)?;
+        let job = source.seed(name).await?;
+        seeds.push((job.metainfo()?, job.seed_checkpoint()?.0));
+        job.remove().await?;
+    }
+    source.shutdown().await?;
+    for warm in [false, true] {
+        let owner = dir.client("seed").build().await?;
+        let start = Instant::now();
+        let mut counts = (0, 0);
+        for (raw, snapshot) in &seeds {
+            let job = owner
+                .resume_seed(
+                    PathBuf::new(),
+                    raw.clone(),
+                    if warm { snapshot.clone() } else { Vec::new() },
+                    true,
+                )
+                .await?;
+            let (_, restored, checked) = job.seed_checkpoint()?;
+            counts.0 += restored;
+            counts.1 += checked;
+        }
+        eprintln!(
+            "1000 seeds: {:?}, restored/checked {counts:?}",
+            start.elapsed()
+        );
+        assert_eq!(counts, if warm { (1000, 0) } else { (0, 1000) });
+        owner.shutdown().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn public_tracker_policy_blocks_local_addresses() -> Result<(), Error> {
+    let dir = Sandbox::new();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let port = listener.local_addr()?.port();
+    let client = dir
+        .client("root")
+        .trackers(true)
+        .public_trackers_only()
+        .build()
+        .await?;
+    fs::write(dir.0.join("root/sample"), b"verified")?;
+    client
+        .seed_with(
+            "sample",
+            Version::V1,
+            vec![
+                format!("http://127.0.0.1:{port}/"),
+                format!("http://localhost:{port}/"),
+            ],
+        )
+        .await?;
+    assert!(
+        timeout(Duration::from_millis(500), listener.accept())
+            .await
+            .is_err()
+    );
+    client.shutdown().await
 }

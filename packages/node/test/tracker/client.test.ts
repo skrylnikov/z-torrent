@@ -1,4 +1,4 @@
-import type { ScrapeResponse } from '@z-torrent/core/tracker'
+import { createTrackerClient, type ScrapeResponse } from '@z-torrent/core/tracker'
 import { waitForEvent } from '../common.js'
 import { Agent } from 'node:http'
 
@@ -7,6 +7,8 @@ import { test, expect, vi } from 'vitest'
 import { fixtures } from '@z-torrent/fixtures'
 
 import { Client, type Server } from '../../src/tracker/index.js'
+import { HTTPTracker } from '../../src/tracker/client/http-tracker.js'
+import { UDPTracker } from '../../src/tracker/client/udp-tracker.js'
 import common from './common.js'
 import { testWrtc } from './helpers.js'
 
@@ -14,6 +16,33 @@ const peerId1 = Buffer.from('01234567890123456789')
 const peerId2 = Buffer.from('12345678901234567890')
 const peerId3 = Buffer.from('23456789012345678901')
 const port = 6881
+
+test('without WebRTC a mixed tracker list still announces over HTTP and UDP', async () => {
+  const NoWebRTC = createTrackerClient(HTTPTracker, UDPTracker, null)
+  const http = vi.spyOn(HTTPTracker.prototype, 'announce').mockImplementation(() => {})
+  const udp = vi.spyOn(UDPTracker.prototype, 'announce').mockImplementation(() => {})
+  const client = new NoWebRTC({
+    infoHash: fixtures.leaves.parsedTorrent.infoHash,
+    peerId: peerId1,
+    port,
+    announce: ['http://localhost:9000', 'udp://localhost:9001', 'wss://localhost:9002'],
+  })
+  try {
+    const warning = vi.fn()
+    client.on('warning', warning)
+    client.update()
+    await Promise.resolve()
+    expect(http).toHaveBeenCalledOnce()
+    expect(udp).toHaveBeenCalledOnce()
+    expect(warning).toHaveBeenCalledExactlyOnceWith(
+      new Error('Unsupported tracker protocol: wss://localhost:9002')
+    )
+  } finally {
+    http.mockRestore()
+    udp.mockRestore()
+    client.destroy()
+  }
+})
 
 function testClientStart(serverType: 'http' | 'udp' | 'ws'): Promise<void> {
   return new Promise<void>((resolve) => {

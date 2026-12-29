@@ -1,19 +1,22 @@
 import { EventEmitter } from 'eventemitter3'
 import bencode from 'bencode'
 import Debug from 'debug'
-import KBucket from 'k-bucket'
-import krpc, {
-  type KRpc,
+import { LRUCache } from 'lru-cache'
+import { sha1 as sha1Noble } from '@noble/hashes/sha1'
+import { randomBytes } from 'uint8-util'
+
+import { PeerCache } from './peer-cache.js'
+import { RoutingTable } from './routing-table.js'
+import { Rpc, type KRpc } from './rpc.js'
+import {
+  encodePeer,
+  parseIp,
+  toBuffer,
   type KRpcNode,
   type KRpcMessage,
   type KRpcQuery,
   type KRpcPeer,
-} from 'k-rpc'
-import low from 'last-one-wins'
-import { LRUCache } from 'lru-cache'
-import records from 'record-cache'
-import { sha1 as sha1Noble } from '@noble/hashes/sha1'
-import { randomBytes } from 'uint8-util'
+} from './codec.js'
 
 const debug = Debug('@z-torrent/node:dht:client')
 
@@ -69,9 +72,9 @@ interface GetValueResponse {
 }
 
 export class DHT extends EventEmitter {
-  #tables: LRUCache<string, KBucket>
+  #tables: LRUCache<string, RoutingTable>
   #values: LRUCache<string, TableValue>
-  #peers: ReturnType<typeof records>
+  #peers: PeerCache
   #secrets: [Buffer, Buffer] | null
   #hash: (buf: Buffer) => Buffer
   #hashLength: number
@@ -89,41 +92,9 @@ export class DHT extends EventEmitter {
   nodes: KRpc['nodes']
   ready: boolean
 
-  constructor(
-    opts: {
-      maxTables?: number
-      maxValues?: number
-      maxAge?: number
-      maxPeers?: number
-      hash?: (buf: Buffer) => Buffer
-      krpc?: KRpc
-      verify?: (sig: Buffer, data: Buffer, key: Buffer) => boolean
-      host?: string | false | null
-      timeBucketOutdated?: number
-      bootstrap?: boolean | string | string[]
-      nodes?: string | string[] | KRpcNode[]
-      nodeId?: Buffer | string
-      id?: Buffer | string
-    } = {}
-  ) {
+  constructor(opts: DHTOptions = {}) {
     super()
 
-    const ping = (opts: PingOptions, cb: (err?: Error | null) => void): void => {
-      const older = opts.older
-      const swap = opts.swap
-
-      this.#debug('received ping', older)
-      this.#checkNodes(older, false, (_, deadNode) => {
-        if (deadNode) {
-          this.#debug('swaping dead node with newer', deadNode)
-          swap(deadNode)
-          return cb()
-        }
-
-        this.#debug('no node added, all other nodes ok')
-        cb()
-      })
-    }
     const onlistening = (): void => {
       this.listening = true
       this.#debug('listening %d', this.address().port)
@@ -150,18 +121,7 @@ export class DHT extends EventEmitter {
       this.emit('node', node)
     }
 
-    // Bootstrap ноды: router.bittorrent.com и router.utorrent.com перестали отвечать в 2024
-    if (opts.bootstrap !== false && !opts.bootstrap) {
-      opts.bootstrap = [
-        'dht.transmissionbt.com:6881',
-        'dht.libtorrent.org:25401',
-        'router.bitcomet.com:6881',
-        // 'router.bittorrent.com:6881',
-        // 'router.utorrent.com:6881',
-      ]
-    }
-
-    this.#tables = new LRUCache<string, KBucket>({
+    this.#tables = new LRUCache<string, RoutingTable>({
       max: opts.maxTables || 1000,
       ttl: ROTATE_INTERVAL,
       ttlAutopurge: true,
@@ -169,25 +129,12 @@ export class DHT extends EventEmitter {
     this.#values = new LRUCache<string, TableValue>({
       max: opts.maxValues || 1000,
     })
-    this.#peers = records({
-      maxAge: opts.maxAge || 0,
-      maxSize: opts.maxPeers || 10000,
-    })
+    this.#peers = new PeerCache(opts.maxPeers || 10000, opts.maxAge || 0)
 
     this.#secrets = null
     this.#hash = opts.hash || sha1
     this.#hashLength = this.#hash(Buffer.from('')).length
-    this.#rpc =
-      opts.krpc ||
-      krpc(
-        Object.assign(
-          {
-            idLength: this.#hashLength,
-            timeout: 2000, // Увеличено с 2s — bootstrap ноды часто отвечают медленно
-          },
-          opts
-        )
-      )
+    this.#rpc = opts.krpc ?? new Rpc(opts, this.#hashLength)
     this.#rpc.on('query', onquery)
     this.#rpc.on('node', onnode)
     this.#rpc.on('warning', onwarning)
@@ -207,14 +154,29 @@ export class DHT extends EventEmitter {
     this.nodes = this.#rpc.nodes
     this.ready = false
 
-    // ensure only *one* ping it running at the time to avoid infinite async
-    // ping recursion, and make the latest one is always ran, but inbetween ones
-    // are disregarded
-    const onping = low(ping)
-
-    this.#rpc.on('ping', (older: KRpcNode[], swap: (node: KRpcNode) => void) => {
-      onping({ older, swap }, noop)
-    })
+    // A replacement may trigger another ping. Only the newest pending candidate matters.
+    let checking = false
+    let pending: PingOptions | undefined
+    const ping = (older: KRpcNode[], swap: PingOptions['swap']): void => {
+      if (this.destroyed) return
+      if (checking) {
+        pending = { older, swap }
+        return
+      }
+      checking = true
+      this.#debug('received ping', older)
+      this.#checkNodes(older, false, (_, deadNode) => {
+        if (this.destroyed) return
+        if (deadNode) swap(deadNode)
+        checking = false
+        if (pending) {
+          const next = pending
+          pending = undefined
+          ping(next.older, next.swap)
+        }
+      })
+    }
+    this.#rpc.on('ping', ping)
 
     queueMicrotask(bootstrap as () => void)
 
@@ -300,7 +262,7 @@ export class DHT extends EventEmitter {
     if (node.id) {
       node.id = toBuffer(node.id)
       const old = !!this.#rpc.nodes.get(node.id)
-      this.#rpc.nodes.add(node as KRpcNode)
+      this.#rpc.nodes.add({ ...node, id: node.id })
       if (!old) {
         this.emit('node', node)
         this.updateBucketTimestamp()
@@ -596,7 +558,7 @@ export class DHT extends EventEmitter {
 
   lookup(infoHash: Buffer | string, cb?: (err?: Error | null) => void): () => void {
     const emit = (values?: Buffer[], from?: KRpcNode): void => {
-      if (!values) values = this.#peers.get(infoHash!.toString('hex'), 100)
+      if (!values) values = this.#peers.get(infoHash!.toString('hex'))
       const peers = decodePeers(values)
       for (let i = 0; i < peers.length; i++) {
         this.emit('peer', peers[i], infoHash, from || null)
@@ -658,7 +620,7 @@ export class DHT extends EventEmitter {
 
     clearInterval(this.#interval)
     this.removeBucketCheckInterval()
-    this.#peers.destroy()
+    this.#peers.clear()
     this.#debug('destroying')
     this.#rpc.destroy(() => {
       this.emit('close')
@@ -701,7 +663,7 @@ export class DHT extends EventEmitter {
 
     this.emit('find_node', target)
 
-    const nodes = this.#rpc.nodes.closest(target)
+    const nodes = this.#rpc.nodes.closest(target, this.#rpc.k)
     this.#rpc.response(peer, query, { id: this.#rpc.id }, nodes)
   }
 
@@ -723,7 +685,7 @@ export class DHT extends EventEmitter {
       r.values = peers
       this.#rpc.response(peer, query, r)
     } else {
-      this.#rpc.response(peer, query, r, this.#rpc.nodes.closest(infoHash))
+      this.#rpc.response(peer, query, r, this.#rpc.nodes.closest(infoHash, this.#rpc.k))
     }
   }
 
@@ -733,7 +695,7 @@ export class DHT extends EventEmitter {
     if (!port || typeof port !== 'number' || port <= 0 || port > 65535) return
     const infoHash = query.a!.info_hash
     const token = query.a!.token
-    if (!infoHash || !token) return
+    if (infoHash?.length !== this.#hashLength || !token) return
 
     if (!this.#validateToken(host, token)) {
       return this.#rpc.error(peer, query, [203, 'cannot `announce_peer` with bad token'])
@@ -765,7 +727,7 @@ export class DHT extends EventEmitter {
     this.emit('get', target, value || null)
 
     if (!value) {
-      const nodes = this.#rpc.nodes.closest(target)
+      const nodes = this.#rpc.nodes.closest(target, this.#rpc.k)
       this.#rpc.response(peer, query, { id: this.#rpc.id, token }, nodes)
     } else {
       this.#rpc.response(peer, query, createGetResponse(this.#rpc.id, token, value))
@@ -829,7 +791,7 @@ export class DHT extends EventEmitter {
 
   #bootstrap(populate: boolean) {
     const ready = (): void => {
-      if (this.ready) return
+      if (this.destroyed || this.ready) return
 
       this.#debug('emit ready')
       this.ready = true
@@ -857,6 +819,10 @@ export class DHT extends EventEmitter {
     onmessage: ((message: KRpcMessage, node: KRpcNode) => boolean) | null,
     cb: (err: Error | null, n?: number) => void
   ) {
+    if (target.length !== this.#hashLength) {
+      queueMicrotask(() => cb(new Error('Invalid DHT target length')))
+      return
+    }
     const done = (err: Error | null, _n?: number): void => {
       if (err) return cb(err)
       this.#tables.set(target.toString('hex'), table)
@@ -885,10 +851,7 @@ export class DHT extends EventEmitter {
       return onmessage(message, node)
     }
 
-    const table = new KBucket({
-      localNodeId: target,
-      numberOfNodesPerKBucket: this.#rpc.k,
-    })
+    const table = new RoutingTable(target, this.#rpc.k)
 
     this.#rpc.closest(target, message, onreply, done)
   }
@@ -944,14 +907,6 @@ function createGetResponse(
   return r
 }
 
-function encodePeer(host: string, port: number): Buffer {
-  const buf = Buffer.allocUnsafe(6)
-  const ip = host.split('.')
-  for (let i = 0; i < 4; i++) buf[i] = parseInt(ip[i] || '0', 10)
-  buf.writeUInt16BE(port, 4)
-  return buf
-}
-
 function decodePeers(buf: Buffer[]): Array<{ host: string; port: number }> {
   const peers: Array<{ host: string; port: number }> = []
 
@@ -973,10 +928,6 @@ function decodePeers(buf: Buffer[]): Array<{ host: string; port: number }> {
   return peers
 }
 
-function parseIp(buf: Buffer, offset: number): string {
-  return `${buf[offset]}.${buf[offset + 1]}.${buf[offset + 2]}.${buf[offset + 3]}`
-}
-
 function encodeSigData(msg: Pick<TableValue, 'seq' | 'v' | 'salt'>): Buffer {
   const ref: Pick<TableValue, 'seq' | 'v' | 'salt'> = { seq: msg.seq || 0, v: msg.v }
   if (msg.salt) ref.salt = msg.salt
@@ -988,13 +939,6 @@ function toNode(node: KRpcNode): { host: string; port: number } {
     host: node.host!,
     port: node.port!,
   }
-}
-
-function toBuffer(str: Buffer | Uint8Array | string): Buffer {
-  if (Buffer.isBuffer(str)) return str
-  if (ArrayBuffer.isView(str)) return Buffer.from(str.buffer, str.byteOffset, str.byteLength)
-  if (typeof str === 'string') return Buffer.from(str, 'hex')
-  throw new Error('Pass a buffer or a string')
 }
 
 /** BEP 52: DHT uses 20-byte info_hash; truncate full SHA-256 if 32 bytes are passed. */
@@ -1021,6 +965,8 @@ export interface DHTOptions {
   maxAge?: number
   hash?: (buf: Buffer) => Buffer
   verify?: (sig: Buffer, data: Buffer, key: Buffer) => boolean
+  socket?: import('node:dgram').Socket
+  timeout?: number
   krpc?: KRpc
   timeBucketOutdated?: number
   concurrency?: number

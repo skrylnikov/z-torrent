@@ -36,7 +36,18 @@ dht.lookup(parsed.infoHash)
 
 ### `new DHT([opts])`
 
-Create a DHT client instance. Options include `bootstrap`, `nodeId`, `host`, `maxTables`, `maxValues`, `verify` (for BEP44), and are forwarded to the underlying `k-rpc` stack where applicable.
+Create a DHT client instance. Options include `bootstrap`, `nodeId`, `host`, `maxTables`, `maxValues` and `verify` (for BEP44).
+
+The built-in KRPC transport uses IPv4 UDP. Each query has a `timeout` in milliseconds
+(default 2000), including DNS resolution. `concurrency` limits active requests (default 16).
+Bootstrap searches use `backgroundConcurrency` (default one quarter of the limit, at least one).
+The routing table uses `k` contacts per bucket (default 20). You can supply an IPv4 UDP
+`socket` or inject a custom `krpc` implementation. Destroying the client closes its socket.
+
+The peer cache holds up to `maxPeers` announcements across all info hashes (default 10000).
+A repeat announcement refreshes the entry. The oldest entry is evicted first.
+`maxAge` is measured in milliseconds since the last announcement (0 or Infinity disables expiry).
+Lookups and UDP replies sample up to 100 distinct cached peers per info hash.
 
 ### Methods
 

@@ -15,9 +15,10 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.1.13",
+    "@silentbot1/nat-api": "^0.4.9",
+    "@thaunknown/simple-peer": "^10.1.0",
     "@z-torrent/core": "workspace:*",
     "@z-torrent/node": "workspace:*",
-    "dotenv": "^16.4.5",
     "prettier-bytes": "^1.0.0",
     "utp-native": "^2.5.3",
     "webrtc-polyfill": "^1.1.5"

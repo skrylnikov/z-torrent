@@ -6,7 +6,7 @@ The original audit below describes the engine before the persistence fix. Keep t
 
 ## Scope and evidence
 
-This review covers the native Rust session, the Desktop and Server adapters, extension management and Rust CI. It follows control changes from callers to storage, and piece writes from verification to notification. It includes two SQLite failure probes in a temporary copy of the current engine. Other findings below are static observations and testable risks. The review does not cover the internals of every Wasm guest, the optional rqbit backend or platform-specific media drivers.
+This review covers the native Rust session, the Desktop and Server adapters, extension management and Rust CI. It follows control changes from callers to storage, and piece writes from verification to notification. It includes two SQLite failure probes in a temporary copy of the current engine. Other findings below are static observations and testable risks. The review does not cover the internals of every Wasm guest, the now-removed rqbit backend or platform-specific media drivers.
 
 | Boundary | Ownership | Recommendation |
 | --- | --- | --- |

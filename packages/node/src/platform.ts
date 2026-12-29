@@ -6,17 +6,15 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import net from 'net'
+import { createRequire } from 'node:module'
 
-import NatAPI from '@silentbot1/nat-api'
-import FSChunkStore from 'fs-chunk-store'
-import cpus from 'cpus'
-
-import type { DiscoveryOptions, PlatformAdapter } from '@z-torrent/core'
+import type { DiscoveryOptions, NatTraversalInstance, PlatformAdapter } from '@z-torrent/core'
 
 import { DHT } from './dht/index.js'
 import { Discovery } from './discovery/index.js'
 import { loadIPSet } from './load-ip-set.js'
 import { ConnPool } from './lib/conn-pool.js'
+import FileStore from './lib/file-store.js'
 import { NodeServer } from './lib/server.js'
 import utp from './lib/utp.js'
 
@@ -30,9 +28,9 @@ try {
 export function createNodePlatformAdapter(tcpHost?: string): PlatformAdapter {
   let pool: ConnPool | undefined
   return {
-    defaultStore: FSChunkStore,
+    defaultStore: FileStore,
     tmpDir: TMP,
-    fsConcurrency: cpus().length,
+    fsConcurrency: os.cpus().length,
     utpSupport: ConnPool.UTP_SUPPORT,
     idleCallback: null,
 
@@ -54,6 +52,17 @@ export function createNodePlatformAdapter(tcpHost?: string): PlatformAdapter {
     },
 
     createNatTraversal(opts) {
+      const require = createRequire(import.meta.url)
+      let entry: string
+      try {
+        entry = require.resolve('@silentbot1/nat-api')
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'MODULE_NOT_FOUND') return null
+        throw error
+      }
+      const { default: NatAPI } = require(entry) as {
+        default: new (options: Record<string, unknown>) => NatTraversalInstance
+      }
       return new NatAPI(opts)
     },
 

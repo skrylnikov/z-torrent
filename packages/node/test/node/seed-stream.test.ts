@@ -1,7 +1,7 @@
 import type { Torrent } from '@z-torrent/core'
 import { listeningPort } from '../common.js'
 import { Readable } from 'stream'
-import series from 'run-series'
+import { series } from './series.js'
 import { test, expect } from 'vitest'
 import { Server as Tracker } from '@z-torrent/node/tracker'
 import { ZTorrent } from '../../dist/index.js'

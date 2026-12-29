@@ -190,3 +190,18 @@ test('decode: peer-address remove duplicates', () => {
   ])
   expect(result.peerAddresses).toEqual(['123.213.32.10:47450', '[2001:db8::2]:55013'])
 })
+
+test('Base32 info hashes accept lowercase and ignore invalid digits', () => {
+  const hash = '64dzyzwmuavliwjuxgdik4qgaain7sl6'
+  expect(magnet.decode(`magnet:?xt=urn:btih:${hash}`).infoHash).toBe(
+    'f7079c66cca02ab45934b9868572060010dfc97e'
+  )
+  expect(magnet.decode(`magnet:?xt=urn:btih:0${hash.slice(1)}`).infoHash).toBeUndefined()
+})
+
+test('BEP 53 preserves order and duplicates across repeated selections', () => {
+  const { so } = magnet.decode('magnet:?so=4-6%2C2&so=2-3,9-7,bad')
+  expect(so).toEqual([4, 5, 6, 2, 2, 3])
+  expect(magnet.encode({ so: so! })).toBe('magnet:?so=4-6,2,2-3')
+  expect(() => magnet.decode('magnet:?so=1&so=1-1000000')).toThrow(RangeError)
+})

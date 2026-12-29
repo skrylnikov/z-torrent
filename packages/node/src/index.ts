@@ -1,10 +1,9 @@
 /* global FileList */
-import path from 'path'
+import { realpath } from 'node:fs/promises'
+import path from 'node:path'
 import type { Readable } from 'node:stream'
 
-import parallel from 'run-parallel'
 import { concat } from 'uint8-util'
-import SimplePeerLite from '@thaunknown/simple-peer/lite.js'
 
 import {
   ZTorrentCore,
@@ -25,6 +24,7 @@ import { NativeClient, type NativeOptions } from './native-client.js'
 import { createNodePlatformAdapter } from './platform.js'
 import { NodeServer, type NodeServerOptions } from './lib/server.js'
 import { ConnPool } from './lib/conn-pool.js'
+import { WEBRTC_SUPPORT } from './tracker/client.js'
 import VERSION from './version.js'
 
 export { FileIterator, Torrent, Peer, RarityMap, WebConn, ServerBase, File } from '@z-torrent/core'
@@ -46,7 +46,7 @@ type ParseInputInput = Parameters<typeof parseInput>[0]
 
 export class ZTorrent extends ZTorrentCore {
   readonly engine = 'js' as const
-  static readonly WEBRTC_SUPPORT: boolean = SimplePeerLite.WEBRTC_SUPPORT
+  static readonly WEBRTC_SUPPORT: boolean = WEBRTC_SUPPORT
   static readonly UTP_SUPPORT: boolean = ConnPool.UTP_SUPPORT
   static readonly VERSION: string = VERSION
 
@@ -56,6 +56,19 @@ export class ZTorrent extends ZTorrentCore {
       ...opts,
       platform,
     })
+    if (opts.utp && !this.utp) {
+      queueMicrotask(() =>
+        this.emit('warning', new Error('uTP unavailable. Check utp-native support or use TCP.'))
+      )
+    }
+    if (!this.natTraversal && (opts.natUpnp || opts.natPmp)) {
+      queueMicrotask(() =>
+        this.emit(
+          'warning',
+          new Error('Install @silentbot1/nat-api to enable automatic port mapping')
+        )
+      )
+    }
   }
 
   override createServer(options: NodeServerOptions = {}): NodeServer {
@@ -94,26 +107,26 @@ export class ZTorrent extends ZTorrentCore {
     if (isFilePath) opts.path = path.dirname(input as string)
     if (!opts.createdBy) opts.createdBy = `Z-Torrent/${VERSION_STR}`
 
+    const fail = (err: unknown): void => {
+      if (!this.destroyed)
+        torrent.destroyWithError(err instanceof Error ? err : new Error(String(err)))
+    }
+
     const onTorrent = (torrent: Torrent) => {
-      const tasks: Array<(cb: (err?: Error | null) => void) => void> = [
-        (cb) => {
-          if (isFilePath || opts.preloadedStore) return cb()
-          if (!opts.streams) return cb(new Error('Missing seed streams'))
-          torrent.load(opts.streams).then(() => cb(), cb)
-        },
-      ]
+      const tasks: Promise<void>[] = []
       if (this.dht && !torrent.private) {
-        tasks.push((cb) => {
-          torrent.once('dhtAnnounce', () => cb())
-        })
+        tasks.push(new Promise<void>((resolve) => torrent.once('dhtAnnounce', () => resolve())))
       }
-      parallel(tasks, (err?: Error | null) => {
+      if (!isFilePath && !opts.preloadedStore) {
+        if (!opts.streams) return torrent.destroyWithError(new Error('Missing seed streams'))
+        tasks.push(torrent.load(opts.streams))
+      }
+      void Promise.all(tasks).then(() => {
         if (this.destroyed) return
-        if (err) return torrent.destroyWithError(err)
-        if (typeof seedCallback === 'function') seedCallback(torrent)
+        seedCallback?.(torrent)
         torrent.emit('seed')
         this.emit('seed', torrent)
-      })
+      }, fail)
     }
 
     const torrent = this.add(null, opts, onTorrent)
@@ -127,64 +140,62 @@ export class ZTorrent extends ZTorrentCore {
       items = [input as SeedItem]
     }
 
-    parallel(
-      items.map((item) => async (cb: (err?: Error | null, result?: unknown) => void) => {
-        if (!opts.preloadedStore && isReadable(item)) {
-          const chunks: Uint8Array[] = []
-          try {
-            for await (const chunk of item as unknown as AsyncIterable<Uint8Array>) {
-              chunks.push(chunk)
-            }
-          } catch (err) {
-            return cb(err as Error)
-          }
-          const buf = concat(chunks)
-          const name = (item as { name?: string }).name
-          if (name !== undefined) Object.assign(buf, { name })
-          cb(undefined, buf)
-        } else {
-          cb(undefined, item)
-        }
-      }),
-      (err: Error | null | undefined, inputResult: unknown[] | undefined) => {
+    const inputs = items.map(async (item) => {
+      if (opts.preloadedStore || !isReadable(item)) return item
+      const chunks: Uint8Array[] = []
+      for await (const chunk of item as AsyncIterable<Uint8Array>) chunks.push(chunk)
+      const buf = concat(chunks)
+      const name = (item as { name?: string }).name
+      if (name !== undefined) Object.assign(buf, { name })
+      return buf
+    })
+    void Promise.all(inputs).then((inputResult) => {
+      if (this.destroyed) return
+      parseInput(inputResult as ParseInputInput, opts, (parseErr, files, single) => {
         if (this.destroyed) return
-        if (err) return torrent.destroyWithError(err)
+        if (parseErr) return torrent.destroyWithError(parseErr)
+        if (!files) return torrent.destroyWithError(new Error('parseInput returned no files'))
 
-        parseInput(inputResult as ParseInputInput, opts, (parseErr, files) => {
+        const streams: NonNullable<FileItem['getStream']>[] = []
+        for (const file of files) {
+          if (!file.getStream) return torrent.destroyWithError(new Error('Missing file stream'))
+          streams.push(file.getStream)
+        }
+        opts.streams = streams
+
+        createTorrent(inputResult as ParseInputInput, opts, async (createErr, torrentBuf) => {
           if (this.destroyed) return
-          if (parseErr) return torrent.destroyWithError(parseErr)
-          if (!files) return torrent.destroyWithError(new Error('parseInput returned no files'))
+          if (createErr) return torrent.destroyWithError(createErr)
+          if (!torrentBuf)
+            return torrent.destroyWithError(new Error('createTorrent returned no buffer'))
 
-          const streams: NonNullable<FileItem['getStream']>[] = []
-          for (const file of files) {
-            if (!file.getStream) return torrent.destroyWithError(new Error('Missing file stream'))
-            streams.push(file.getStream)
-          }
-          opts.streams = streams
-
-          createTorrent(inputResult as ParseInputInput, opts, async (createErr, torrentBuf) => {
-            if (this.destroyed) return
-            if (createErr) return torrent.destroyWithError(createErr)
-            if (!torrentBuf)
-              return torrent.destroyWithError(new Error('createTorrent returned no buffer'))
-
-            const existingTorrent = await this.get(torrentBuf)
-            if (existingTorrent) {
-              console.warn('A torrent with the same id is already being seeded')
-              if (this.torrents.includes(torrent)) {
-                this.detachTorrent(torrent, null, () => {
-                  if (typeof seedCallback === 'function') seedCallback(existingTorrent)
-                })
-              } else if (typeof seedCallback === 'function') {
-                seedCallback(existingTorrent)
-              }
-            } else {
-              void torrent.applyTorrentInput(torrentBuf)
+          const existingTorrent = await this.get(torrentBuf)
+          if (existingTorrent) {
+            console.warn('A torrent with the same id is already being seeded')
+            if (this.torrents.includes(torrent)) {
+              this.detachTorrent(torrent, null, () => {
+                if (typeof seedCallback === 'function') seedCallback(existingTorrent)
+              })
+            } else if (typeof seedCallback === 'function') {
+              seedCallback(existingTorrent)
             }
-          })
+          } else {
+            if (typeof input === 'string' && !opts.store && !opts.preloadedStore) {
+              try {
+                const seedPaths = await Promise.all(
+                  files.map((file) => realpath(single ? input : path.join(input, ...file.path!)))
+                )
+                torrent.storeOpts = { ...torrent.storeOpts, seedPaths }
+              } catch (error) {
+                return fail(error)
+              }
+              if (this.destroyed || torrent.destroyed) return
+            }
+            void torrent.applyTorrentInput(torrentBuf)
+          }
         })
-      }
-    )
+      })
+    }, fail)
 
     return torrent
   }

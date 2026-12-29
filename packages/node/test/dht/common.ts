@@ -1,6 +1,5 @@
 import crypto from 'node:crypto'
 import ed from 'bittorrent-dht-sodium'
-import ip from 'ip'
 import type { DHT } from '../../src/dht/client.js'
 
 export const failOnWarningOrError = (dht: DHT) => {
@@ -13,7 +12,7 @@ export const failOnWarningOrError = (dht: DHT) => {
 }
 
 export const randomHost = () => {
-  return ip.toString(crypto.randomBytes(4))
+  return crypto.randomBytes(4).join('.')
 }
 
 export const randomPort = () => {

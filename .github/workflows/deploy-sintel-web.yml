@@ -12,6 +12,7 @@ on:
       - 'packages/node/**'
       - 'tools/host-sdk/**'
       - 'packages/core/**'
+      - 'packages/manifest/**'
 
 jobs:
   publish:

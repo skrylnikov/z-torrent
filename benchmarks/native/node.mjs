@@ -1,7 +1,6 @@
 import { once } from 'node:events'
 import { createReadStream, createWriteStream } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
@@ -63,10 +62,7 @@ function fragmentReads(wire) {
 
 try {
   const opts = { path, ...(stream && { deselect: true }) }
-  if (memory) {
-    const requireNode = createRequire(new URL('../../packages/node/package.json', import.meta.url))
-    opts.store = requireNode('memory-chunk-store')
-  }
+  if (memory) opts.store = (await import('../../packages/core/dist/utils.js')).MemoryChunkStore
   const metainfo = await readFile(source)
   const setupCpu = process.cpuUsage()
   const setupStart = performance.now()

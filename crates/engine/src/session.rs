@@ -3,13 +3,11 @@ mod command;
 mod config;
 mod ffi;
 pub(crate) mod native;
-#[cfg(feature = "rqbit")]
-mod rqbit;
 
 use crate::{BLOCK, IO};
 use anyhow::{Context, Result, bail, ensure};
 use command::Command;
-use config::{Config, Encryption, Engine, Strategy};
+use config::{Config, Encryption, Strategy};
 use ffi::Callbacks;
 use futures::StreamExt;
 use librqbit_dht::Id20;
@@ -46,15 +44,8 @@ pub enum Version {
     Hybrid,
 }
 
-enum Backend {
-    Native(Arc<native::Native>),
-    #[cfg(feature = "rqbit")]
-    Rqbit(rqbit::Rqbit),
-}
-
 struct Client {
-    backend: Backend,
-    cancel: CancellationToken,
+    native: Arc<native::Native>,
     runtime: Runtime,
 }
 
@@ -69,7 +60,7 @@ impl Client {
         self.runtime.block_on(async {
             tokio::select! {
                 biased;
-                _ = self.cancel.cancelled() => {
+                _ = self.native.cancel.cancelled() => {
                     Err((CANCELLED, "session cancelled".into()))
                 }
                 result = timeout(deadline, self.execute(cmd, data)) => {
@@ -99,106 +90,23 @@ impl Client {
         ensure!(cfg.announce_port != Some(0), "invalid announce port");
         let root = directory(&cfg.root)?;
         let state = cfg.state_dir.as_deref().map(directory).transpose()?;
-        if let Some(dir) = &state {
-            ensure!(
-                !dir.starts_with(&root) && !root.starts_with(dir),
-                "keep session state separate from downloads"
-            );
-        }
         #[cfg(feature = "webrtc")]
         ensure!(
             (cfg.rtc_host.is_none() && !cfg.rtc_adaptive) || cfg.webrtc == Some(true),
             "rtc_host and rtc_adaptive require webrtc"
         );
-        let compatibility = state
-            .as_ref()
-            .is_some_and(|p| p.join("session.json").exists());
         let runtime = Builder::new_multi_thread()
             .worker_threads(workers)
             .enable_all()
             .build()?;
-        let use_rqbit = cfg
-            .engine
-            .as_ref()
-            .map_or(compatibility, |e| *e == Engine::Rqbit);
-        ensure!(
-            !use_rqbit || (!cfg.webrtc.unwrap_or(false) && cfg.ice_servers.is_none()),
-            "WebRTC requires the native engine"
-        );
-        ensure!(
-            !use_rqbit
-                || (!cfg.web_seeds.unwrap_or(false)
-                    && cfg.http_listen.is_none()
-                    && cfg.http_origin.is_none()),
-            "Web Seeds and HTTP streaming require the native engine"
-        );
-        ensure!(
-            !use_rqbit
-                || (cfg.playback_bps.is_none()
-                    && cfg.read_ahead_bytes.is_none()
-                    && cfg.custom_store.is_none()
-                    && cfg.ram_bytes.is_none()
-                    && cfg.fast_resume.is_none()
-                    && cfg.buffer_bytes.is_none()
-                    && cfg.cache_bytes.is_none()),
-            "memory and fast_resume options require native engine"
-        );
-        ensure!(
-            !use_rqbit || cfg.session_peer_limit.is_none(),
-            "session_peer_limit requires native engine"
-        );
-        ensure!(
-            !use_rqbit || (cfg.upload_slots.is_none() && cfg.download_slots.is_none()),
-            "upload_slots and download_slots require native engine"
-        );
-        ensure!(
-            !use_rqbit || cfg.ut_pex.is_none(),
-            "ut_pex requires native engine"
-        );
-        ensure!(
-            !use_rqbit || (cfg.nat_pmp.is_none() && cfg.nat_pmp_gateway.is_none()),
-            "NAT-PMP requires native engine"
-        );
-        ensure!(
-            !use_rqbit || cfg.tcp_encryption.is_none(),
-            "tcp_encryption requires native engine"
-        );
-        let (backend, cancel) = if !use_rqbit {
-            ensure!(!compatibility, "legacy state requires the rqbit engine");
-            let n = runtime.block_on(native::Native::open(cfg, root, state, false))?;
-            let token = n.cancel.clone();
-            (Backend::Native(n), token)
-        } else {
-            #[cfg(feature = "rqbit")]
-            {
-                let r = runtime.block_on(rqbit::Rqbit::open(cfg, workers, root, state))?;
-                let token = r.token().clone();
-                (Backend::Rqbit(r), token)
-            }
-            #[cfg(not(feature = "rqbit"))]
-            bail!("rqbit compatibility engine disabled")
-        };
-        Ok(Self {
-            backend,
-            runtime,
-            cancel,
-        })
+        let native = runtime.block_on(native::Native::open(cfg, root, state, false))?;
+        Ok(Self { native, runtime })
     }
 
     fn stop(&self) {
-        #[cfg(feature = "rqbit")]
-        if let Backend::Rqbit(r) = &self.backend {
-            self.runtime.block_on(r.stop());
-        }
-        self.cancel.cancel();
-        match &self.backend {
-            Backend::Native(n) => {
-                if let Err(e) = self.runtime.block_on(n.stop()) {
-                    eprintln!("closing session: {e:#}");
-                }
-            }
-            #[cfg(feature = "rqbit")]
-            Backend::Rqbit(_) => (),
+        self.native.cancel.cancel();
+        if let Err(e) = self.runtime.block_on(self.native.stop()) {
+            eprintln!("closing session: {e:#}");
         }
     }
 
@@ -211,10 +119,6 @@ impl Client {
                 ),
             "unexpected binary input"
         );
-        match &self.backend {
-            Backend::Native(n) => n.execute(command, data).await,
-            #[cfg(feature = "rqbit")]
-            Backend::Rqbit(r) => r.execute(command, data).await,
-        }
+        self.native.execute(command, data).await
     }
 }

@@ -6,6 +6,10 @@ pub(super) use rust::{Channel as Peer, Signals};
 
 #[derive(Clone)]
 pub(super) struct Settings {
+    pub low_latency: bool,
+    pub public_trackers_only: bool,
+    ports: Option<[u16; 2]>,
+    relay_only: bool,
     servers: Arc<Vec<url::Url>>,
     pub host: Option<std::net::Ipv4Addr>,
     adaptive: Option<Arc<parking_lot::Mutex<window::Metrics>>>,
@@ -40,8 +44,15 @@ impl Settings {
         );
         let servers = cfg.ice_servers.as_deref().unwrap_or_default();
         if !cfg.webrtc.unwrap_or(false) {
-            ensure!(servers.is_empty(), "ice_servers requires webrtc");
+            ensure!(
+                servers.is_empty() && cfg.rtc_port_range.is_none() && !cfg.rtc_relay_only,
+                "ICE settings require webrtc"
+            );
             return Ok(None);
+        }
+        // Applications may link both ring and AWS-LC through different HTTP clients.
+        if rustls::crypto::CryptoProvider::get_default().is_none() {
+            let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         }
         ensure!(cfg.trackers.unwrap_or(true), "WebRTC requires trackers");
         if let Some(ip) = cfg.rtc_host {
@@ -68,7 +79,18 @@ impl Settings {
         for server in servers {
             urls.push(ice_url(server).context("invalid or unsupported ICE server")?);
         }
+        if let Some([first, last]) = cfg.rtc_port_range {
+            ensure!(first > 1024 && first <= last, "invalid rtc_port_range");
+        }
+        ensure!(
+            !cfg.rtc_relay_only || urls.iter().any(|u| u.scheme() == "turn"),
+            "relay-only ICE requires TURN"
+        );
         Ok(Some(Self {
+            low_latency: cfg.low_latency,
+            public_trackers_only: cfg.public_trackers_only,
+            ports: cfg.rtc_port_range,
+            relay_only: cfg.rtc_relay_only,
             servers: Arc::new(urls),
             host: cfg.rtc_host,
             adaptive: cfg.rtc_adaptive.then(Default::default),
@@ -89,8 +111,7 @@ impl Settings {
             self.host.context("missing IPv4 interface")?,
             initiator,
             self.slots.clone().try_acquire_owned()?,
-            self.adaptive.clone(),
-            self.servers.clone(),
+            self.clone(),
         ))
     }
 }
@@ -117,6 +138,10 @@ mod tests {
     fn webrtc_is_opt_in_and_requires_trackers() {
         assert!(config(json!({})).unwrap().is_none());
         assert!(config(json!({"webrtc":true,"trackers":false})).is_err());
+        assert!(config(json!({"webrtc":true,"rtc_relay_only":true})).is_err());
+        for ports in [[1024, 1025], [26000, 25999]] {
+            assert!(config(json!({"webrtc":true,"rtc_port_range":ports})).is_err());
+        }
         assert!(config(json!({"ice_servers":["stun:localhost"]})).is_err());
         assert!(config(json!({"webrtc":true,"ice_servers":["stun:localhost:3478","turn:user:password@localhost:3478?transport=udp"]})).unwrap().is_some());
     }

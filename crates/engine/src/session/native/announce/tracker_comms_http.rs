@@ -1,9 +1,9 @@
 // Adapted for Z-Torrent from librqbit-tracker-comms 9.1.0 (Apache-2.0).
-use buffers::ByteBuf;
+use bencode::ByteBuf;
 use itertools::Either;
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_encode};
 use serde::Deserialize;
 use serde::Deserializer;
-use serde_with::serde_as;
 use std::{
     marker::PhantomData,
     net::{IpAddr, SocketAddr, SocketAddrV4, SocketAddrV6},
@@ -88,10 +88,8 @@ where
     where
         D: Deserializer<'de>,
     {
-        #[serde_as]
         #[derive(Deserialize)]
         struct DictPeer {
-            #[serde_as(as = "serde_with::DisplayFromStr")]
             ip: IpAddr,
             port: u16,
         }
@@ -165,12 +163,16 @@ impl TrackerResponse<'_> {
 impl TrackerRequest<'_> {
     pub fn as_querystring(&self) -> String {
         use std::fmt::Write;
-        use urlencoding as u;
-        let mut s = String::new();
-        s.push_str("info_hash=");
-        s.push_str(u::encode_binary(&self.info_hash.0).as_ref());
-        s.push_str("&peer_id=");
-        s.push_str(u::encode_binary(&self.peer_id.0).as_ref());
+        const QUERY: &AsciiSet = &NON_ALPHANUMERIC
+            .remove(b'-')
+            .remove(b'.')
+            .remove(b'_')
+            .remove(b'~');
+        let mut s = format!(
+            "info_hash={}&peer_id={}",
+            percent_encode(&self.info_hash.0, QUERY),
+            percent_encode(&self.peer_id.0, QUERY),
+        );
         if let Some(event) = self.event {
             write!(
                 s,
@@ -213,7 +215,7 @@ mod tests {
         let info_hash = Id20::new([
             1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
         ]);
-        let peer_id = info_hash;
+        let peer_id = Id20::new(*b"AZaz09-._~ !*'()+&=\xff");
         let request = TrackerRequest {
             info_hash: &info_hash,
             peer_id: &peer_id,
@@ -229,7 +231,15 @@ mod tests {
             key: None,
             trackerid: None,
         };
-        dbg!(request.as_querystring());
+        assert_eq!(
+            request.as_querystring(),
+            concat!(
+                "info_hash=%01%02%03%04%05%06%07%08%09%0A%0B%0C%0D%0E%0F%10%11%12%13%14",
+                "&peer_id=AZaz09-._~%20%21%2A%27%28%29%2B%26%3D%FF",
+                "&event=started&port=6881&uploaded=0&downloaded=0&left=1048576",
+                "&compact=1&no_peer_id=0&ip=127.0.0.1"
+            )
+        );
     }
 
     #[test]

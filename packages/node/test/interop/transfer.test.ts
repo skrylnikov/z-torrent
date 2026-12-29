@@ -8,9 +8,9 @@ import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
 
 import bencode from 'bencode'
-import MemoryChunkStore from 'memory-chunk-store'
+import { MemoryChunkStore } from '@z-torrent/core/utils'
 import { describe, expect, onTestFinished, test } from 'vitest'
-import WebTorrent, { type Torrent as WebTorrentInstance } from 'webtorrent'
+import WebTorrent, { type Torrent as WebTorrentInstance, type TorrentOptions } from 'webtorrent'
 
 import { createTorrent } from '@z-torrent/node/create'
 import { fixtures } from '@z-torrent/fixtures'
@@ -20,7 +20,8 @@ import { waitForEvent, LOCAL_CLIENT_OPTIONS } from '../common.js'
 
 const options = { ...LOCAL_CLIENT_OPTIONS, utp: false, utPex: false, webSeeds: false }
 const payload = fixtures.leaves.content!
-const store = MemoryChunkStore
+// WebTorrent calls new this._store, but its declarations require a callable factory.
+const store = MemoryChunkStore as typeof MemoryChunkStore & NonNullable<TorrentOptions['store']>
 const FIXTURE_HASH = 'd2474e86c95b19b8bcfdb92bc12c9d44667cfa36'
 const FIXTURE_OPTIONS = {
   name: 'Leaves of Grass by Walt Whitman.epub',

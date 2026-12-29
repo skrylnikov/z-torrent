@@ -1,9 +1,17 @@
-import escapeHtml from 'escape-html'
 import rangeParser from 'range-parser'
 
 import { encodeFilePath } from './file-url.js'
 import type { File } from './file.js'
 import type { ZTManifest } from '../manifest/index.js'
+
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
+}
 
 export interface ServerOptions {
   origin?: string | false

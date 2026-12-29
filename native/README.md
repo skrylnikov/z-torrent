@@ -12,7 +12,7 @@ The [Rust crate](../crates/engine/README.md) exposes the async `Client` and `Tor
 
 ## Build
 
-Use Cargo with Rust 2024 support and a native toolchain for AWS-LC. Run `make -C native` to build the Rust session library with WebRTC and rqbit compatibility. Use `make -C native rust-native` for the native engine alone. The Rust WebRTC stack handles ICE, DTLS and SCTP.
+Use Cargo with Rust 2024 support and a native toolchain for AWS-LC. Run `make -C native` to build the Rust session library with WebRTC. The `rust-native` target copies the same library under the filename used by the Node binding. The Rust WebRTC stack handles ICE, DTLS and SCTP.
 
 The optional Node-API adapter needs Node headers and a C++17 compiler. Run `make -C native node` and see the [Node engine selector](../packages/node/README.md#choosing-an-engine). The [Blood experiment](../experiments/blood/README.md) has its own build and dependencies.
 

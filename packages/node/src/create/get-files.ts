@@ -1,17 +1,37 @@
-import corePath from 'path'
-import fs from 'fs'
-import type { ReadStream } from 'node:fs'
+import { createReadStream, type ReadStream } from 'node:fs'
+import { readdir, stat } from 'node:fs/promises'
+import path from 'node:path'
 
-import { isNotJunk } from 'junk'
-import parallel from 'run-parallel'
+const ignoredNames = new Set([
+  'npm-debug.log',
+  '.DS_Store',
+  '.AppleDouble',
+  '.LSOverride',
+  '.Spotlight-V100',
+  'Icon\r',
+  '__MACOSX',
+  'Thumbs.db',
+  'ehthumbs.db',
+  'Desktop.ini',
+  'desktop.ini',
+])
 
-import { once } from '@z-torrent/core/utils'
+export function isJunk(filename: string): boolean {
+  return (
+    ignoredNames.has(filename) ||
+    filename.startsWith('._') ||
+    filename.startsWith('.Spotlight-V100/') ||
+    filename.includes('.Trashes') ||
+    /^\..*\.swp$/.test(filename) ||
+    filename.endsWith('~') ||
+    filename.endsWith('@eaDir')
+  )
+}
 
-/** Normalized file entry returned to create-torrent (path segments relative to torrent root). */
 export interface FileInfo {
   length: number
   path: string[]
-  getStream?: () => ReadStream
+  getStream: () => ReadStream
 }
 
 interface CollectedFile {
@@ -19,90 +39,27 @@ interface CollectedFile {
   path: string
 }
 
-class GetFilesImpl {
-  static getFiles(
-    rootPath: string,
-    keepRoot: boolean,
-    cb: (err: Error | null, files?: FileInfo[]) => void
-  ): void {
-    GetFilesImpl.#traversePath(rootPath, GetFilesImpl.#getFileInfo, (err, files) => {
-      if (err) return cb(err)
-
-      const fileArray = Array.isArray(files) ? files : [files!]
-
-      fileArray.sort((a, b) => a.path.localeCompare(b.path))
-
-      const basePath = keepRoot ? corePath.dirname(rootPath) : rootPath
-      let normalizedPath = basePath
-      if (!normalizedPath.endsWith(corePath.sep)) normalizedPath += corePath.sep
-
-      const out: FileInfo[] = fileArray.map((file) => ({
-        length: file.length,
-        path: file.path.replace(normalizedPath, '').split(corePath.sep),
-        getStream: GetFilesImpl.#getFilePathStream(file.path),
-      }))
-
-      cb(null, out)
-    })
-  }
-
-  static #getFilePathStream(absPath: string): () => ReadStream {
-    return () => fs.createReadStream(absPath)
-  }
-
-  static #notHidden(this: void, filename: string): boolean {
-    return filename[0] !== '.'
-  }
-
-  static #traversePath(
-    path: string,
-    fn: (
-      path: string,
-      cb: (err: Error | null, result?: CollectedFile | CollectedFile[]) => void
-    ) => void,
-    cb: (err: Error | null, result?: CollectedFile | CollectedFile[]) => void
-  ): void {
-    fs.stat(path, (err, stats) => {
-      if (err) return cb(err)
-      if (stats.isDirectory()) {
-        fs.readdir(path, (errRead, entries) => {
-          if (errRead) return cb(errRead)
-          parallel(
-            entries
-              .filter(GetFilesImpl.#notHidden)
-              .filter(isNotJunk)
-              .map(
-                (entry) =>
-                  (pcb: (err: Error | null, result?: CollectedFile | CollectedFile[]) => void) => {
-                    GetFilesImpl.#traversePath(corePath.join(path, entry), fn, pcb)
-                  }
-              ),
-            (err, files) => cb(err ?? null, files?.flat())
-          )
-        })
-      } else if (stats.isFile()) {
-        fn(path, cb)
-      }
-    })
-  }
-
-  static #getFileInfo(
-    this: void,
-    path: string,
-    cb: (err: Error | null, info?: CollectedFile) => void
-  ): void {
-    const callback = once(cb) as (err: Error | null, info?: CollectedFile) => void
-    fs.stat(path, (err, stat) => {
-      if (err) return callback(err)
-      callback(null, { length: stat.size, path })
-    })
-  }
+async function collect(filename: string): Promise<CollectedFile[]> {
+  const stats = await stat(filename)
+  if (stats.isFile()) return [{ length: stats.size, path: filename }]
+  if (!stats.isDirectory()) throw new Error(`Unsupported file type: ${filename}`)
+  const entries = await readdir(filename)
+  const files = await Promise.all(
+    entries
+      .filter((entry) => !entry.startsWith('.') && !isJunk(entry))
+      .map((entry) => collect(path.join(filename, entry)))
+  )
+  return files.flat()
 }
 
-export function getFiles(
-  path: string,
-  keepRoot: boolean,
-  cb: (err: Error | null, files?: FileInfo[]) => void
-): void {
-  GetFilesImpl.getFiles(path, keepRoot, cb)
+/** Enumerate files in torrent order without opening their streams. */
+export async function getFiles(root: string, keepRoot: boolean): Promise<FileInfo[]> {
+  const files = await collect(root)
+  files.sort((a, b) => a.path.localeCompare(b.path))
+  const base = keepRoot ? path.dirname(root) : root
+  return files.map((file) => ({
+    length: file.length,
+    path: path.relative(base, file.path).split(path.sep),
+    getStream: () => createReadStream(file.path),
+  }))
 }

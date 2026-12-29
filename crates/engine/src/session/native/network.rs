@@ -272,8 +272,11 @@ impl Native {
         let private = torrent.as_ref().is_some_and(|t| t.store.layout.private);
         if !private && let Some(dht) = &self.dht {
             sources.push(
-                dht.get_peers(hash, torrent.as_ref().map(|_| self.announce))
-                    .boxed(),
+                dht.get_peers(
+                    hash,
+                    (torrent.is_some() && self.upload_slots > 0).then_some(self.announce),
+                )
+                .boxed(),
             );
         }
         if !private && let Some(lsd) = &self.lsd {
@@ -292,6 +295,15 @@ impl Native {
                 .take(64)
                 .filter_map(|s| Url::parse(s).ok())
                 .filter(|url| matches!(url.scheme(), "http" | "https" | "udp"))
+                .filter(|url| {
+                    !self.public_trackers_only
+                        || match url.host() {
+                            Some(url::Host::Ipv4(ip)) => ports::external(ip.into()),
+                            Some(url::Host::Ipv6(ip)) => ports::external(ip.into()),
+                            Some(url::Host::Domain(_)) => true,
+                            None => false,
+                        }
+                })
                 .collect();
             if let Some(s) = TrackerComms::start(
                 hash,
@@ -302,6 +314,7 @@ impl Native {
                 self.announce,
                 http.clone(),
                 udp.clone(),
+                self.public_trackers_only,
             ) {
                 sources.push(s);
             }
@@ -345,11 +358,21 @@ impl Native {
         uri: &str,
         peers: &[SocketAddr],
     ) -> Result<(Vec<u8>, Option<SocketAddr>, Option<Vec<usize>>)> {
+        self.resolve_observed(uri, peers, &AtomicUsize::new(0))
+            .await
+    }
+
+    pub(super) async fn resolve_observed(
+        &self,
+        uri: &str,
+        peers: &[SocketAddr],
+        exchanges: &AtomicUsize,
+    ) -> Result<(Vec<u8>, Option<SocketAddr>, Option<Vec<usize>>)> {
         let mut network = self.recovery.subscribe();
         loop {
             tokio::select! {
                 _ = network.changed() => continue,
-                result = self.resolve_once(uri, peers) => return result,
+                result = self.resolve_once(uri, peers, exchanges) => return result,
             }
         }
     }
@@ -358,6 +381,7 @@ impl Native {
         &self,
         uri: &str,
         peers: &[SocketAddr],
+        exchanges: &AtomicUsize,
     ) -> Result<(Vec<u8>, Option<SocketAddr>, Option<Vec<usize>>)> {
         ensure!(uri.starts_with("magnet:?"), "expected magnet URI");
         let magnet = Magnet::parse(uri)?;
@@ -374,7 +398,7 @@ impl Native {
             async move {
                 let bytes = timeout(
                     Duration::from_secs(20),
-                    self.lookup_metadata(addr, hash, magnet),
+                    self.lookup_metadata(addr, hash, magnet, exchanges),
                 )
                 .await;
                 (Some((addr, hash, round)), bytes)
@@ -429,11 +453,20 @@ impl Native {
         addr: SocketAddr,
         hash: Id20,
         magnet: &Magnet,
+        exchanges: &AtomicUsize,
     ) -> Result<Vec<u8>> {
+        struct Exchange<'a>(&'a AtomicUsize);
+        impl Drop for Exchange<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::Relaxed);
+            }
+        }
         let fetch = |swarm| async move {
             let upgrade = magnet.as_id32().map(v2::swarm).filter(|h| *h != swarm);
             let (socket, (_, features)) = self.dial(addr, swarm, upgrade, None, None).await?;
             let utp = socket.transport() == "utp";
+            exchanges.fetch_add(1, Ordering::Relaxed);
+            let _exchange = Exchange(exchanges);
             let result = peer::fetch_metadata(socket, features, magnet).await;
             if result.is_err()
                 && let Some(route) = self.routes.lock().get_mut(&addr)

@@ -6,12 +6,6 @@
     "skipLibCheck": true,
     "lib": ["ESNext", "DOM"]
   },
-  "include": [
-    "src/**/*",
-    "test/**/*",
-    "types/**/*.d.ts",
-    "../../types/rc4.d.ts",
-    "../../types/@thaunknown/simple-websocket.d.ts"
-  ],
+  "include": ["src/**/*", "test/**/*", "types/**/*.d.ts", "../../types/rc4.d.ts"],
   "exclude": ["node_modules", "dist"]
 }

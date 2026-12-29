@@ -638,3 +638,13 @@ test('closing a server returns 503 for queued requests', async (): Promise<void>
   expect(statuses).toEqual([503])
   expect(server.pendingReady.size).toBe(0)
 })
+
+test('the index escapes torrent names and link attributes', () => {
+  const res = ServerBase.serveIndexPage(
+    { status: 0, headers: {}, body: null },
+    [{ name: `<&"'> &amp;`, infoHash: 'abc', length: 1, files: [] }],
+    '/a"b'
+  )
+  expect(res.body).toContain('&lt;&amp;&quot;&#39;&gt; &amp;amp;')
+  expect(res.body).toContain('href="/a&quot;b/abc"')
+})

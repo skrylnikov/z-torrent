@@ -1,6 +1,6 @@
 declare module "bittorrent-protocol" {
   import { Duplex } from "streamx";
-  import BitField from "bitfield";
+  type BitField = import("../packages/core/src/protocol/bitfield.js").BitField;
 
   interface WireEvents {
     extended: (ext: string, buf: Uint8Array) => void;

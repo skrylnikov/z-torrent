@@ -1,6 +1,6 @@
 [package]
 name = "ztorrent-rust"
-version = "0.3.0"
+version = "0.4.0"
 authors = ["Dmitriy Skrylnikov <skrylnikovd@ya.ru>"]
 edition = "2024"
 license = "MIT"
@@ -15,12 +15,12 @@ crate-type = ["rlib", "cdylib"]
 [features]
 default = []
 sqlite = ["dep:rusqlite"]
-webrtc = ["dep:rtc-stack", "dep:tokio-tungstenite"]
+webrtc = ["dep:rustls", "dep:rtc-stack", "dep:tokio-tungstenite"]
 webrtc-rtc = ["webrtc"]
-rqbit = ["dep:librqbit"]
 bench = ["dep:memmap2", "dep:nix"]
 
 [dependencies]
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs"], optional = true }
 tokio-tungstenite = { version = "0.28", features = ["rustls-tls-native-roots"], optional = true }
 rtc-stack = { package = "rtc", version = "=0.22.0-alpha.2", optional = true }
 anyhow = "1"
@@ -32,19 +32,14 @@ hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 libc = "0.2"
 memmap2 = { version = "0.9", optional = true }
-librqbit = { optional = true, version = "9.1.0", default-features = false, features = ["rust-tls"] }
 librqbit-core = { version = "9.1.0", default-features = false, features = ["sha1-ring"] }
 librqbit-dht = "9.1.0"
 librqbit-lsd = { version = "9.1.0", default-features = false }
-async-stream = "0.3"
 backon = "1.5"
 bencode = { package = "librqbit-bencode", version = "9.1.0", default-features = false }
-buffers = { package = "librqbit-buffers", version = "9.1.0" }
 itertools = "0.15"
 librqbit-dualstack-sockets = "0.7"
-serde_with = "3"
 tracing = "0.1"
-urlencoding = "2"
 librqbit-upnp = "9.1.0"
 librqbit-utp = "0.7"
 mime_guess = "2"

@@ -43,7 +43,8 @@ impl Peers {
             Id20::new(rand::random())
         };
         if let Some(settings) = &n.rtc {
-            let defer = (n.tcp || n.utp.is_some())
+            let defer = !settings.low_latency
+                && (n.tcp || n.utp.is_some())
                 && urls
                     .iter()
                     .any(|url| matches!(url.split_once(':'), Some(("http" | "https" | "udp", _))));
@@ -61,6 +62,7 @@ impl Peers {
             {
                 for &swarm in hashes {
                     let tracker = Tracker {
+                        playback: settings.low_latency && torrent.is_some(),
                         swarm,
                         settings: settings.clone(),
                         down: n.down.clone(),
@@ -91,6 +93,7 @@ fn decode_id(value: &Value) -> Option<Id20> {
 }
 
 struct Tracker {
+    playback: bool,
     down: Arc<Limit>,
     settings: Settings,
     tx: mpsc::Sender<Peer>,
@@ -227,10 +230,33 @@ impl Tracker {
         let config = WebSocketConfig::default()
             .max_message_size(Some(65536))
             .max_frame_size(Some(65536));
-        let (mut ws, _) = timeout(
-            GATHER,
-            connect_async_with_config(url.as_str(), Some(config), true),
-        )
+        let (mut ws, _) = timeout(GATHER, async {
+            if !self.settings.public_trackers_only {
+                return Ok::<_, anyhow::Error>(
+                    connect_async_with_config(url.as_str(), Some(config), true).await?,
+                );
+            }
+            let host = url
+                .host_str()
+                .context("missing tracker host")?
+                .trim_matches(['[', ']']);
+            let port = url
+                .port_or_known_default()
+                .context("missing tracker port")?;
+            let addresses: Vec<_> = tokio::net::lookup_host((host, port))
+                .await?
+                .filter(|a| ports::external(a.ip()))
+                .collect();
+            let stream = tokio::net::TcpStream::connect(addresses.as_slice()).await?;
+            stream.set_nodelay(true)?;
+            Ok(tokio_tungstenite::client_async_tls_with_config(
+                url.as_str(),
+                stream,
+                Some(config),
+                None,
+            )
+            .await?)
+        })
         .await
         .context(api::TrackerFailure::Timeout)??;
         if self.settings.host.is_none() {
@@ -244,22 +270,38 @@ impl Tracker {
         // Keep receiving ICE candidates and answers during local gathering.
         let mut answers = FuturesUnordered::new();
         let mut offers = FuturesUnordered::new();
-        let mut pending: Option<Offer> = None;
+        let mut pending = Vec::<Offer>::new();
+        let mut retry = None;
         let mut interval = Duration::from_secs(120);
         let mut next = Instant::now();
         let mut started = false;
         let mut complete = false;
         loop {
             active.retain(|_, (_, h)| h.strong_count() != 0);
-            let expires = pending.as_ref().map_or(next, |o| o.expires);
+            let expires = pending.iter().map(|o| o.expires).min().unwrap_or(next);
             let msg = tokio::select! {
                 _ = sleep_until(next.into()), if offers.is_empty() => {
-                    offers.push(self.offer(pending.is_none()));
+                    offers.push(self.offer(pending.is_empty()));
+                    continue;
+                }
+                // One extra offer for a missed answer. Keep slow ICE and TCP attempts alive.
+                _ = sleep_until(retry.unwrap_or(next).into()), if retry.is_some() && offers.is_empty() => {
+                    retry = None;
+                    if pending.len() == 1 && active.is_empty()
+                        && self.torrent.as_ref().is_some_and(|t| {
+                            let p = t.progress.lock();
+                            !p.finished() && p.peers.is_empty()
+                        }) {
+                        offers.push(self.offer(true));
+                    }
                     continue;
                 }
                 Some(result) = offers.next(), if !offers.is_empty() => {
                     let mut msg = self.announce();
                     if !started {
+                        if self.playback && result.is_some() {
+                            retry = Some(Instant::now() + Duration::from_secs(3));
+                        }
                         msg["event"] = json!("started");
                         complete = msg["left"] == 0;
                         started = true;
@@ -267,14 +309,14 @@ impl Tracker {
                     if let Some((offer,sdp)) = result {
                         msg["numwant"] = json!(1);
                         msg["offers"] = json!([{"offer_id":binary(&offer.id.0),"offer":{"type":"offer","sdp":sdp}}]);
-                        pending = Some(offer);
+                        pending.push(offer);
                     }
                     timeout(GATHER,ws.send(Message::text(msg.to_string()))).await??;
                     next = Instant::now() + interval;
                     continue;
                 }
-                _ = sleep_until(expires.into()), if pending.is_some() => {
-                    pending = None;
+                _ = sleep_until(expires.into()), if !pending.is_empty() => {
+                    pending.retain(|o| o.expires > Instant::now());
                     continue;
                 }
                 result = self.completed(), if started && !complete && self.torrent.is_some() => {
@@ -342,8 +384,8 @@ impl Tracker {
             }
             if msg["answer"]["type"] == "answer"
                 && let Some(sdp) = msg["answer"]["sdp"].as_str()
-                && pending.as_ref().is_some_and(|o| o.id == offer)
-                && let Some(Offer { pc, .. }) = pending.take()
+                && let Some(index) = pending.iter().position(|o| o.id == offer)
+                && let pc = pending.swap_remove(index).pc
                 && pc.remote(sdp, false).is_ok()
             {
                 active.insert(offer, (remote, pc.signal()));
@@ -364,6 +406,61 @@ impl Tracker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn unanswered_download_offer_gets_one_early_retry() -> Result<()> {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let root = std::env::temp_dir().join(format!("zt-offer-{:032x}", rand::random::<u128>()));
+        let owner = api::Client::builder()
+            .download_dir(root.join("owner"))
+            .dht(false)
+            .trackers(false)
+            .build()
+            .await?;
+        std::fs::write(root.join("owner/sample"), [1; 100])?;
+        let seed = owner
+            .seed_with(
+                "sample",
+                Version::V2,
+                vec![format!("ws://{}/", listener.local_addr()?)],
+            )
+            .await?;
+        let reader = api::Client::builder()
+            .download_dir(root.join("reader"))
+            .dht(false)
+            .low_latency()
+            .rtc_port_range(26000, 26255)
+            .rtc_host(std::net::Ipv4Addr::LOCALHOST)
+            .build()
+            .await?;
+        let _download = reader.add(seed.metainfo()?.as_slice()).await?;
+        let (socket, _) = timeout(Duration::from_secs(3), listener.accept()).await??;
+        let mut ws = tokio_tungstenite::accept_async(socket).await?;
+        let mut ids = HashSet::new();
+        for _ in 0..2 {
+            let frame = timeout(Duration::from_secs(5), ws.next())
+                .await?
+                .context("closed")??;
+            let msg: Value = serde_json::from_slice(&frame.into_data())?;
+            let sdp = msg["offers"][0]["offer"]["sdp"]
+                .as_str()
+                .context("missing SDP")?;
+            let port = sdp
+                .lines()
+                .find(|line| line.starts_with("a=candidate:"))
+                .and_then(|line| line.split_ascii_whitespace().nth(5))
+                .context("missing port")?
+                .parse::<u16>()?;
+            assert!((26000..=26255).contains(&port));
+            assert!(ids.insert(decode_id(&msg["offers"][0]["offer_id"]).context("missing offer")?));
+        }
+        assert!(timeout(Duration::from_secs(4), ws.next()).await.is_err());
+        reader.shutdown().await?;
+        owner.shutdown().await?;
+        std::fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
     #[test]
     fn fallback_respects_playback_and_download_caps() {
         assert!(behind_target(300_000, None, None));

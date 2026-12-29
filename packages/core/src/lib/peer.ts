@@ -1,8 +1,8 @@
 import { EventEmitter } from 'eventemitter3'
 import { Transform } from 'streamx'
-import arrayRemove from 'unordered-array-remove'
 import debugFactory from 'debug'
 
+import { arrayRemove } from '../utils/array.js'
 import { pipeline } from './streamx-pipeline.js'
 import Wire from '../protocol/index.js'
 import type { TorrentWire } from './types.js'

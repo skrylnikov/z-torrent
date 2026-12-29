@@ -1,19 +1,14 @@
-import type { ReadStream } from 'node:fs'
+import { stat, type ReadStream } from 'node:fs'
 import type { Readable } from 'node:stream'
 import corePath from 'path'
 
 import bencode from 'bencode'
-import blockIterator from 'block-iterator'
-import isFile from 'is-file'
-import { isJunk } from 'junk'
-import joinIterator from 'join-async-iterator'
-import parallel from 'run-parallel'
-import { hash, hex2arr } from 'uint8-util'
+import { hash, hex2arr, text2arr } from 'uint8-util'
 
 import { binaryPieceLayers } from '@z-torrent/core/merkle-tree'
-import { calcPieceLength } from '@z-torrent/core/utils/piece-length'
+import { calcPieceLength, joinStreams, pieceBlocks } from '@z-torrent/core/utils'
 
-import { getFiles } from './get-files.js'
+import { getFiles, isJunk } from './get-files.js'
 import { addFileToV2Torrent, buildHybridV1Layout, toBep52PieceLength } from './bep52-build.js'
 
 export const announceList = [
@@ -87,7 +82,8 @@ class CreateTorrentImpl {
   }
 
   static async *#readStream(readable: Readable, file: FileItem): AsyncGenerator<Uint8Array> {
-    for await (const chunk of readable as unknown as AsyncIterable<Uint8Array>) {
+    for await (const value of readable as AsyncIterable<Uint8Array | string>) {
+      const chunk = typeof value === 'string' ? text2arr(value) : value
       file.length += chunk.length
       yield chunk
     }
@@ -141,12 +137,12 @@ class CreateTorrentImpl {
 
     try {
       const streams = files.map((file) => CreateTorrentImpl.#streamSource(file.getStream!))
-      const iterator = blockIterator(joinIterator(streams), pieceLength, { zeroPadding: false })
+      const iterator = pieceBlocks(joinStreams(streams), pieceLength)
       for await (const chunk of iterator) {
         if (failure) break
         const piece = index++
         length += chunk.length
-        const task = hash(chunk as string | Uint8Array<ArrayBuffer>, 'hex')
+        const task = hash(chunk, 'hex')
           .then((digest) => {
             if (failure) return
             pieces[piece] = digest
@@ -181,7 +177,7 @@ class CreateTorrentImpl {
     for (let i = 0; i < nPieces; i++) {
       const start = i * pieceLength
       const chunk = buf.subarray(start, Math.min(start + pieceLength, buf.length))
-      pieces[i] = await hash(chunk as string | Uint8Array<ArrayBuffer>, 'hex')
+      pieces[i] = await hash(chunk as Uint8Array<ArrayBuffer>, 'hex')
       hashedLength += chunk.length
       if (onProgress) onProgress(hashedLength, estimatedTorrentLength)
     }
@@ -207,7 +203,9 @@ class CreateTorrentImpl {
         const file = files[i]!
         const data = buffers[i]!
         const path =
-          file.path && file.path.length > 0 ? file.path : [opts.name || 'Unnamed Torrent']
+          opts.singleFileTorrent || !file.path?.length
+            ? [opts.name || 'Unnamed Torrent']
+            : file.path
         addFileToV2Torrent(fileTree, pieceLayers, path, data, pl)
       }
 
@@ -217,7 +215,7 @@ class CreateTorrentImpl {
       info['file tree'] = fileTree
 
       if (proto === 'hybrid') {
-        if (files.length > 1) {
+        if (!opts.singleFileTorrent) {
           const { v1Buffer, infoFiles } = buildHybridV1Layout(files, buffers, pl)
           info['pieces'] = await CreateTorrentImpl.#hashV1BufferToPieces(
             v1Buffer,
@@ -480,9 +478,9 @@ class CreateTorrentImpl {
       if (typeof getFiles !== 'function') {
         throw new Error('filesystem paths do not work in the browser')
       }
-      isFile(items[0] as string, (err: Error | null, pathIsFile?: boolean) => {
+      stat(items[0], (err, stats) => {
         if (err) return cb(err)
-        isSingleFileTorrent = Boolean(pathIsFile)
+        isSingleFileTorrent = stats.isFile()
         processInput()
       })
     } else {
@@ -490,42 +488,36 @@ class CreateTorrentImpl {
     }
 
     function processInput(): void {
-      parallel(
-        items.map((item) => (pcb: (err: Error | null, file?: FileItem | FileItem[]) => void) => {
-          const file: FileItem = {
-            length: 0,
-          }
+      const files = items.map(async (item): Promise<FileItem | FileItem[]> => {
+        const file: FileItem = {
+          length: 0,
+        }
 
-          if (CreateTorrentImpl.#isBlob(item)) {
-            file.getStream = (item as File).stream() as unknown as AsyncIterable<Uint8Array>
-            file.length = (item as Blob).size
-          } else if (ArrayBuffer.isView(item)) {
-            file.getStream = [item as Uint8Array]
-            file.length = (item as Uint8Array).length
-          } else if (CreateTorrentImpl.#isReadable(item)) {
-            file.getStream = CreateTorrentImpl.#readStream(item as Readable, file)
-            file.length = 0
-          } else if (typeof item === 'string') {
-            if (typeof getFiles !== 'function') {
-              throw new Error('filesystem paths do not work in the browser')
-            }
-            const keepRoot = numPaths > 1 || isSingleFileTorrent
-            getFiles(
-              item as string,
-              keepRoot,
-              pcb as (err: Error | null, files?: FileItem[]) => void
-            )
-            return
-          } else {
-            throw new Error('invalid input type')
+        if (CreateTorrentImpl.#isBlob(item)) {
+          file.getStream = (item as File).stream() as unknown as AsyncIterable<Uint8Array>
+          file.length = (item as Blob).size
+        } else if (ArrayBuffer.isView(item)) {
+          file.getStream = [item as Uint8Array]
+          file.length = (item as Uint8Array).length
+        } else if (CreateTorrentImpl.#isReadable(item)) {
+          file.getStream = CreateTorrentImpl.#readStream(item as Readable, file)
+          file.length = 0
+        } else if (typeof item === 'string') {
+          if (typeof getFiles !== 'function') {
+            throw new Error('filesystem paths do not work in the browser')
           }
-          const itemPath = (item as FileItem)[pathSymbol]
-          if (itemPath) file.path = itemPath
-          pcb(null, file)
-        }),
-        (err?: Error | null, files?: FileItem[]) => {
-          if (err) return cb(err)
-          const flat = (files as FileItem[]).flat()
+          const keepRoot = numPaths > 1 || isSingleFileTorrent
+          return getFiles(item, keepRoot)
+        } else {
+          throw new Error('invalid input type')
+        }
+        const itemPath = (item as FileItem)[pathSymbol]
+        if (itemPath) file.path = itemPath
+        return file
+      })
+      void Promise.all(files).then(
+        (results) => {
+          const flat = results.flat()
           if (opts.protocolVersion === 'v2' || opts.protocolVersion === 'hybrid') {
             // Compare path components in file-tree order for both hashing and seeding.
             flat.sort((a, b) => {
@@ -538,7 +530,8 @@ class CreateTorrentImpl {
             })
           }
           cb(null, flat, isSingleFileTorrent)
-        }
+        },
+        (err: unknown) => cb(err instanceof Error ? err : new Error(String(err)))
       )
     }
   }

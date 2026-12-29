@@ -1,5 +1,19 @@
 use super::*;
 
+struct TrackerDns;
+
+impl reqwest::dns::Resolve for TrackerDns {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        Box::pin(async move {
+            let addresses = tokio::net::lookup_host((name.as_str(), 0))
+                .await?
+                .filter(|addr| ports::external(addr.ip()))
+                .collect::<Vec<_>>();
+            Ok(Box::new(addresses.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
 impl Native {
     pub async fn open(
         mut cfg: Config,
@@ -7,6 +21,16 @@ impl Native {
         state: Option<PathBuf>,
         sqlite: bool,
     ) -> Result<Arc<Self>> {
+        if let Some(dir) = &state {
+            ensure!(
+                !dir.starts_with(&root) && !root.starts_with(dir),
+                "keep session state separate from downloads"
+            );
+            ensure!(
+                !dir.join("session.json").try_exists()?,
+                "unsupported legacy session.json in state_dir; use a new state directory"
+            );
+        }
         ensure!(
             !sqlite || cfg!(feature = "sqlite"),
             "SQLite support disabled"
@@ -140,10 +164,15 @@ impl Native {
             )
         };
         let trackers = if ip && cfg.trackers.unwrap_or(true) {
+            let mut http = reqwest::Client::builder().user_agent("Z-Torrent/0.1");
+            if cfg.public_trackers_only {
+                http = http
+                    .redirect(reqwest::redirect::Policy::none())
+                    .no_proxy()
+                    .dns_resolver(Arc::new(TrackerDns));
+            }
             Some((
-                reqwest::Client::builder()
-                    .user_agent("Z-Torrent/0.1")
-                    .build()?,
+                http.build()?,
                 UdpTrackerClient::new(cancel.child_token(), None).await?,
             ))
         } else {
@@ -176,6 +205,9 @@ impl Native {
             torrents: Mutex::default(),
             stopped: Default::default(),
             additions: Arc::default(),
+            folders: Mutex::default(),
+            read_only_seeds: cfg.read_only_seeds,
+            public_trackers_only: cfg.public_trackers_only,
             mutations: tokio::sync::Mutex::new(()),
             next_id: AtomicUsize::new(0),
             download_slots: AtomicUsize::new(cfg.download_slots.unwrap_or_default()),
@@ -201,7 +233,11 @@ impl Native {
             web,
             utp,
             lsd,
-            upload_slots: cfg.upload_slots.unwrap_or(4),
+            upload_slots: if cfg.download_only {
+                0
+            } else {
+                cfg.upload_slots.unwrap_or(4)
+            },
             peer_limit: cfg.peer_limit.map(|n| n.min(512)),
             session_peer_limit,
             peer_slots: Arc::new(Semaphore::new(session_peer_limit)),

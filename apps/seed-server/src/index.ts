@@ -1,7 +1,3 @@
-import { createRequire } from 'module'
-
-const require = createRequire(import.meta.url)
-
 const { RTCPeerConnection, RTCSessionDescription, RTCIceCandidate, MediaStream } =
   await import('webrtc-polyfill')
 if (!globalThis.RTCPeerConnection) globalThis.RTCPeerConnection = RTCPeerConnection
@@ -9,9 +5,9 @@ if (!globalThis.RTCSessionDescription) globalThis.RTCSessionDescription = RTCSes
 if (!globalThis.RTCIceCandidate) globalThis.RTCIceCandidate = RTCIceCandidate
 if (!globalThis.MediaStream) globalThis.MediaStream = MediaStream
 try {
-  require('dotenv/config')
-} catch {
-  // dotenv optional
+  process.loadEnvFile(process.env['DOTENV_CONFIG_PATH'] || '.env')
+} catch (error) {
+  if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
 }
 
 import { mkdirSync } from 'fs'

@@ -2,7 +2,7 @@
 //! Signaling never waits on the torrent's payload queue.
 use super::{
     network,
-    window::{HIGH, Metrics, Window},
+    window::{HIGH, Window},
 };
 use anyhow::{Context, Result, bail, ensure};
 use bytes::BytesMut;
@@ -67,15 +67,14 @@ impl Channel {
         ip: Ipv4Addr,
         initiator: bool,
         permit: OwnedSemaphorePermit,
-        adaptive: Option<Arc<parking_lot::Mutex<Metrics>>>,
-        servers: Arc<Vec<url::Url>>,
+        settings: super::Settings,
     ) -> Self {
         let (stream, worker) = tokio::io::duplex(HIGH);
         let (tx, rx) = mpsc::channel(32);
         let (send, local) = oneshot::channel();
         let task = tokio::spawn(async move {
             let _permit = permit;
-            if let Err(e) = run(ip, initiator, worker, send, rx, adaptive, servers).await {
+            if let Err(e) = run(ip, initiator, worker, send, rx, settings).await {
                 tracing::debug!(error=%e,"rtc peer stopped");
             }
         });
@@ -151,10 +150,16 @@ async fn run(
     stream: DuplexStream,
     local: oneshot::Sender<String>,
     mut commands: mpsc::Receiver<Command>,
-    adaptive: Option<Arc<parking_lot::Mutex<Metrics>>>,
-    servers: Arc<Vec<url::Url>>,
+    options: super::Settings,
 ) -> Result<()> {
-    let socket = UdpSocket::bind((ip, 0)).await?;
+    let socket = if let Some([first, last]) = options.ports {
+        let ports: Vec<_> = (first..=last)
+            .map(|p| std::net::SocketAddr::from((ip, p)))
+            .collect();
+        UdpSocket::bind(ports.as_slice()).await?
+    } else {
+        UdpSocket::bind((ip, 0)).await?
+    };
     let addr = socket.local_addr()?;
     // Keep checking past rtc's two-second relay nomination delay.
     let settings = SettingEngineBuilder::new()
@@ -171,8 +176,15 @@ async fn run(
     let candidate = CandidateHostConfig::default()
         .with_base_config(config)
         .new_candidate_host()?;
-    pc.add_local_candidate(RTCIceCandidate::from(&candidate).to_json()?)?;
-    let mut relay = super::ice::gather(&socket, &servers, &mut pc).await?;
+    if !options.relay_only {
+        pc.add_local_candidate(RTCIceCandidate::from(&candidate).to_json()?)?;
+    }
+    let mut relay =
+        super::ice::gather(&socket, &options.servers, &mut pc, options.relay_only).await?;
+    ensure!(
+        !options.relay_only || relay.is_some(),
+        "TURN relay unavailable"
+    );
     // Keep early ICE packets in the socket until we have the remote credentials.
     // The tracker queues the description before forwarding trickle candidates.
     let remote = async {
@@ -210,7 +222,7 @@ async fn run(
     let mut pending = BytesMut::new();
     let mut channel = None;
     let mut blocked = false;
-    let mut window = adaptive.map(|metrics| (Window::default(), metrics));
+    let mut window = options.adaptive.map(|metrics| (Window::default(), metrics));
     let mut limit = FRAME;
     loop {
         while let Some(packet) = pc.poll_write() {

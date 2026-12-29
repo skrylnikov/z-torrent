@@ -1,3 +1,6 @@
+export { arrayRemove, randomOrder } from './array.js'
+export { MemoryChunkStore } from '../lib/chunk-store.js'
+export { joinStreams, pieceBlocks } from './join-streams.js'
 export { addrToIPPort } from './addr-ip-port.js'
 export {
   string2compact,

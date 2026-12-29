@@ -1,9 +1,9 @@
-import arrayRemove from 'unordered-array-remove'
 import Debug from 'debug'
 import { EventEmitter } from 'eventemitter3'
 import { LRUCache } from 'lru-cache'
-import randomIterate from 'random-iterate'
 import type { WebSocket } from 'ws'
+
+import { arrayRemove, randomOrder } from '@z-torrent/core/utils'
 
 const debug = Debug('@z-torrent/node:tracker:swarm')
 
@@ -235,9 +235,8 @@ export class Swarm {
 
   _getPeers(numwant: number, ownPeerId: string, isWebRTC: boolean): PeerData[] {
     const peers: PeerData[] = []
-    const ite = randomIterate(this.peers.keys)
-    let peerId: string | undefined
-    while ((peerId = ite()) && peers.length < numwant) {
+    for (const peerId of randomOrder(this.peers.keys)) {
+      if (peers.length >= numwant) break
       const peer = this.peers.peek(peerId)
       if (!peer) continue
       if (isWebRTC && peer.peerId === ownPeerId) continue

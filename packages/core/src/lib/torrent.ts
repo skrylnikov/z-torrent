@@ -1,18 +1,12 @@
 import { EventEmitter } from 'eventemitter3'
-import BitField from 'bitfield'
-import CacheChunkStore from 'cache-chunk-store'
-import { chunkStoreWrite } from 'chunk-store-iterator'
 import debugFactory from 'debug'
-import ImmediateChunkStore from 'immediate-chunk-store'
-import ltDontHave from 'lt_donthave'
-import joinIterator from 'join-async-iterator'
-import parallel from 'run-parallel'
-import parallelLimit from 'run-parallel-limit'
-import randomIterate from 'random-iterate'
 import { arr2hex } from 'uint8-util'
-import throughput from 'throughput'
-import MemoryChunkStore from 'memory-chunk-store'
 
+import { throughput } from './bandwidth.js'
+import { BitField } from '../protocol/bitfield.js'
+import { LtDontHave } from '../protocol/lt-donthave.js'
+import { randomOrder } from '../utils/array.js'
+import { joinStreams, type ByteStream } from '../utils/join-streams.js'
 import { addrToIPPort } from '../utils/addr-ip-port.js'
 import { Piece } from '../utils/piece.js'
 import {
@@ -24,6 +18,8 @@ import {
 } from '../parse/index.js'
 import { createUtMetadata, type UtMetadata } from '../ut-metadata/index.js'
 import { UtPex } from '../ut-pex/index.js'
+import { BufferedStore, MemoryChunkStore } from './chunk-store.js'
+import { writeChunks } from './store-iterator.js'
 import { File } from './file.js'
 import { Peer, type PeerSwarm, type PeerSource, type WebPeerConnection } from './peer.js'
 import { RarityMap } from './rarity-map.js'
@@ -47,12 +43,10 @@ import type { ParsedTorrent, TorrentOpts, ZTorrentClient } from './torrent-types
 
 export type { ParsedTorrent, TorrentOpts, ZTorrentClient } from './torrent-types.js'
 
-type ByteIterable = Iterable<Uint8Array> | AsyncIterable<Uint8Array>
-type ByteStream = ByteIterable | (() => ByteIterable)
 type PeerWire = Wire & {
   ut_metadata?: UtMetadata
   ut_pex?: UtPex
-  lt_donthave?: { on(event: 'donthave', listener: () => void): void }
+  lt_donthave?: LtDontHave
 }
 
 interface BlockRequest {
@@ -113,7 +107,6 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
   private _startupBitfield: (Uint8Array | ArrayLike<number>) | undefined
   private _store: ChunkStoreConstructor
   private _preloadedStore: ChunkStore | null
-  #canDestroyStore = false
   private _storeCacheSlots: number
   private _destroyStoreOnDestroy: boolean
   private _getAnnounceOpts: (() => Record<string, unknown>) | undefined
@@ -878,7 +871,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
       })
     }
 
-    wire.use(ltDontHave())
+    wire.use(LtDontHave)
 
     this.emit('wire', wire, addr)
 
@@ -1074,9 +1067,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     let anyProgress = true
     while (anyProgress && enqueued < MAX_REQUESTS_PER_UPDATE) {
       anyProgress = false
-      const ite = randomIterate(this.wires)
-      let wire
-      while ((wire = ite())) {
+      for (const wire of randomOrder(this.wires)) {
         if (!this.#retiring.has(wire) && this.#scheduler.schedule(wire, this.#selections, this)) {
           anyProgress = true
           enqueued++
@@ -1250,30 +1241,30 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
 
     let rawStore = this._preloadedStore
     if (!rawStore) {
-      rawStore = new this._store(this.pieceLength, {
-        ...this.storeOpts,
-        torrent: this,
-        path: this.path,
-        files: this.files,
-        length:
-          this.version === 'v2'
-            ? (this.pieces.length - 1) * this.pieceLength + this.lastPieceLength
-            : this.length,
-        name: this.name + ' - ' + this.infoHash.slice(0, 8),
-        addUID: this.addUID,
-        rootDir: this.rootDir,
-        max: this._storeCacheSlots,
-      })
+      try {
+        rawStore = new this._store(this.pieceLength, {
+          ...this.storeOpts,
+          torrent: this,
+          path: this.path,
+          files: this.files,
+          length:
+            this.version === 'v2' && this.pieces.length > 0
+              ? (this.pieces.length - 1) * this.pieceLength + this.lastPieceLength
+              : this.length,
+          name: this.name + ' - ' + this.infoHash.slice(0, 8),
+          addUID: this.addUID,
+          rootDir: this.rootDir,
+          max: this._storeCacheSlots,
+        })
+      } catch (error) {
+        return this.#destroyTorrent(error instanceof Error ? error : new Error(String(error)))
+      }
     }
 
-    this.#canDestroyStore = typeof rawStore.destroy === 'function'
-    if (this._storeCacheSlots > 0 && !(rawStore instanceof MemoryChunkStore)) {
-      rawStore = new CacheChunkStore(rawStore, {
-        max: this._storeCacheSlots,
-      })
-    }
-
-    this.store = new ImmediateChunkStore(rawStore)
+    this.store =
+      rawStore instanceof MemoryChunkStore
+        ? rawStore
+        : new BufferedStore(rawStore, this._storeCacheSlots)
 
     const hasStartupBitfield =
       this._startupBitfield &&
@@ -1299,52 +1290,42 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
 
     if (this.destroyed) return
 
-    if (this.skipVerify) {
-      this.#markAllVerified()
-      this.#onStore()
-    } else {
-      this.#verifyPieces((err) => {
-        if (err) return this.#destroyTorrent(err)
-        this.#debug('done verifying')
-        this.#onStore()
-      })
-    }
-  }
-
-  #verifyPieces(cb: (err?: Error | null) => void): void {
-    if (this.destroyed) return cb()
-    const piecesToVerify = this._hashes.map((_, i) => i)
-    const fsConcurrency = this.client.platform.fsConcurrency
-    parallelLimit(
-      piecesToVerify.map((index) => (verifyCb: (err?: Error) => void) => {
-        this.#verifyPiece(index, (err, isVerified) => {
-          if (err) return verifyCb(err)
-          if (isVerified) this.#markVerified(index)
-          else this.#markUnverified(index)
-          verifyCb()
-        })
-      }),
-      fsConcurrency,
-      cb
+    void this.#prepareStore(rawStore).catch((err: unknown) =>
+      this.#destroyTorrent(err instanceof Error ? err : new Error(String(err)))
     )
   }
 
-  #verifyPiece(index: number, cb: (err?: Error, isVerified?: boolean) => void): void {
-    if (this.destroyed) return cb(new Error('torrent is destroyed'))
-    const getOpts = index === this.pieces.length - 1 ? { length: this.lastPieceLength } : {}
-    if (!this.store) return cb(new Error('Missing torrent store'))
-    this.store.get(index, getOpts, async (err, buf) => {
-      if (this.destroyed) return cb(new Error('torrent is destroyed'))
-      if (err || !buf) return queueMicrotask(() => cb(undefined, false))
-      try {
-        if (this.destroyed) return cb(new Error('torrent is destroyed'))
-        const ok = await verifyPiece(this, this._hashes, this.#v2Roots, index, buf)
-        if (this.destroyed) return cb(new Error('torrent is destroyed'))
-        cb(undefined, ok)
-      } catch {
-        cb(undefined, false)
+  async #prepareStore(store: ChunkStore): Promise<void> {
+    if (store.prepareEmptyFiles) await store.prepareEmptyFiles()
+    if (this.destroyed) return
+    if (this.skipVerify) this.#markAllVerified()
+    else await this.#verifyPieces()
+    this.#onStore()
+  }
+
+  async #verifyPieces(): Promise<void> {
+    const store = this.store
+    if (!store) throw new Error('Missing torrent store')
+    const count = this._hashes.length
+    const limit = Math.min(count, Math.max(1, this.client.platform.fsConcurrency))
+    let next = 0
+    const worker = async (): Promise<void> => {
+      while (!this.destroyed && next < count) {
+        const index = next++
+        const opts = index === count - 1 ? { length: this.lastPieceLength } : {}
+        const buf = await new Promise<Uint8Array | undefined>((resolve) => {
+          store.get(index, opts, (err, data) => resolve(err ? undefined : data))
+        })
+        if (this.destroyed) return
+        const verified =
+          buf &&
+          (await verifyPiece(this, this._hashes, this.#v2Roots, index, buf).catch(() => false))
+        if (this.destroyed) return
+        if (verified) this.#markVerified(index)
+        else this.#markUnverified(index)
       }
-    })
+    }
+    await Promise.all(Array.from({ length: limit }, worker))
   }
 
   #markUnverified(index: number): void {
@@ -1475,9 +1456,11 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
         if (this.length > offset) aligned.push([new Uint8Array(this.length - offset)])
         streams = aligned
       }
-      await chunkStoreWrite(this.store, joinIterator(streams), {
-        chunkLength: this.pieceLength,
-      })
+      const length = this.pieces.length
+        ? (this.pieces.length - 1) * this.pieceLength + this.lastPieceLength
+        : 0
+      await writeChunks(this.store, joinStreams(streams), this.pieceLength, length)
+      if (this.destroyed) throw new Error('torrent is destroyed')
       this.#markAllVerified()
       this.#checkDone()
     } catch (err) {
@@ -1624,7 +1607,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     return IPv4Pattern.test(addr)
   }
 
-  #destroyTorrent(err?: Error, opts?: TorrentDestroyOpts | null, cb?: () => void): void {
+  #destroyTorrent(err?: Error, opts?: TorrentDestroyOpts | null, cb?: (err?: Error) => void): void {
     if (this.destroyed) return
     this.destroyed = true
     this.client.peerPool?.remove(this.#demand)
@@ -1654,22 +1637,8 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
       peer.destroy()
     }
 
-    const tasks: Array<(cb: (err?: Error) => void) => void> = []
-
-    const store = this.store
-    if (store) {
-      const destroyStore =
-        opts?.destroyStore !== undefined ? opts.destroyStore : this._destroyStoreOnDestroy
-      tasks.push((storeCb) => {
-        if (destroyStore && this.#canDestroyStore && store.destroy) {
-          store.destroy(storeCb)
-        } else {
-          store.close(storeCb)
-        }
-      })
-    }
-
-    parallel(tasks, (_parallelErr: Error | null | undefined) => {
+    const finish = (storeError?: Error): void => {
+      if (storeError && !cb) this.emit('warning', storeError)
       if (err) {
         if (this.listenerCount('error') === 0) {
           this.client.emit('error', err)
@@ -1678,8 +1647,14 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
         }
       }
       this.emit('close')
-      cb?.()
-    })
+      cb?.(storeError)
+    }
+    const store = this.store
+    if (!store) return queueMicrotask(finish)
+    const destroyStore = opts?.destroyStore ?? this._destroyStoreOnDestroy
+    const done = (error?: Error): void => queueMicrotask(() => finish(error))
+    if (destroyStore && store.destroy) store.destroy(done)
+    else store.close(done)
   }
 
   destroyWithError(err: Error, cb?: () => void): void {
@@ -1692,7 +1667,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
   ): void {
     if (typeof opts === 'function') return this.destroy(null, opts)
     if (opts instanceof Error) {
-      this.#destroyTorrent(opts, undefined, cb as (() => void) | undefined)
+      this.#destroyTorrent(opts, undefined, cb)
       return
     }
     this.#destroyTorrent(undefined, opts ?? undefined, cb)

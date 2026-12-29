@@ -2,12 +2,11 @@ import { Agent, get as httpGet, type IncomingMessage } from 'node:http'
 import { get as httpsGet } from 'node:https'
 import { buffer } from 'node:stream/consumers'
 
-import arrayRemove from 'unordered-array-remove'
 import bencode from 'bencode'
 import Debug from 'debug'
 import { bin2hex, hex2bin, arr2text, text2arr, arr2hex } from 'uint8-util'
 
-import { compact2stringMulti, compact2stringMulti6 } from '@z-torrent/core/utils'
+import { arrayRemove, compact2stringMulti, compact2stringMulti6 } from '@z-torrent/core/utils'
 import * as common from '@z-torrent/core/tracker/common'
 import { Tracker, type TrackerClientContext } from '@z-torrent/core/tracker'
 

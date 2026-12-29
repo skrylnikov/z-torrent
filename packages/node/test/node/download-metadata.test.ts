@@ -1,6 +1,6 @@
 import http from 'http'
 import { fixtures } from '@z-torrent/fixtures'
-import MemoryChunkStore from 'memory-chunk-store'
+import { MemoryChunkStore } from '@z-torrent/core/utils'
 import { test, expect, vi } from 'vitest'
 import { ZTorrent } from '../../dist/index.js'
 

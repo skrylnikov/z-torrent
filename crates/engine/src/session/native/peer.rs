@@ -404,7 +404,7 @@ pub(super) async fn exchange(
                 rights.rejected.clear();
                 refill = true;
             }
-            [2] if slot.is_none() => {
+            [2] if n.upload_slots > 0 && slot.is_none() => {
                 let mut p = t.progress.lock();
                 t.diagnostics.interested.fetch_add(1, Relaxed);
                 slot = Some(p.uploads.join(addr, traffic.clone(), n.upload_slots));

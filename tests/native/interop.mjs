@@ -9,6 +9,7 @@ import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 
+import { MemoryChunkStore as store } from '../../packages/core/dist/utils.js'
 import { createTorrent } from '../../packages/node/dist/create.js'
 import { ZTorrent } from '../../packages/node/dist/index.js'
 import { parse } from '../../packages/core/dist/parse.js'
@@ -16,9 +17,6 @@ import { Server } from '../../packages/node/dist/tracker.js'
 
 const { chromium } = createRequire(new URL('../../packages/browser/package.json', import.meta.url))(
   '@playwright/test'
-)
-const store = createRequire(new URL('../../packages/node/package.json', import.meta.url))(
-  'memory-chunk-store'
 )
 const clientOptions = {
   dht: false,

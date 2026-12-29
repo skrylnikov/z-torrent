@@ -1,7 +1,7 @@
 import { EventEmitter, once } from 'node:events'
 
 import bencode from 'bencode'
-import MemoryChunkStore from 'memory-chunk-store'
+import { MemoryChunkStore } from '@z-torrent/core/utils'
 import { expect, onTestFinished, test, vi } from 'vitest'
 
 import { ZTorrentCore, WebConn, type DiscoveryOptions } from '@z-torrent/core'
@@ -201,4 +201,50 @@ test('directory web seeds escape segments and use file-relative ranges', async (
     'http://web.invalid/root/dir/b?token=test',
     { headers: { range: 'bytes=0-2' } },
   ])
+})
+
+test('startup checks each piece once within the filesystem concurrency limit', async () => {
+  const { client } = simulatedClient()
+  client.platform.fsConcurrency = 2
+  let active = 0
+  let peak = 0
+  const reads: number[] = []
+  const torrent = client.add(fixtures.leaves.torrent, {
+    storeCacheSlots: 0,
+    preloadedStore: {
+      get(index, _opts, cb) {
+        reads.push(index)
+        peak = Math.max(peak, ++active)
+        queueMicrotask(() => {
+          active--
+          cb(new Error('missing piece'))
+        })
+      },
+      put: vi.fn(),
+      close: (cb) => cb(),
+    },
+  })
+  await waitForEvent(torrent, 'ready')
+  expect(peak).toBe(2)
+  expect(active).toBe(0)
+  expect(reads).toEqual([...torrent.pieces.keys()])
+  expect(torrent.done).toBe(false)
+})
+
+test('load waits for pending writes and reports a late failure without marking pieces verified', async () => {
+  const { client } = simulatedClient()
+  const torrent = client.add(fixtures.leaves.torrent, {
+    preloadedStore: {
+      get: (_index, _opts, cb) => cb(new Error('missing')),
+      put(index, _data, cb) {
+        if (index === 0) setImmediate(() => cb(new Error('disk full')))
+        else cb()
+      },
+      close: (cb) => cb(),
+    },
+  })
+  await waitForEvent(torrent, 'ready')
+  await expect(torrent.load([[fixtures.leaves.content!]])).rejects.toThrow('disk full')
+  expect(torrent.done).toBe(false)
+  expect(torrent.bitfield!.isEmpty()).toBe(true)
 })

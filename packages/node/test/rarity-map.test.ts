@@ -1,6 +1,6 @@
 import { fixtures } from '@z-torrent/fixtures'
 import crypto from 'crypto'
-import MemoryChunkStore from 'memory-chunk-store'
+import { MemoryChunkStore } from '@z-torrent/core/utils'
 import { test, expect } from 'vitest'
 import Wire from '@z-torrent/core/protocol'
 import { Torrent, RarityMap } from '@z-torrent/core'

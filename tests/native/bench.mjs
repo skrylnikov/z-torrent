@@ -2,16 +2,12 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
-import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 
+import { MemoryChunkStore as store } from '../../packages/core/dist/utils.js'
 import { createTorrent } from '../../packages/node/dist/create.js'
 import { createClient } from '../../benchmarks/native/clients.mjs'
-
-const store = createRequire(new URL('../../packages/node/package.json', import.meta.url))(
-  'memory-chunk-store'
-)
 
 async function nodePair(engine, size) {
   const payload = randomBytes(size)

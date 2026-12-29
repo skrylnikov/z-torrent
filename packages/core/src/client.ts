@@ -1,11 +1,9 @@
 import { PeerPool } from './lib/peer-budget.js'
 import { EventEmitter } from 'eventemitter3'
-import parallel from 'run-parallel'
 import { hash, hex2arr, arr2hex, arr2base, text2arr, randomBytes } from 'uint8-util'
-import throughput from 'throughput'
-import { ThrottleGroup } from 'speed-limiter'
 import debugFactory from 'debug'
 
+import { ThrottleGroup, throughput } from './lib/bandwidth.js'
 import { parseTorrent } from './parse/index.js'
 import type { Instance as ParseInstance } from './parse/index.js'
 import type { IPInput, IPSet } from './utils/index.js'
@@ -36,13 +34,6 @@ export type TorrentId = string | ArrayBufferView | ParsedTorrent | ParseInstance
 const debug = debugFactory('@z-torrent/core:client')
 
 const VERSION_PREFIX = `-WW${VERSION_STR}-`
-
-/** Runtime API of `speed-limiter` ThrottleGroup (types package incomplete). */
-interface ThrottleGroupControl {
-  setRate(rate: number): void
-  setEnabled(enabled: boolean): void
-  destroy(): void
-}
 
 export interface ZTorrentCoreOpts {
   platform: PlatformAdapter
@@ -160,26 +151,22 @@ export class ZTorrentCore extends EventEmitter implements ZTorrentClient {
     this.downloadLimit = downloadLimit
     const uploadLimit = Math.max(typeof opts.uploadLimit === 'number' ? opts.uploadLimit : -1, -1)
 
-    if (platform.createNatTraversal && (opts.natUpnp ?? true) && (opts.natPmp ?? true)) {
-      this.natTraversal = platform.createNatTraversal({
-        enableUPNP: opts.natUpnp !== false,
-        enablePMP: opts.natPmp !== false,
-      })
-    } else {
-      this.natTraversal = null
-    }
+    const enableUPNP = opts.natUpnp !== false
+    const enablePMP = opts.natPmp !== false
+    this.natTraversal =
+      platform.createNatTraversal && (enableUPNP || enablePMP)
+        ? platform.createNatTraversal({
+            enableUPNP,
+            enablePMP,
+            upnpPermanentFallback: opts.natUpnp === 'permanent',
+          })
+        : null
 
     this.secure = opts.secure ?? false
 
     this.throttleGroups = {
-      down: new ThrottleGroup({
-        rate: Math.max(downloadLimit, 0),
-        enabled: downloadLimit >= 0,
-      }),
-      up: new ThrottleGroup({
-        rate: Math.max(uploadLimit, 0),
-        enabled: uploadLimit >= 0,
-      }),
+      down: new ThrottleGroup(downloadLimit),
+      up: new ThrottleGroup(uploadLimit),
     }
 
     if (this.tracker && typeof this.tracker === 'object') {
@@ -325,39 +312,19 @@ export class ZTorrentCore extends EventEmitter implements ZTorrentClient {
   shutdownWithError(err: Error | null, cb?: () => void): void {
     this.destroyed = true
 
-    const tasks = this.torrents.map((torrent) => (c: () => void) => {
-      torrent.destroy(c)
-    })
-
-    if (this.#connPool) {
-      const pool = this.#connPool
-      tasks.push((c) => {
-        pool.destroy(c)
-      })
+    const resources = [...this.torrents, this.#connPool, this.dht, this.#httpServer]
+    const tasks: Promise<void>[] = []
+    for (const resource of resources) {
+      if (resource) tasks.push(new Promise<void>((resolve) => resource.destroy(() => resolve())))
     }
-
-    if (this.dht) {
-      const dht = this.dht
-      tasks.push((c) => {
-        dht.destroy(c)
-      })
-    }
-
-    if (this.#httpServer) {
-      const httpServer = this.#httpServer
-      tasks.push((c) => {
-        httpServer.destroy(c)
-      })
-    }
-
-    if (this.natTraversal) {
-      const nat = this.natTraversal
-      tasks.push((c) => {
-        void nat.destroy().then(() => c())
-      })
-    }
-
-    parallel(tasks, cb)
+    if (this.natTraversal) tasks.push(this.natTraversal.destroy())
+    void Promise.all(tasks).then(
+      () => cb?.(),
+      (error) => {
+        this.emit('error', error)
+        cb?.()
+      }
+    )
 
     if (err) this.emit('error', err)
 
@@ -379,31 +346,13 @@ export class ZTorrentCore extends EventEmitter implements ZTorrentClient {
 
   throttleDownload(rate: number): boolean {
     rate = Number(rate)
-    if (isNaN(rate) || !isFinite(rate) || (rate < 0 && rate !== -1)) return false
+    if (!this.throttleGroups.down.setLimit(rate)) return false
     this.downloadLimit = rate
-    const group = this.throttleGroups.down as unknown as ThrottleGroupControl
-    if (rate === -1) {
-      group.setEnabled(false)
-      return true
-    }
-    const rounded = Math.round(rate)
-    group.setRate(rounded)
-    group.setEnabled(true)
     return true
   }
 
   throttleUpload(rate: number): boolean {
-    rate = Number(rate)
-    if (isNaN(rate) || !isFinite(rate) || (rate < 0 && rate !== -1)) return false
-    const group = this.throttleGroups.up as unknown as ThrottleGroupControl
-    if (rate === -1) {
-      group.setEnabled(false)
-      return true
-    }
-    const rounded = Math.round(rate)
-    group.setRate(rounded)
-    group.setEnabled(true)
-    return true
+    return this.throttleGroups.up.setLimit(Number(rate))
   }
 
   get downloadSpeed(): number {

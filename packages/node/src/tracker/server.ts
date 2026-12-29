@@ -1,3 +1,4 @@
+import { promisify } from 'node:util'
 import dgram, { type RemoteInfo } from 'dgram'
 import http, { IncomingMessage, ServerResponse, Server as HttpServer } from 'http'
 
@@ -5,7 +6,6 @@ import bencode from 'bencode'
 import Debug from 'debug'
 import { EventEmitter } from 'eventemitter3'
 import peerid from 'bittorrent-peerid'
-import series from 'run-series'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { hex2bin } from 'uint8-util'
 
@@ -873,50 +873,28 @@ export class Server extends EventEmitter {
     params: RequestParams,
     cb: (err: Error | null, response?: ScrapeResponse) => void
   ): void {
-    if (params.info_hash == null) {
-      params.info_hash = Object.keys(this.torrents)
-    }
-
-    type Result = { infoHash: string; complete: number; incomplete: number }
-    const hashes = typeof params.info_hash === 'string' ? [params.info_hash] : params.info_hash
-    series(
-      hashes.map((infoHash) => (cb: (err: Error | null, result?: Result) => void) => {
-        this.getSwarm(infoHash, (err, swarm) => {
-          if (err) return cb(err)
-          if (swarm) {
-            swarm.scrape(params, (err, scrapeInfo) => {
-              if (err) return cb(err)
-              cb(null, {
-                infoHash,
-                complete: (scrapeInfo && scrapeInfo.complete) || 0,
-                incomplete: (scrapeInfo && scrapeInfo.incomplete) || 0,
-              })
-            })
-          } else {
-            cb(null, { infoHash, complete: 0, incomplete: 0 })
-          }
-        })
-      }),
-      (err, results) => {
-        if (err) return cb(err)
-
-        const response: ScrapeResponse = {
-          action: common.ACTIONS.SCRAPE,
-          files: {},
-          flags: { min_request_interval: Math.ceil(this.intervalMs / 1000) },
-        }
-
-        ;(results as Result[]).forEach((result) => {
-          response.files[hex2bin(result.infoHash)] = {
-            complete: result.complete || 0,
-            incomplete: result.incomplete || 0,
-            downloaded: result.complete || 0,
-          }
-        })
-
-        cb(null, response)
-      }
+    void this.#scrape(params).then(
+      (response) => cb(null, response),
+      (err: unknown) => cb(err instanceof Error ? err : new Error(String(err)))
     )
+  }
+
+  async #scrape(params: RequestParams): Promise<ScrapeResponse> {
+    params.info_hash ??= Object.keys(this.torrents)
+    const hashes = typeof params.info_hash === 'string' ? [params.info_hash] : params.info_hash
+    const files: ScrapeResponse['files'] = {}
+    const getSwarm = promisify(this.getSwarm.bind(this))
+    for (const hash of hashes) {
+      const swarm = await getSwarm(hash)
+      const stats = swarm && (await promisify(swarm.scrape.bind(swarm))(params))
+      const complete = stats?.complete ?? 0
+      files[hex2bin(hash)] = { complete, incomplete: stats?.incomplete ?? 0, downloaded: complete }
+    }
+    return {
+      action: common.ACTIONS.SCRAPE,
+      files,
+      flags: { min_request_interval: Math.ceil(this.intervalMs / 1000) },
+    }
   }
 }
 

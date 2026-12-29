@@ -5,7 +5,7 @@ export function getUint32(buffer: Uint8Array, at: number = 0): number {
   return (buffer[at]! << 24) | (buffer[at + 1]! << 16) | (buffer[at + 2]! << 8) | buffer[at + 3]!
 }
 
-function setUint32(buffer: Uint8Array, at: number, value: number): void {
+export function setUint32(buffer: Uint8Array, at: number, value: number): void {
   buffer[at] = (value >>> 24) & 0xff
   buffer[at + 1] = (value >>> 16) & 0xff
   buffer[at + 2] = (value >>> 8) & 0xff

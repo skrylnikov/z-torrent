@@ -38,6 +38,8 @@ impl Native {
         Ok(Options {
             policy: p.policy.clone(),
             reserved_id: None,
+            seed_resume: None,
+            read_only: t.store.read_only,
             labels: p.labels.clone(),
             subfolder: p.subfolder.clone(),
             peers: peers.to_vec(),
@@ -77,7 +79,6 @@ impl Native {
         previous: Option<[u64; 2]>,
     ) -> Result<Arc<Torrent>> {
         self.ensure_open()?;
-        let addition = self.additions.clone().lock_owned().await;
         let storage_root = if opts.base.is_absolute() {
             self.validate_root(&opts.base)?;
             &opts.base
@@ -95,6 +96,27 @@ impl Native {
             destination.push(storage::component(subfolder.as_bytes())?);
         }
         let layout = Layout::parse(&raw, &destination)?;
+        // Only hash directories under the fixed disk root are disjoint by construction.
+        let key = layout.hash.as_string();
+        let addition = if opts.base.as_os_str().is_empty()
+            && opts.subfolder.as_deref() == Some(key.as_str())
+            && matches!(self.backend, chunks::Backend::Disk)
+        {
+            let shared = self.additions.clone().read_owned().await;
+            let folder = {
+                let mut folders = self.folders.lock();
+                folders.retain(|_, lock| lock.strong_count() > 0);
+                let lock = folders
+                    .get(&key)
+                    .and_then(|v| v.upgrade())
+                    .unwrap_or_default();
+                folders.insert(key, Arc::downgrade(&lock));
+                lock
+            };
+            futures::future::Either::Left((shared, folder.lock_owned().await))
+        } else {
+            futures::future::Either::Right(self.additions.clone().write_owned().await)
+        };
         {
             // Wait for removal to drain writes and finish deleting old paths.
             let _guard = self.mutation().await?;
@@ -103,6 +125,7 @@ impl Native {
                 .values()
                 .find(|t| t.store.layout.hash == layout.hash)
             {
+                ensure!(opts.seed_resume.is_none(), "seed already registered");
                 return Ok(t.clone());
             }
             if matches!(self.backend, chunks::Backend::Disk) {
@@ -134,6 +157,7 @@ impl Native {
         );
         let store = match self.backend.chunks() {
             Some(chunks) => Store::custom(layout, chunks),
+            None if opts.read_only => Store::open_seed(storage_root, layout)?,
             None => Store::open(storage_root, layout, overwrite)?,
         };
         let id = opts
@@ -172,7 +196,7 @@ impl Native {
         }
         torrent.memory = self.memory.clone();
         torrent.events = self.events.clone();
-        if self.fast_resume {
+        if self.fast_resume || torrent.store.read_only {
             torrent.track_files()?;
         }
         #[cfg(feature = "sqlite")]
@@ -192,11 +216,21 @@ impl Native {
             }
             let _ = fs::remove_file(path);
         }
+        if let Some(snapshot) = opts.seed_resume {
+            ensure!(opts.read_only && overwrite, "expected read-only seed");
+            torrent.resume_bits = torrent.decode_snapshot(&snapshot);
+        }
         // A dropped add future cannot stop a blocking scan. Keep the output
         // reserved in the worker until it exits, even if its caller goes away.
         let (torrent, _addition) = if overwrite {
             tokio::task::spawn_blocking(move || -> Result<_> {
                 torrent.scan(created)?;
+                if opts.read_only {
+                    ensure!(
+                        torrent.progress.get_mut().finished(),
+                        "seed data differs from metainfo"
+                    );
+                }
                 Ok((torrent, addition))
             })
             .await??
@@ -237,6 +271,7 @@ impl Native {
         let _guard = self.mutation().await?;
         let t = self.torrent(id)?;
         let files = if delete {
+            ensure!(!t.store.read_only, "cannot delete a read-only seed");
             t.store.payload_paths()?
         } else {
             Vec::new()
@@ -354,6 +389,7 @@ impl Native {
                 self.add(
                     raw,
                     Options {
+                        read_only: self.read_only_seeds,
                         base,
                         ..Default::default()
                     },

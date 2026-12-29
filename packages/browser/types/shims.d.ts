@@ -3,11 +3,6 @@ declare module '@thaunknown/simple-peer/lite.js' {
   export default Peer
 }
 
-declare module 'memory-chunk-store' {
-  const MemoryChunkStore: new (...args: unknown[]) => unknown
-  export default MemoryChunkStore
-}
-
 declare module 'streamx' {
   export class Transform {
     constructor(opts?: Record<string, unknown>)
@@ -16,15 +11,6 @@ declare module 'streamx' {
     constructor(opts?: Record<string, unknown>)
   }
   export function pipeline(...streams: unknown[]): unknown
-}
-
-/** Pulled in via @z-torrent/core / @z-torrent/core/protocol .d.ts when skipLibCheck is off */
-declare module 'speed-limiter' {
-  export class ThrottleGroup {
-    constructor(opts: { rate: number; enabled: boolean })
-    destroy(): void
-    throttle(): () => import('streamx').Transform
-  }
 }
 
 declare module 'rc4' {

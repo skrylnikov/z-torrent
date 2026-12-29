@@ -1,8 +1,9 @@
 import { EventEmitter } from 'eventemitter3'
 import bencode from 'bencode'
-import BitField from 'bitfield'
 import Debug from 'debug'
 import { hash, arr2text, text2arr, concat } from 'uint8-util'
+
+import { BitField } from '../protocol/bitfield.js'
 
 const debug = Debug('@z-torrent/core:ut-metadata:metadata')
 

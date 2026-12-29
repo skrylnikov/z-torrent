@@ -127,7 +127,7 @@ async function openPeer(browser: Browser, kind: Client, origin: string): Promise
   })`)
   expect(supported).toBe(true)
   if (kind === 'WebTorrent') {
-    await page.evaluate("import('/store.js').then(m => { window.Store = m.default })")
+    await page.evaluate("import('/store.js').then(m => { window.Store = m.MemoryChunkStore })")
   }
   return page
 }
@@ -233,7 +233,7 @@ describe.runIf(process.env['Z_TORRENT_WEBRTC'] === '1')('WebRTC', () => {
     stunServer = createLocalStunServer()
     await once(stunServer, 'listening')
     viteClient = await bundle(new URL('../dist/index.js', import.meta.url))
-    memoryStore = await bundle(new URL(import.meta.resolve('memory-chunk-store')))
+    memoryStore = await bundle(new URL(import.meta.resolve('@z-torrent/core/utils')))
   })
 
   async function bundle(entry: URL): Promise<string> {

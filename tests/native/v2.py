@@ -69,8 +69,9 @@ def verify(root, version):
             v2_uri = "magnet:?xt=urn:btmh:1220" + seed["hash_v2"]
             resolved = down.call("resolve", magnet=v2_uri, peers=[peer], timeout_ms=4000)
             assert down.call("inspect", resolved)["hash_v2"] == seed["hash_v2"]
-            bad = v2_uri[:-1] + ("1" if uri[-1] == "0" else "0")
-            rejected(lambda: down.call("resolve", magnet=bad, peers=[peer], timeout_ms=4000))
+            bad = v2_uri[:-1] + ("1" if v2_uri[-1] == "0" else "0")
+            # Allow the 1s, 4s and 16s metadata retries to finish before checking rejection.
+            rejected(lambda: down.call("resolve", magnet=bad, peers=[peer]))
             job = down.call("add", magnet=uri, peers=[peer], only_files=[0], timeout_ms=5000)
             tid = job["id"]
             stats = down.call("wait", id=tid, timeout_ms=5000)["stats"]

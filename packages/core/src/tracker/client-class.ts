@@ -1,12 +1,16 @@
 import Debug from 'debug'
 import { EventEmitter } from 'eventemitter3'
-import parallel from 'run-parallel'
 import { hex2arr, hex2bin, text2arr, arr2hex, arr2text } from 'uint8-util'
 
 import { once } from '../utils/once.js'
 import * as common from './common.js'
 import type { TrackerClientContext, TrackerProxyOpts } from './client-context.js'
-import { WebSocketTracker, type PeerConstructor } from './client/websocket-tracker.js'
+import {
+  UnsupportedWebSocketProxyError,
+  WebSocketTracker,
+  type PeerConstructor,
+  type SocketFactory,
+} from './client/websocket-tracker.js'
 
 const debug = Debug('@z-torrent/core:tracker:client')
 
@@ -87,6 +91,7 @@ function buildSubTrackers(
   HTTPTracker: TrackerCtor | null,
   UDPTracker: TrackerCtor | null,
   Peer: PeerConstructor | null,
+  openSocket: SocketFactory | undefined,
   nextTickWarn: (err: Error) => void
 ): SubTracker[] {
   const trackers: SubTracker[] = []
@@ -111,12 +116,16 @@ function buildSubTrackers(
           nextTickWarn(new Error(`Unsupported tracker protocol: ${url}`))
           continue
         }
-        trackers.push(new WebSocketTracker(ctx, url, Peer))
+        trackers.push(new WebSocketTracker(ctx, url, Peer, openSocket))
       } else {
         nextTickWarn(new Error(`Unsupported tracker protocol: ${url}`))
       }
-    } catch {
-      nextTickWarn(new Error(`Invalid tracker URL: ${url}`))
+    } catch (error) {
+      nextTickWarn(
+        error instanceof UnsupportedWebSocketProxyError
+          ? error
+          : new Error(`Invalid tracker URL: ${url}`)
+      )
     }
   }
   return trackers
@@ -161,7 +170,8 @@ export interface TrackerClientConstructor {
 export function createTrackerClient(
   HTTPTracker: TrackerCtor | null,
   UDPTracker: TrackerCtor | null,
-  Peer: PeerConstructor
+  Peer: PeerConstructor | null,
+  openSocket?: SocketFactory
 ): TrackerClientConstructor {
   class Client extends EventEmitter {
     readonly peerId: string
@@ -236,7 +246,7 @@ export function createTrackerClient(
         )
       announce = Array.from(new Set(announce))
 
-      const peer = this.wrtc !== false && (this.wrtc || Peer.WEBRTC_SUPPORT) ? Peer : null
+      const peer = this.wrtc !== false && (this.wrtc || Peer?.WEBRTC_SUPPORT) ? Peer : null
 
       const nextTickWarn = (err: Error) =>
         queueMicrotask(() => {
@@ -251,6 +261,7 @@ export function createTrackerClient(
         HTTPTracker,
         UDPTracker,
         peer,
+        openSocket,
         nextTickWarn
       )
       if (this.infoHashV2) {
@@ -261,6 +272,7 @@ export function createTrackerClient(
             HTTPTracker,
             UDPTracker,
             peer,
+            openSocket,
             nextTickWarn
           )
         )
@@ -312,14 +324,20 @@ export function createTrackerClient(
       this.#trackers.forEach((tracker) => tracker.setInterval(intervalMs))
     }
 
-    destroy(cb?: () => void): void {
+    destroy(cb?: (err?: Error | null) => void): void {
       if (this.destroyed) return
       this.destroyed = true
       debug('destroy')
       const tasks = this.#trackers.map(
-        (tracker) => (done: (err?: Error | null) => void) => tracker.destroy(done)
+        (tracker) =>
+          new Promise<void>((resolve, reject) =>
+            tracker.destroy((err) => (err ? reject(err) : resolve()))
+          )
       )
-      parallel(tasks, cb || (() => {}))
+      void Promise.all(tasks).then(
+        () => cb?.(),
+        (err: unknown) => cb?.(err instanceof Error ? err : new Error(String(err)))
+      )
       this.#trackers = []
       this.#getAnnounceOpts = undefined
     }

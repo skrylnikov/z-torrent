@@ -21,8 +21,18 @@ interface UtpModule {
 }
 
 function loadUtp(): UtpModule | null {
+  // The native libuv binding can abort Bun before a JS exception can be caught.
+  if (process.versions['bun']) return null
+  const require = createRequire(import.meta.url)
+  let entry: string
   try {
-    const binding: unknown = createRequire(import.meta.url)('utp-native')
+    entry = require.resolve('utp-native')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'MODULE_NOT_FOUND') return null
+    throw error
+  }
+  try {
+    const binding: unknown = require(entry)
     if (
       binding &&
       (typeof binding === 'object' || typeof binding === 'function') &&

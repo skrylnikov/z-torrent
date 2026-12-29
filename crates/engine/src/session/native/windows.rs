@@ -5,7 +5,7 @@ use std::{
 };
 use windows_sys::Win32::Storage::FileSystem::*;
 
-pub(super) fn info(file: &File) -> io::Result<(u64, u64, i64)> {
+pub(super) fn info(file: &File, allow_links: bool) -> io::Result<(u64, u64, i64)> {
     let mut id = BY_HANDLE_FILE_INFORMATION::default();
     let mut basic = FILE_BASIC_INFO::default();
     // Both output buffers match their Win32 information classes and outlive the calls.
@@ -21,7 +21,9 @@ pub(super) fn info(file: &File) -> io::Result<(u64, u64, i64)> {
             return Err(io::Error::last_os_error());
         }
     }
-    if id.nNumberOfLinks != 1 || id.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+    if (!allow_links && id.nNumberOfLinks != 1)
+        || id.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    {
         return Err(io::Error::other("shared or redirected download file"));
     }
     Ok((

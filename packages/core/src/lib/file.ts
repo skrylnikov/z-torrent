@@ -1,8 +1,8 @@
 import { EventEmitter } from 'eventemitter3'
-import { chunkStoreRead } from 'chunk-store-iterator'
 import { resolveTorrentFileMime } from '../utils/streaming-mime.js'
 import mime from 'mime/lite.js'
 import { encodeFilePath } from './file-url.js'
+import { readChunks } from './store-iterator.js'
 import { FileIterator } from './file-iterator.js'
 import type { FileWire, TorrentForFile } from './types.js'
 
@@ -14,6 +14,7 @@ interface FileStreamOptions {
 export interface FileMetadata {
   name: string
   path: string
+  attr?: string
   length: number
   offset: number
 }
@@ -27,6 +28,7 @@ export class File extends EventEmitter implements FileWire {
 
   name: string
   path: string
+  attr?: string
   length: number
   size: number
   type: string
@@ -42,6 +44,7 @@ export class File extends EventEmitter implements FileWire {
 
     this.name = file.name
     this.path = file.path
+    if (file.attr !== undefined) this.attr = file.attr
     this.length = file.length
     this.size = file.length
     this.type = resolveTorrentFileMime(this.name, mime.getType(this.name))
@@ -122,10 +125,8 @@ export class File extends EventEmitter implements FileWire {
     const end = Math.min(opts?.end ?? this.length - 1, this.length - 1)
 
     if (this.done) {
-      return chunkStoreRead(this._torrent?.store as Parameters<typeof chunkStoreRead>[0], {
-        offset: start + this.offset,
-        length: end - start + 1,
-      }) as AsyncIterable<Uint8Array>
+      const torrent = this._torrent!
+      return readChunks(torrent.store, torrent.pieceLength, start + this.offset, end - start + 1)
     }
 
     const iterator = new FileIterator(this, { start, end })

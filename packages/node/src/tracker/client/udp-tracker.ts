@@ -1,16 +1,17 @@
-import dgram, { type Socket } from 'dgram'
+import dgram, { type Socket } from 'node:dgram'
+import { createRequire } from 'node:module'
 import type { Socket as TcpSocket } from 'node:net'
 
-import arrayRemove from 'unordered-array-remove'
 import Debug from 'debug'
-import { SocksClient, type SocksRemoteHost, type SocksProxy } from 'socks'
+import type { SocksRemoteHost, SocksProxy } from 'socks'
 import { arr2hex, concat, hex2arr, randomBytes } from 'uint8-util'
 
 import * as common from '@z-torrent/core/tracker/common'
 import { Tracker, type TrackerClientContext } from '@z-torrent/core/tracker'
-import { compact2stringMulti } from '@z-torrent/core/utils'
+import { arrayRemove, compact2stringMulti } from '@z-torrent/core/utils'
 
 const debug = Debug('@z-torrent/node:tracker:udp-tracker')
+const requireModule = createRequire(import.meta.url)
 
 function isSocksProxy(value: unknown): value is SocksProxy {
   return (
@@ -259,6 +260,7 @@ export class UDPTracker extends Tracker {
     let proxySocket: TcpSocket | undefined
     let socket: Socket | null
     let relay: SocksRemoteHost | undefined
+    let SocksClient: typeof import('socks').SocksClient
 
     let transactionId = genTransactionId()
 
@@ -269,6 +271,7 @@ export class UDPTracker extends Tracker {
         return onError(new Error('UDP tracking requires a SOCKS5 proxy'))
       }
       try {
+        SocksClient = (requireModule('socks') as typeof import('socks')).SocksClient
         const client = new SocksClient({
           command: 'associate',
           proxy: config.proxy,
@@ -291,7 +294,12 @@ export class UDPTracker extends Tracker {
         })
         client.connect()
       } catch (err) {
-        onError(err instanceof Error ? err : new Error(String(err)))
+        const cause = err instanceof Error ? err : new Error(String(err))
+        const error =
+          (cause as NodeJS.ErrnoException).code === 'MODULE_NOT_FOUND'
+            ? new Error('Install socks@^2.8.7 to use SOCKS5 with UDP trackers', { cause })
+            : cause
+        queueMicrotask(() => onError(error))
       }
     } else {
       onGotConnection()

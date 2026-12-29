@@ -4,7 +4,6 @@ use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::net::SocketAddrV4;
 use std::net::SocketAddrV6;
-use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
@@ -38,6 +37,7 @@ impl std::fmt::Display for AnnounceError {
 impl std::error::Error for AnnounceError {}
 
 pub struct TrackerComms {
+    public_only: bool,
     info_hash: Id20,
     peer_id: Id20,
     stats: Box<dyn TorrentStatsProvider>,
@@ -115,6 +115,7 @@ enum UdpTrackerResolveResult {
 async fn udp_tracker_to_socket_addrs(
     host: url::Host<&str>,
     port: u16,
+    public_only: bool,
 ) -> anyhow::Result<UdpTrackerResolveResult> {
     let res = match host {
         url::Host::Domain(name) => {
@@ -126,6 +127,9 @@ async fn udp_tracker_to_socket_addrs(
                 .await
                 .with_context(|| format!("error looking up hostname {name}"))?
             {
+                if public_only && !super::super::ports::external(addr.ip()) {
+                    continue;
+                }
                 match (v4, v6, addr) {
                     (None, _, SocketAddr::V4(addr)) => v4 = Some(addr),
                     (_, None, SocketAddr::V6(addr)) => v6 = Some(addr),
@@ -159,6 +163,7 @@ impl TrackerComms {
         announce_port: u16,
         reqwest_client: reqwest::Client,
         udp_client: UdpTrackerClient,
+        public_only: bool,
     ) -> Option<BoxStream<'static, SocketAddr>> {
         let trackers = trackers
             .into_iter()
@@ -180,9 +185,8 @@ impl TrackerComms {
 
         let (tx, mut rx) = tokio::sync::mpsc::channel::<SocketAddr>(16);
 
-        let s = async_stream::stream! {
-            use futures::StreamExt;
-            let comms = Arc::new(Self {
+        let monitor = async move {
+            let comms = Self {
                 info_hash,
                 peer_id,
                 stats,
@@ -190,29 +194,24 @@ impl TrackerComms {
                 tx,
                 announce_port,
                 reqwest_client,
+                public_only,
                 key: rand::random(),
-            });
+            };
             let mut futures = FuturesUnordered::new();
             for tracker in trackers {
-                futures.push(comms.add_tracker(tracker, &udp_client))
+                futures.push(comms.add_tracker(tracker, &udp_client));
             }
-            while !(futures.is_empty()) {
-                tokio::select! {
-                    addr = rx.recv() => {
-                        if let Some(addr) = addr {
-                            yield addr;
-                        }
-                    }
-                    e = futures.next(), if !futures.is_empty() => {
-                        if let Some(Err(e)) = e {
-                            debug!("error: {e}");
-                        }
-                    }
+            while let Some(result) = futures.next().await {
+                if let Err(e) = result {
+                    debug!("error: {e}");
                 }
             }
         };
-
-        Some(s.boxed())
+        Some(
+            futures::stream::poll_fn(move |cx| rx.poll_recv(cx))
+                .take_until(monitor)
+                .boxed(),
+        )
     }
 
     fn add_tracker(
@@ -386,7 +385,7 @@ impl TrackerComms {
 
             // This should retry forever until the addrs are resolved.
             let addrs = (async || {
-                udp_tracker_to_socket_addrs(host.clone(), port)
+                udp_tracker_to_socket_addrs(host.clone(), port, self.public_only)
                     .instrument(trace_span!("resolve", ?host))
                     .await
                     .or_else(|err| prev_addrs.ok_or(err))
@@ -495,4 +494,79 @@ impl TrackerComms {
             }
         }
     }
+}
+
+#[tokio::test]
+async fn drains_more_than_one_channel_of_peers_and_drops_monitors() -> anyhow::Result<()> {
+    use std::sync::Arc;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio_util::sync::CancellationToken;
+
+    struct Stats {
+        _guard: Arc<()>,
+    }
+    impl TorrentStatsProvider for Stats {
+        fn get(&self) -> TrackerCommsStats {
+            Default::default()
+        }
+    }
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let url = Url::parse(&format!("http://{}/announce", listener.local_addr()?))?;
+    let serve = async {
+        let (mut socket, _) = listener.accept().await?;
+        let mut lines = BufReader::new(&mut socket).lines();
+        while lines
+            .next_line()
+            .await?
+            .is_some_and(|line| !line.is_empty())
+        {}
+        let mut body = b"d8:intervali1800e5:peers192:".to_vec();
+        for n in 1..=32 {
+            body.extend_from_slice(&[127, 0, 0, 1, 1, n]);
+        }
+        body.push(b'e');
+        let headers = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        socket.write_all(headers.as_bytes()).await?;
+        socket.write_all(&body).await
+    };
+
+    let cancel = CancellationToken::new();
+    let udp = UdpTrackerClient::new(cancel.clone(), None).await?;
+    let guard = Arc::new(());
+    let mut peers = TrackerComms::start(
+        Id20::new([1; 20]),
+        Id20::new([2; 20]),
+        HashSet::from([url]),
+        Box::new(Stats {
+            _guard: guard.clone(),
+        }),
+        None,
+        6881,
+        reqwest::Client::builder().no_proxy().build()?,
+        udp,
+        false,
+    )
+    .unwrap();
+    let receive = async {
+        for n in 1..=32 {
+            assert_eq!(
+                peers.next().await,
+                Some(SocketAddr::from(([127, 0, 0, 1], 256 + n)))
+            );
+        }
+    };
+    let (result, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(serve, receive)
+    })
+    .await?;
+    result?;
+    assert_eq!(Arc::strong_count(&guard), 2);
+    drop(peers);
+    assert_eq!(Arc::strong_count(&guard), 1);
+    cancel.cancel();
+    Ok(())
 }

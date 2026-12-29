@@ -8,6 +8,9 @@ Platform-agnostic torrent client logic shared by Node.js and browser builds. Ada
 npm install @z-torrent/core
 ```
 
+For site manifest validation alone, install `@z-torrent/manifest`.
+The existing `@z-torrent/core/manifest` entry re-exports its schema, validator and types.
+
 ## Usage
 
 ```js

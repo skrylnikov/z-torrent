@@ -5,14 +5,16 @@ import type { ZTManifest } from './manifest/index.js'
 
 /** Chunk storage abstraction — read/write piece data */
 export interface ChunkStore {
+  /** Prepare files that have no pieces before the torrent becomes ready. */
+  prepareEmptyFiles?(): Promise<void>
   get(
     index: number,
     opts: { offset?: number; length?: number },
     cb: (err: Error | null, chunk?: Uint8Array) => void
   ): void
   put(index: number, chunk: Uint8Array, cb: (err?: Error) => void): void
-  close(cb: () => void): void
-  destroy?(cb: () => void): void
+  close(cb: (err?: Error) => void): void
+  destroy?(cb: (err?: Error) => void): void
 }
 
 /** Chunk store constructor — (pieceLength, opts) => ChunkStore */

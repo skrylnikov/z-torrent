@@ -2,12 +2,12 @@ import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
-import { createRequire } from 'node:module'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 
+import { MemoryChunkStore as store } from '../../packages/core/dist/utils.js'
 import { createTorrent } from '../../packages/node/dist/create.js'
 import { DHT } from '../../packages/node/dist/dht.js'
 import { ZTorrent } from '../../packages/node/dist/index.js'
@@ -40,9 +40,6 @@ try {
     protocolVersion: 'v1',
   })
   const { infoHash } = await parse.decode(meta)
-  const store = createRequire(new URL('../../packages/node/package.json', import.meta.url))(
-    'memory-chunk-store'
-  )
   const torrent = client.add(meta, { store })
   await once(torrent, 'ready')
   await new Promise((resolve, reject) =>

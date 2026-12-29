@@ -1,5 +1,4 @@
 import Debug from 'debug'
-import Socket from '@thaunknown/simple-websocket'
 import { arr2text, arr2hex, hex2bin, bin2hex, randomBytes } from 'uint8-util'
 
 import * as common from '../common.js'
@@ -9,24 +8,32 @@ import { Tracker } from './tracker.js'
 const debug = Debug('@z-torrent/core:tracker:websocket-tracker')
 type SocketData = Uint8Array | string
 interface TrackerSocket {
-  consumers: number
-  readonly connected: boolean
+  readonly readyState: number
+  readonly OPEN: number
+  readonly CLOSED: number
+  binaryType: string
   send(data: string): void
-  destroy(): void
-  on(event: 'error', listener: (error: Error) => void): void
-  on(event: 'data', listener: (data: SocketData) => void): void
-  once(event: 'connect' | 'close' | 'data', listener: () => void): void
-  once(event: 'error', listener: (error: Error) => void): void
-  removeListener(event: 'connect' | 'close', listener: () => void): void
-  removeListener(event: 'data', listener: (data: SocketData) => void): void
-  removeListener(event: 'error', listener: (error: Error) => void): void
+  close(): void
+  addEventListener(type: 'open' | 'close' | 'error', listener: () => void): void
+  addEventListener(type: 'message', listener: (event: { data: unknown }) => void): void
+}
+
+export type SocketFactory = (url: string, agent: unknown) => TrackerSocket
+
+interface PoolEntry {
+  socket: TrackerSocket
+  consumers: Set<WebSocketTracker>
+  finish?: () => void
 }
 
 type Signal =
   | { type: 'offer' | 'answer'; sdp: string; candidate?: never }
   | { type?: 'candidate'; candidate: RTCIceCandidateInit; sdp?: never }
 type Offer = { offer: Signal; offer_id: string }
-type TrackerPeer = InstanceType<PeerConstructor> & { id?: string; trackerTimeout?: NodeJS.Timeout }
+type TrackerPeer = InstanceType<PeerConstructor> & {
+  id?: string
+  trackerTimeout?: ReturnType<typeof setTimeout>
+}
 interface AnnounceData {
   action: 'announce'
   info_hash: string
@@ -47,7 +54,10 @@ interface ScrapeData {
   files?: Record<string, { complete: number; incomplete: number; downloaded: number }>
 }
 
-const socketPool: Record<string, TrackerSocket> = {}
+export class UnsupportedWebSocketProxyError extends Error {}
+
+const socketPool = new Map<string, PoolEntry>()
+const proxyPools = new WeakMap<object, Map<string, PoolEntry>>()
 const RECONNECT_MINIMUM = 10 * 1000
 const RECONNECT_MAXIMUM = 60 * 60 * 1000
 const RECONNECT_VARIANCE = 5 * 60 * 1000
@@ -81,23 +91,33 @@ export class WebSocketTracker extends Tracker {
   socket: TrackerSocket | null
   reconnecting: boolean
   retries: number
-  reconnectTimer: NodeJS.Timeout | null
+  reconnectTimer: ReturnType<typeof setTimeout> | null
   expectingResponse: boolean
   _trackerId?: string
-  _onSocketConnectBound!: () => void
-  _onSocketErrorBound!: (err: Error) => void
-  _onSocketDataBound!: (data: SocketData) => void
-  _onSocketCloseBound!: () => void
+  readonly #pending: (() => void)[] = []
   override DEFAULT_ANNOUNCE_INTERVAL = 30 * 1000
-  static _socketPool = socketPool
   readonly _socketKey: string
+  readonly #pool: Map<string, PoolEntry>
+  readonly #agent: unknown
 
   constructor(
     client: TrackerClientContext,
     announceUrl: string,
-    private readonly Peer: PeerConstructor
+    private readonly Peer: PeerConstructor,
+    private readonly openSocket?: SocketFactory
   ) {
     super(client, announceUrl)
+    const proxy = client.proxyOpts
+    const agent = new URL(announceUrl).protocol === 'wss:' ? proxy?.httpsAgent : proxy?.httpAgent
+    this.#agent = agent || proxy?.socksProxy
+    if (this.#agent) {
+      if (!openSocket || typeof this.#agent !== 'object')
+        throw new UnsupportedWebSocketProxyError(
+          'WebSocket proxy requires a compatible socket factory'
+        )
+      this.#pool = proxyPools.get(this.#agent) ?? new Map<string, PoolEntry>()
+      proxyPools.set(this.#agent, this.#pool)
+    } else this.#pool = socketPool
     this._socketKey = `${client.peerId}:${announceUrl}`
     debug('new websocket tracker %s', announceUrl)
 
@@ -113,8 +133,8 @@ export class WebSocketTracker extends Tracker {
 
   override announce(opts: { event?: string; numwant?: number }): void {
     if (this.destroyed || this.reconnecting || !this.socket) return
-    if (!this.socket.connected) {
-      this.socket.once('connect', () => this.announce(opts))
+    if (this.socket.readyState !== this.socket.OPEN) {
+      this.#pending.push(() => this.announce(opts))
       return
     }
     const params = Object.assign({}, opts, {
@@ -139,8 +159,8 @@ export class WebSocketTracker extends Tracker {
 
   override scrape(opts: { infoHash?: string | string[] }): void {
     if (this.destroyed || this.reconnecting || !this.socket) return
-    if (!this.socket.connected) {
-      this.socket.once('connect', () => this.scrape(opts))
+    if (this.socket.readyState !== this.socket.OPEN) {
+      this.#pending.push(() => this.scrape(opts))
       return
     }
     const infoHashes =
@@ -169,74 +189,65 @@ export class WebSocketTracker extends Tracker {
       peer.destroy()
     }
     this._connectedPeers = null!
-    if (this.socket) {
-      this.socket.removeListener('connect', this._onSocketConnectBound)
-      this.socket.removeListener('data', this._onSocketDataBound)
-      this.socket.removeListener('close', this._onSocketCloseBound)
-      this.socket.removeListener('error', this._onSocketErrorBound)
-      this.socket = null
+    this.#pending.length = 0
+    this.socket = null
+    const entry = this.#pool.get(this._socketKey)
+    if (!entry || !entry.consumers.delete(this) || entry.consumers.size) return cb?.()
+    this.#pool.delete(this._socketKey)
+    const { socket } = entry
+    const close = (): void => {
+      if (socket.readyState !== socket.CLOSED) socket.close()
+      cb?.()
     }
-    this._onSocketConnectBound = null!
-    this._onSocketErrorBound = null!
-    this._onSocketDataBound = null!
-    this._onSocketCloseBound = null!
-    const socket = socketPool[this._socketKey]
-    if (!socket || --socket.consumers > 0) return cb?.()
-    delete socketPool[this._socketKey]
-    socket.on('error', noop)
-    socket.once('close', cb || noop)
-    let timeout: NodeJS.Timeout | null
-    const destroyCleanup = (): void => {
-      if (timeout) {
-        clearTimeout(timeout)
-        timeout = null
-      }
-      socket.removeListener('data', destroyCleanup)
-      socket.destroy()
+    if (!this.expectingResponse || socket.readyState !== socket.OPEN) return close()
+    const timer = setTimeout(close, common.DESTROY_TIMEOUT)
+    entry.finish = () => {
+      clearTimeout(timer)
+      close()
     }
-    if (!this.expectingResponse) return destroyCleanup()
-    timeout = setTimeout(destroyCleanup, common.DESTROY_TIMEOUT)
-    socket.once('data', destroyCleanup)
   }
 
   _openSocket(): void {
     this.destroyed = false
     if (!this.peers) this.peers = {}
     if (!this._connectedPeers) this._connectedPeers = {}
-    this._onSocketConnectBound = () => this._onSocketConnect()
-    this._onSocketErrorBound = (err: Error) => this._onSocketError(err)
-    this._onSocketDataBound = (data: SocketData) => this._onSocketData(data)
-    this._onSocketCloseBound = () => this._onSocketClose()
-    this.socket = socketPool[this._socketKey] ?? null
-    if (this.socket) {
-      this.socket.consumers += 1
-      if (this.socket.connected) this._onSocketConnectBound()
-    } else {
-      const parsedUrl = new URL(this.announceUrl)
-      let agent
-      if (this.client.proxyOpts) {
-        agent =
-          parsedUrl.protocol === 'wss:'
-            ? this.client.proxyOpts.httpsAgent
-            : this.client.proxyOpts.httpAgent
-        if (!agent && this.client.proxyOpts.socksProxy) agent = this.client.proxyOpts.socksProxy
-      }
-      this.socket = socketPool[this._socketKey] = Object.assign(
-        new Socket({
-          url: this.announceUrl,
-          agent,
-        }),
-        { consumers: 1 }
-      )
-      this.socket.once('connect', this._onSocketConnectBound)
+    let entry = this.#pool.get(this._socketKey)
+    if (!entry) {
+      const socket: TrackerSocket = this.openSocket
+        ? this.openSocket(this.announceUrl, this.#agent)
+        : new WebSocket(this.announceUrl)
+      socket.binaryType = 'arraybuffer'
+      const consumers = new Set<WebSocketTracker>()
+      const pooled: PoolEntry = { socket, consumers }
+      socket.addEventListener('open', () => {
+        for (const tracker of consumers) tracker._onSocketConnect()
+      })
+      socket.addEventListener('message', ({ data }) => {
+        if (pooled.finish) return pooled.finish()
+        const message = data instanceof ArrayBuffer ? new Uint8Array(data) : data
+        if (typeof message !== 'string' && !(message instanceof Uint8Array)) return
+        for (const tracker of consumers) tracker._onSocketData(message)
+      })
+      socket.addEventListener('error', () => {
+        for (const tracker of consumers) {
+          tracker._onSocketError(new Error('Error connecting to ' + tracker.announceUrl))
+        }
+      })
+      socket.addEventListener('close', () => {
+        if (pooled.finish) return pooled.finish()
+        for (const tracker of consumers) tracker._onSocketClose()
+      })
+      entry = pooled
+      this.#pool.set(this._socketKey, entry)
     }
-    this.socket.on('data', this._onSocketDataBound)
-    this.socket.once('close', this._onSocketCloseBound)
-    this.socket.once('error', this._onSocketErrorBound)
+    entry.consumers.add(this)
+    this.socket = entry.socket
+    if (this.socket.readyState === this.socket.OPEN) this._onSocketConnect()
   }
 
   _onSocketConnect(): void {
     if (this.destroyed) return
+    for (const send of this.#pending.splice(0)) send()
     if (this.reconnecting) {
       this.reconnecting = false
       this.retries = 0
@@ -500,7 +511,7 @@ export class WebSocketTracker extends Tracker {
   }
 
   _send(params: Record<string, unknown>): void {
-    if (this.destroyed || !this.socket) return
+    if (!this.socket || this.socket.readyState !== this.socket.OPEN) return
     this.expectingResponse = true
     const message = JSON.stringify(params)
     debug('send %s', message)
@@ -618,5 +629,3 @@ export class WebSocketTracker extends Tracker {
     return peer
   }
 }
-
-function noop() {}

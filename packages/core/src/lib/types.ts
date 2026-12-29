@@ -2,8 +2,7 @@
  * Wire interfaces to break circular dependencies between Torrent, File, FileIterator, RarityMap.
  */
 
-import type BitField from 'bitfield'
-
+import type { BitField } from '../protocol/bitfield.js'
 import type Wire from '../protocol/index.js'
 
 export interface TorrentWire {

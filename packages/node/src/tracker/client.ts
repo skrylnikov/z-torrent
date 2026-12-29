@@ -1,11 +1,29 @@
-import Peer from '@thaunknown/simple-peer/lite.js'
+import type { Agent } from 'node:http'
 
-import { createTrackerClient } from '@z-torrent/core/tracker'
+import WebSocket from 'ws'
+
+import { createTrackerClient, type PeerConstructor } from '@z-torrent/core/tracker'
 
 import { HTTPTracker } from './client/http-tracker.js'
 import { UDPTracker } from './client/udp-tracker.js'
 
-export const Client = createTrackerClient(HTTPTracker, UDPTracker, Peer)
+let Peer: PeerConstructor | null = null
+try {
+  Peer = (await import('@thaunknown/simple-peer/lite.js')).default
+} catch (error) {
+  const err = error as NodeJS.ErrnoException
+  if (err.code !== 'ERR_MODULE_NOT_FOUND' || !err.message.includes("'@thaunknown/simple-peer'")) {
+    process.emitWarning(`Z-Torrent: WebRTC unavailable: ${err.message}`)
+  }
+}
+
+export const WEBRTC_SUPPORT = Peer?.WEBRTC_SUPPORT ?? false
+export const Client = createTrackerClient(
+  HTTPTracker,
+  UDPTracker,
+  Peer,
+  (url, agent) => new WebSocket(url, { agent: agent as Agent | undefined })
+)
 export type Client = InstanceType<typeof Client>
 
 export type { AnnounceOptions, ScrapeOptions, ScrapeResponse } from '@z-torrent/core/tracker'

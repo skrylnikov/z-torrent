@@ -1,8 +1,8 @@
-import BitField from 'bitfield'
 import debugFactory from 'debug'
-import ltDontHave from 'lt_donthave'
 import { hash } from 'uint8-util'
 
+import { BitField } from '../protocol/bitfield.js'
+import { LtDontHave } from '../protocol/lt-donthave.js'
 import Wire from '../protocol/index.js'
 import { once } from '../utils/once.js'
 import { encodeFilePath } from './file-url.js'
@@ -29,10 +29,7 @@ export class WebConn extends Wire {
         pieceLength: number
         files: FileWireForWebConn[]
       })
-  lt_donthave!: {
-    on: (event: string, listener: () => void) => void
-    donthave: (index: number) => void
-  }
+  declare lt_donthave: LtDontHave
 
   constructor(
     url: string,
@@ -50,7 +47,7 @@ export class WebConn extends Wire {
   private _init(url: string): void {
     this.setKeepAlive(true)
 
-    this.use(ltDontHave())
+    this.use(LtDontHave)
 
     this.once('handshake', async (infoHash: string, _peerId: string) => {
       const hex = await hash(url, 'hex')

@@ -2,7 +2,7 @@ import Peer from '@thaunknown/simple-peer/lite.js'
 import { test, expect, describe, vi } from 'vitest'
 import { EventEmitter } from 'eventemitter3'
 import { hex2bin, text2arr } from 'uint8-util'
-import { WebSocketTracker } from '@z-torrent/core/tracker'
+import { createTrackerClient, WebSocketTracker } from '@z-torrent/core/tracker'
 
 // ---------------------------------------------------------------------------
 // Minimal mock helpers
@@ -32,52 +32,117 @@ function createMockClient() {
   return client
 }
 
-/** Creates a mock socket that is NOT connected by default. */
 function createMockSocket(connected = false) {
-  return Object.assign(new EventEmitter(), {
-    connected,
-    consumers: 1,
-    send(_msg: string): void {},
-    destroy(): void {},
-  })
+  const events = new EventEmitter()
+  return {
+    OPEN: 1,
+    CLOSED: 3,
+    readyState: connected ? 1 : 0,
+    binaryType: 'blob',
+    addEventListener: events.on.bind(events),
+    emit: events.emit.bind(events),
+    send: vi.fn((_message: string): void => {}),
+    close: vi.fn(),
+  }
 }
 
-/**
- * Build a WebSocketTracker with a pre-wired mock socket so no real WS is opened.
- * We intercept `_openSocket` before construction completes by patching the prototype
- * temporarily.
- */
 function createTrackerWithMockSocket(connected = false) {
   const client = createMockClient()
-  // Use a unique URL per call to avoid socketPool cross-test contamination
   const url = `ws://fake-tracker-${Math.random().toString(36).slice(2)}.test`
-  const mockSocket = createMockSocket(connected)
-
-  // Patch _openSocket so no real Socket is created
-  const openSocket = vi
-    .spyOn(WebSocketTracker.prototype, '_openSocket')
-    .mockImplementation(function (this: WebSocketTracker) {
-      this.destroyed = false
-      if (!this.peers) this.peers = {}
-      if (!this._connectedPeers) this._connectedPeers = {}
-      this._onSocketConnectBound = () => this._onSocketConnect()
-      this._onSocketErrorBound = (err: Error) => this._onSocketError(err)
-      this._onSocketDataBound = (data: string | Uint8Array) => this._onSocketData(data)
-      this._onSocketCloseBound = () => this._onSocketClose()
-      // Register in socketPool so destroy() can find it
-      WebSocketTracker._socketPool[this._socketKey] = mockSocket
-      this.socket = mockSocket
-    })
-
-  let tracker: WebSocketTracker
-  try {
-    tracker = new WebSocketTracker(client, url, Peer)
-  } finally {
-    openSocket.mockRestore()
-  }
-
-  return { tracker, client }
+  const socket = createMockSocket(connected)
+  const tracker = new WebSocketTracker(client, url, Peer, () => socket)
+  return { tracker, client, socket }
 }
+
+test('a proxy requires a socket factory and never reuses a direct socket', async () => {
+  const announce = 'wss://tracker.invalid'
+  const proxyOpts = { httpsAgent: {} }
+  const Client = createTrackerClient(null, null, Peer)
+  const direct = new WebSocketTracker(createMockClient(), announce, Peer, () => createMockSocket())
+  const client = new Client({
+    announce,
+    proxyOpts,
+    peerId: PEER_ID_HEX,
+    infoHash: INFO_HASH_HEX,
+    port: 6881,
+    wrtc: {},
+  })
+  const warning = vi.fn<(error: Error) => void>()
+  client.on('warning', warning)
+  const factory = vi.fn(() => createMockSocket())
+  const proxied = new WebSocketTracker(
+    Object.assign(createMockClient(), { proxyOpts }),
+    announce,
+    Peer,
+    factory
+  )
+  try {
+    await Promise.resolve()
+    expect(warning.mock.calls[0]?.[0].message).toContain('proxy')
+    expect(factory).toHaveBeenCalledWith(announce, proxyOpts.httpsAgent)
+    expect(proxied.socket).not.toBe(direct.socket)
+  } finally {
+    client.destroy()
+    direct.destroy()
+    proxied.destroy()
+  }
+})
+
+test('pooled socket drains pending requests and receives binary responses', () => {
+  const { tracker, client, socket } = createTrackerWithMockSocket()
+  const other = new WebSocketTracker(client, tracker.announceUrl, Peer)
+  const update = vi.fn()
+  client.on('update', update)
+  try {
+    expect(other.socket).toBe(socket)
+    tracker.announce({ numwant: 0 })
+    other.scrape({})
+    expect(socket.send).not.toHaveBeenCalled()
+    socket.readyState = socket.OPEN
+    socket.emit('open')
+    expect(socket.send).toHaveBeenCalledTimes(2)
+    expect(socket.binaryType).toBe('arraybuffer')
+    tracker.destroy()
+    expect(socket.close).not.toHaveBeenCalled()
+    const reply = JSON.stringify({
+      action: 'announce',
+      info_hash: client.infoHashBinary,
+      complete: 1,
+    })
+    socket.emit('message', { data: new TextEncoder().encode(reply).buffer })
+    expect(update).toHaveBeenCalledOnce()
+  } finally {
+    tracker.destroy()
+    other.destroy()
+  }
+  expect(socket.close).toHaveBeenCalledOnce()
+})
+
+test('reconnects once after an error and cancels retries on destroy', () => {
+  vi.useFakeTimers()
+  const client = createMockClient()
+  const first = createMockSocket()
+  const next = createMockSocket()
+  const open = vi.fn(() => next).mockReturnValueOnce(first)
+  const tracker = new WebSocketTracker(client, 'ws://retry.test', Peer, open)
+  try {
+    first.emit('error')
+    first.emit('close')
+    vi.runOnlyPendingTimers()
+    expect(open).toHaveBeenCalledTimes(2)
+    next.readyState = next.OPEN
+    next.emit('open')
+    expect(next.send).toHaveBeenCalledOnce()
+    next.readyState = next.CLOSED
+    next.emit('close')
+    tracker.destroy()
+    vi.runOnlyPendingTimers()
+    expect(open).toHaveBeenCalledTimes(2)
+  } finally {
+    tracker.destroy()
+    vi.useRealTimers()
+  }
+})
 
 test('sends offers and answers when SDP arrives after the ICE buffer expires', async () => {
   const { tracker } = createTrackerWithMockSocket(true)

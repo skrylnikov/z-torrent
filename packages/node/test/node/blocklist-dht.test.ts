@@ -1,6 +1,6 @@
 import { DHT } from '@z-torrent/node/dht'
 import { fixtures } from '@z-torrent/fixtures'
-import series from 'run-series'
+import { series } from './series.js'
 import { test } from 'vitest'
 import { ZTorrent } from '../../dist/index.js'
 import { getDownloadPath, LIVE_NETWORK, LIVE_TEST_TIMEOUT_MS } from '../common.js'

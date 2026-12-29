@@ -1,11 +1,49 @@
-import { createSocket } from 'node:dgram'
+import dgram, { createSocket } from 'node:dgram'
 import { once } from 'node:events'
+import { registerHooks } from 'node:module'
 import { createServer } from 'node:net'
 
 import { SocksClient } from 'socks'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 
 import { Client } from '../../src/tracker/index.js'
+
+test.each(['update', 'scrape'] as const)(
+  'missing socks blocks UDP %s without direct fallback',
+  async (method) => {
+    const hooks = registerHooks({
+      resolve(specifier, context, next) {
+        if (specifier === 'socks')
+          throw Object.assign(new Error('Missing socks'), { code: 'MODULE_NOT_FOUND' })
+        return next(specifier, context)
+      },
+    })
+    const open = vi.spyOn(dgram, 'createSocket')
+    const client = new Client({
+      infoHash: '0123456789abcdef0123456789abcdef01234567',
+      peerId: Buffer.from('01234567890123456789'),
+      port: 6881,
+      announce: 'udp://127.0.0.1:6969',
+      proxyOpts: { socksProxy: { proxy: { type: 5, host: '127.0.0.1', port: 1080 } } },
+    })
+    try {
+      const warning = vi.fn<(error: Error) => void>()
+      const error = vi.fn()
+      client.on('warning', warning)
+      client.on('trackerError', error)
+      client[method]()
+      await Promise.resolve()
+      expect(warning).toHaveBeenCalledOnce()
+      expect(warning.mock.calls[0]![0].message).toContain('Install socks')
+      expect(error).toHaveBeenCalledExactlyOnceWith(warning.mock.calls[0]![0])
+      expect(open).not.toHaveBeenCalled()
+    } finally {
+      hooks.deregister()
+      open.mockRestore()
+      client.destroy()
+    }
+  }
+)
 
 test('UDP scrape keeps the SOCKS5 control socket open and decodes the relay frame', async (): Promise<void> => {
   const host = '127.0.0.1'

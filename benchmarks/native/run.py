@@ -34,7 +34,6 @@ COMMANDS = {
 DEFAULT_ENGINES = list(COMMANDS)
 COMMANDS["rasterbar-tuned"] = COMMANDS["rasterbar"]
 COMMANDS["blood"] = [sys.executable, ROOT / "benchmarks/native/native.py"]
-COMMANDS["rust-session"] = COMMANDS["rust-native"]
 COMMANDS["rust"] = COMMANDS["rust-native"]
 COMMANDS["node-stream"] = COMMANDS["node"]
 COMMANDS["node-rust"] = COMMANDS["node"]
@@ -83,7 +82,7 @@ def peer(engine, root, directory, port, limit_bps=None, timeout=None):
     if limit_bps:
         args.append(str(limit_bps))
     overrides = {}
-    if timeout and timeout > 300 and engine in ("rust", "rust-native", "rust-ram", "rust-session"):
+    if timeout and timeout > 300 and engine in ("rust", "rust-native", "rust-ram"):
         overrides["ZT_BENCH_WAIT_MS"] = str(int(timeout * 1000))
     if engine == "rasterbar-tuned":
         overrides = {"ZT_RASTERBAR_TICK_MS": "100", "ZT_RASTERBAR_LOW_BYTES": "262144"}

@@ -29,9 +29,7 @@ export default defineConfig({
     {
       name: 'browser-node-stubs',
       resolveId(source: string): string | null {
-        return source === 'ws' || source === 'node:fs'
-          ? resolve(__dirname, 'src/polyfills/empty-node.js')
-          : null
+        return source === 'node:fs' ? resolve(__dirname, 'src/polyfills/empty-node.js') : null
       },
     },
   ],

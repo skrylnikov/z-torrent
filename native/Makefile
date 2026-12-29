@@ -14,7 +14,7 @@ RTC := libdatachannel.so.0.24
 ALIAS := libdatachannel.so
 endif
 
-RUST_LIBRARIES := dist/libztorrent_rust_rtc.$(EXT) dist/libztorrent_rust.$(EXT) dist/libztorrent_rust_native.$(EXT) dist/libztorrent_rust_storage.$(EXT)
+RUST_LIBRARIES := dist/libztorrent_rust.$(EXT) dist/libztorrent_rust_storage.$(EXT)
 ifeq ($(UNAME),Darwin)
 $(RUST_LIBRARIES): export MACOSX_DEPLOYMENT_TARGET := 15.0
 endif
@@ -38,11 +38,10 @@ dist/libztorrent.$(EXT): ../experiments/blood/src/*.blood ../experiments/blood/p
 	cd ../experiments/blood && "$(abspath $(shell command -v $(BLOOD)))" build . --emit cdylib --emit-header "$(CURDIR)/dist/ztorrent.h" -o "$(abspath $@)"
 
 RUST_TARGET := ../crates/engine/target
-RUST_FEATURES := --features rqbit,webrtc
-dist/libztorrent_rust_rtc.$(EXT): RUST_TARGET := ../crates/engine/target/rtc
-dist/libztorrent_rust_rtc.$(EXT): RUST_FEATURES := --features webrtc-rtc
-dist/libztorrent_rust_native.$(EXT): RUST_TARGET := ../crates/engine/target/native
-dist/libztorrent_rust_native.$(EXT): RUST_FEATURES := --features webrtc
+RUST_FEATURES := --features webrtc
+dist/libztorrent_rust_rtc.$(EXT) dist/libztorrent_rust_native.$(EXT): dist/libztorrent_rust.$(EXT)
+	cp $< $@
+
 dist/libztorrent_rust_storage.$(EXT): RUST_TARGET := ../crates/engine/target/storage
 dist/libztorrent_rust_storage.$(EXT): RUST_FEATURES := --features bench,webrtc
 RUST_SOURCES := $(wildcard ../crates/engine/src/*.rs ../crates/engine/src/session/*.rs ../crates/engine/src/session/native/*.rs ../crates/engine/src/session/native/*/*.rs)
@@ -62,7 +61,7 @@ dist/libztio.a: ../experiments/blood/io.cpp Makefile $(RTC_PREFIX)/include/rtc/r
 	$(AR) rcs $@ dist/io.o
 
 check: rust
-	cargo test --features rqbit,webrtc --locked --manifest-path ../crates/engine/Cargo.toml
+	cargo test --features webrtc --locked --manifest-path ../crates/engine/Cargo.toml
 	$(CC) -std=c11 -Wall -Wextra -Werror -Idist -fsyntax-only ../bindings/c/example.c
 
 .PHONY: test-blood

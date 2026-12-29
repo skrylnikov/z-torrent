@@ -14,7 +14,8 @@ pub(super) enum Encryption {
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Config {
-    pub(super) engine: Option<Engine>,
+    #[serde(rename = "engine")]
+    pub(super) _engine: Option<Engine>,
     pub(super) root: PathBuf,
     #[serde(skip)]
     pub(super) download_roots: Vec<PathBuf>,
@@ -28,6 +29,11 @@ pub(super) struct Config {
     pub(super) utp: Option<bool>,
     pub(super) webrtc: Option<bool>,
     #[cfg(feature = "webrtc")]
+    pub(super) rtc_port_range: Option<[u16; 2]>,
+    #[cfg(feature = "webrtc")]
+    #[serde(default)]
+    pub(super) rtc_relay_only: bool,
+    #[cfg(feature = "webrtc")]
     pub(super) rtc_host: Option<std::net::Ipv4Addr>,
     #[cfg(feature = "webrtc")]
     #[serde(default)]
@@ -39,6 +45,8 @@ pub(super) struct Config {
     pub(super) dht: Option<bool>,
     pub(super) dht_port: Option<u16>,
     pub(super) bootstrap: Option<Vec<String>>,
+    #[serde(default)]
+    pub(super) public_trackers_only: bool,
     pub(super) trackers: Option<bool>,
     pub(super) local_discovery: Option<bool>,
     pub(super) upnp: Option<bool>,
@@ -55,6 +63,13 @@ pub(super) struct Config {
     pub(super) nat_pmp_gateway: Option<std::net::SocketAddrV4>,
     pub(super) session_peer_limit: Option<usize>,
     pub(super) peer_limit: Option<usize>,
+    #[serde(default)]
+    pub(super) read_only_seeds: bool,
+    #[serde(default)]
+    pub(super) download_only: bool,
+    #[cfg(feature = "webrtc")]
+    #[serde(default)]
+    pub(super) low_latency: bool,
     pub(super) upload_slots: Option<usize>,
     pub(super) download_slots: Option<usize>,
     pub(super) workers: Option<usize>,
@@ -70,9 +85,8 @@ pub(super) enum Strategy {
     Rarest,
 }
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum Engine {
     Native,
-    Rqbit,
 }

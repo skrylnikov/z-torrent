@@ -30,12 +30,11 @@ def main():
     _, source, folder, port, *limit = sys.argv
     meta = Path(source).read_bytes()
     seed = int(port) == 0
-    engine = "rqbit" if os.environ["ZT_ENGINE"] == "rust-session" else "native"
     path = Path(folder) / "bench"
     store = MemoryStore(path, meta, seed) if os.getenv("ZT_BENCH_RAM") == "1" else None
-    with Session(folder, store=store, engine=engine, listen="127.0.0.1:0", ipv4_only=True,
+    with Session(folder, store=store, listen="127.0.0.1:0", ipv4_only=True,
                  dht=False, trackers=False) as client:
-        assert client.call("info")["engine"] == engine
+        assert client.call("info")["engine"] == "native"
         if limit:
             direction = "upload_bps" if seed else "download_bps"
             client.call("limits", **{direction: int(limit[0])})

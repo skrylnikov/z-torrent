@@ -513,11 +513,11 @@ ZT_RUST_NATIVE_ONLY=1 python3 benchmarks/native/run.py --engines rust-native rak
 
 ## Native session engine
 
-The commands in the historical comparisons below that include `rust-prepared`, `ZT_BENCH_SCAN` or `libztorrent_rust_bench` require the original checkout. To compare current Rust sessions, run
+The commands in the historical comparisons below that include `rust-session`, `rust-prepared`, `ZT_BENCH_SCAN` or `libztorrent_rust_bench` require the original checkout. To compare current Rust sessions, run
 
 ```sh
 make -C native rust
-python3 benchmarks/native/run.py --engines rust-native rust-session rust-ram --mib 64 --runs 3
+python3 benchmarks/native/run.py --engines rust-native rust-ram --mib 64 --runs 3
 ```
 
 The [native session](../../native/SESSION.md) and the compatibility engine ran through the same C API and [Python adapter](managed.py). Both downloaded to fresh files and verified an existing file before seeding. Each engine exchanged data with another instance of itself over a single TCP connection on an M3 Pro. Discovery was disabled. [Raw samples](native-session-m3-pro-2048.json) cover five rotating rounds after one warmup, with the same random 2 GiB plus 17 bytes and 256 KiB pieces. All 24 transfers passed a separate SHA-256 check.

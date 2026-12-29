@@ -1,37 +1,36 @@
 #!/usr/bin/env node
 
-import minimist from 'minimist'
+import { parseArgs } from 'node:util'
+
 import { Server } from '../tracker/server.js'
-
 import VERSION from '../version.js'
+import { cliArgs, integerOption } from './args.js'
 
-const argv: Record<string, unknown> = minimist(process.argv.slice(2), {
-  alias: {
-    h: 'help',
-    p: 'port',
-    q: 'quiet',
-    s: 'silent',
-    v: 'version',
-  },
-  boolean: ['help', 'http', 'quiet', 'silent', 'trust-proxy', 'udp', 'version', 'ws', 'stats'],
-  string: ['http-hostname', 'udp-hostname', 'udp6-hostname'],
-  default: {
-    port: 8000,
-    stats: true,
-  },
-})
+const options = {
+  help: { type: 'boolean', short: 'h' },
+  port: { type: 'string', short: 'p', default: '8000' },
+  quiet: { type: 'boolean', short: 'q' },
+  silent: { type: 'boolean', short: 's' },
+  version: { type: 'boolean', short: 'v' },
+  http: { type: 'boolean' },
+  udp: { type: 'boolean' },
+  ws: { type: 'boolean' },
+  stats: { type: 'boolean', default: true },
+  'trust-proxy': { type: 'boolean' },
+  interval: { type: 'string' },
+  'http-hostname': { type: 'string' },
+  'udp-hostname': { type: 'string' },
+  'udp6-hostname': { type: 'string' },
+} as const
+const { values: argv } = parseArgs({ args: cliArgs(options), options, allowNegative: true })
 
-if (argv['version']) {
+if (argv.version) {
   console.log(VERSION)
   process.exit(0)
 }
 
-if (argv['help']) {
-  console.log(
-    (() => {
-      /*
-
-bittorrent-tracker - Start a bittorrent tracker server
+if (argv.help) {
+  console.log(`bittorrent-tracker - Start a bittorrent tracker server
 
 Usage:
   bittorrent-tracker [OPTIONS]
@@ -48,103 +47,78 @@ Options:
         --http                    enable http server
         --udp                     enable udp server
         --ws                      enable websocket server
-        --stats                   enable web-based statistics (default: true)
+        --no-stats                disable web-based statistics
   -q, --quiet                   only show error output
   -s, --silent                  show no output
-  -v, --version                 print the current version
-
-*/
-    })
-      .toString()
-      .split(/\n/)
-      .slice(2, -2)
-      .join('\n')
-  )
+  -v, --version                 print the current version`)
   process.exit(0)
 }
 
-if (argv['silent']) argv['quiet'] = true
-
-const allFalsy = !argv['http'] && !argv['udp'] && !argv['ws']
-
-argv['http'] = allFalsy || argv['http']
-argv['udp'] = allFalsy || argv['udp']
-argv['ws'] = allFalsy || argv['ws']
-
+const port = integerOption('port', argv.port, 0, 65535)
+const quiet = argv.silent || argv.quiet
+const all = !argv.http && !argv.udp && !argv.ws
+const http = all || !!argv.http
 const server = new Server({
-  http: Boolean(argv['http']),
-  ...(typeof argv['interval'] === 'number' ? { interval: argv['interval'] } : {}),
-  stats: Boolean(argv['stats']),
-  trustProxy: Boolean(argv['trust-proxy']),
-  udp: Boolean(argv['udp']),
-  ws: Boolean(argv['ws']),
+  http,
+  ...(argv.interval !== undefined ? { interval: integerOption('interval', argv.interval, 0) } : {}),
+  stats: argv.stats,
+  trustProxy: !!argv['trust-proxy'],
+  udp: all || !!argv.udp,
+  ws: all || !!argv.ws,
 })
 
 server.on('error', (err: Error) => {
-  if (!argv['silent']) console.error(`${new Date().toISOString()} ERROR: ${err.message}`)
+  if (!argv.silent) console.error(`${new Date().toISOString()} ERROR: ${err.message}`)
 })
 server.on('warning', (err: Error) => {
-  if (!argv['quiet']) console.log(`${new Date().toISOString()} WARNING: ${err.message}`)
+  if (!quiet) console.log(`${new Date().toISOString()} WARNING: ${err.message}`)
 })
 server.on('update', (addr) => {
-  if (!argv['quiet']) console.log(`${new Date().toISOString()} update: ${addr}`)
+  if (!quiet) console.log(`${new Date().toISOString()} update: ${addr}`)
 })
 server.on('complete', (addr) => {
-  if (!argv['quiet']) console.log(`${new Date().toISOString()} complete: ${addr}`)
+  if (!quiet) console.log(`${new Date().toISOString()} complete: ${addr}`)
 })
 server.on('start', (addr) => {
-  if (!argv['quiet']) console.log(`${new Date().toISOString()} start: ${addr}`)
+  if (!quiet) console.log(`${new Date().toISOString()} start: ${addr}`)
 })
 server.on('stop', (addr) => {
-  if (!argv['quiet']) console.log(`${new Date().toISOString()} stop: ${addr}`)
+  if (!quiet) console.log(`${new Date().toISOString()} stop: ${addr}`)
 })
 
-function hostnameOption(key: string): string | undefined {
-  const value = argv[key]
-  if (value !== undefined && typeof value !== 'string') throw new Error('Invalid --' + key)
-  return value
-}
-
 const hostname = {
-  http: hostnameOption('http-hostname'),
-  udp: hostnameOption('udp-hostname'),
-  udp6: hostnameOption('udp6-hostname'),
+  http: argv['http-hostname'],
+  udp: argv['udp-hostname'],
+  udp6: argv['udp6-hostname'],
 }
 
-if (
-  typeof argv['port'] !== 'number' ||
-  !Number.isInteger(argv['port']) ||
-  argv['port'] < 0 ||
-  argv['port'] > 65535
-)
-  throw new Error('Invalid --port')
-server.listen(argv['port'], hostname, () => {
+server.listen(port, hostname, () => {
   const address = server.http?.address()
   const httpAddr = typeof address === 'object' ? address : null
-  if (httpAddr && argv['http'] && !argv['quiet']) {
+  if (httpAddr && http && !quiet) {
     const httpHost = httpAddr.address !== '::' ? httpAddr.address : 'localhost'
     const httpPort = httpAddr.port
     console.log(`${new Date().toISOString()} HTTP tracker: http://${httpHost}:${httpPort}/announce`)
   }
-  if (server.udp && !argv['quiet']) {
+  if (server.udp && !quiet) {
     const udpAddr = server.udp.address()
     const udpHost = udpAddr.address
     const udpPort = udpAddr.port
     console.log(`${new Date().toISOString()} UDP tracker: udp://${udpHost}:${udpPort}`)
   }
-  if (server.udp6 && !argv['quiet']) {
+  if (server.udp6 && !quiet) {
     const udp6Addr = server.udp6.address()
     const udp6Host = udp6Addr.address !== '::' ? udp6Addr.address : 'localhost'
     const udp6Port = udp6Addr.port
     console.log(`${new Date().toISOString()} UDP6 tracker: udp://${udp6Host}:${udp6Port}`)
   }
-  if (server.ws && httpAddr && !argv['quiet']) {
+  if (server.ws && httpAddr && !quiet) {
     const wsAddr = httpAddr
     const wsHost = wsAddr.address !== '::' ? wsAddr.address : 'localhost'
     const wsPort = wsAddr.port
     console.log(`${new Date().toISOString()} WebSocket tracker: ws://${wsHost}:${wsPort}`)
   }
-  if (httpAddr && argv['stats'] && !argv['quiet']) {
+  if (httpAddr && argv.stats && !quiet) {
     const statsAddr = httpAddr
     const statsHost = statsAddr.address !== '::' ? statsAddr.address : 'localhost'
     const statsPort = statsAddr.port

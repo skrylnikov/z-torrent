@@ -1,4 +1,4 @@
-import MemoryChunkStore from 'memory-chunk-store'
+import { MemoryChunkStore } from '@z-torrent/core/utils'
 import { test, expect } from 'vitest'
 import type { Torrent } from '@z-torrent/core'
 import { fixtures } from '@z-torrent/fixtures'

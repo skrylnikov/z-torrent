@@ -21,4 +21,3 @@ allowBuilds:
   utp-native: true
   bufferutil: true
   sodium-native: true
-  utf-8-validate: true

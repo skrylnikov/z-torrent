@@ -1,7 +1,7 @@
 import type { Torrent } from '@z-torrent/core'
 import fs from 'fs'
 import { fixtures } from '@z-torrent/fixtures'
-import MemoryChunkStore from 'memory-chunk-store'
+import { MemoryChunkStore } from '@z-torrent/core/utils'
 import { test, expect } from 'vitest'
 import { ZTorrent } from '../../dist/index.js'
 import { LOCAL_CLIENT_OPTIONS, LIVE_NETWORK, LIVE_TEST_TIMEOUT_MS } from '../common.js'

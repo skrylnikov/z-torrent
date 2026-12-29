@@ -17,7 +17,7 @@ pub(super) struct Stamp {
 fn stamp(file: &fs::File) -> std::io::Result<Stamp> {
     use std::os::windows::fs::MetadataExt;
     let s = file.metadata()?;
-    let (dev, ino, change) = super::windows::info(file)?;
+    let (dev, ino, change) = super::windows::info(file, true)?;
     Ok(Stamp {
         dev,
         ino,

@@ -2,25 +2,22 @@ import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
-import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 
+import { MemoryChunkStore as store } from '../../packages/core/dist/utils.js'
 import { createTorrent } from '../../packages/node/dist/create.js'
 import { ZTorrent } from '../../packages/node/dist/index.js'
 import { parse } from '../../packages/core/dist/parse.js'
 
-const store = createRequire(new URL('../../packages/node/package.json', import.meta.url))(
-  'memory-chunk-store'
-)
 const root = await mkdtemp(join(tmpdir(), 'zt-bep52-'))
 
 async function native(...args) {
   const { stdout } = await promisify(execFile)(
     'python3',
     [join(import.meta.dirname, 'v2.py'), root, ...args],
-    { timeout: 30000 }
+    { timeout: 60000 }
   )
   console.log(stdout.trim())
 }

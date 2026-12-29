@@ -1,6 +1,5 @@
 import Debug from 'debug'
 import { EventEmitter } from 'eventemitter3'
-import parallel from 'run-parallel'
 import { arr2hex } from 'uint8-util'
 
 import { DHT } from '../dht/index.js'
@@ -201,7 +200,7 @@ export class Discovery extends EventEmitter {
       this.#dhtTimeout = false
     }
 
-    const tasks: ((taskCb: (err: Error | null) => void) => void)[] = []
+    const tasks: Promise<void>[] = []
 
     const destroyTracker = (t: InstanceType<typeof Client>) => {
       t.stop()
@@ -210,9 +209,11 @@ export class Discovery extends EventEmitter {
       t.removeListener('peer', this.#onTrackerPeer)
       t.removeListener('peer', this.#onTrackerV2Peer)
       t.removeListener('update', this.#onTrackerAnnounce)
-      tasks.push((taskCb) => {
-        t.destroy(() => taskCb(null))
-      })
+      tasks.push(
+        new Promise<void>((resolve, reject) =>
+          t.destroy((err?: Error | null) => (err ? reject(err) : resolve()))
+        )
+      )
     }
 
     if (this.tracker) {
@@ -229,23 +230,23 @@ export class Discovery extends EventEmitter {
     if (this.#internalDHT) {
       this.dht!.removeListener('warning', this.#onWarning)
       this.dht!.removeListener('error', this.#onError)
-      tasks.push((taskCb) => {
-        this.dht!.destroy(() => taskCb(null))
-      })
+      tasks.push(new Promise<void>((resolve) => this.dht!.destroy(() => resolve())))
     }
 
     if (this.lsd) {
       this.lsd.removeListener('warning', this.#onWarning)
       this.lsd.removeListener('error', this.#onError)
       this.lsd.removeListener('peer', this.#onLSDPeer)
-      tasks.push((taskCb) => {
-        this.lsd!.destroy(() => taskCb(null))
-      })
+      tasks.push(new Promise<void>((resolve) => this.lsd!.destroy(() => resolve())))
     }
 
-    parallel(tasks, () => {
-      ;(cb || (() => {}))()
-    })
+    void Promise.all(tasks).then(
+      () => cb?.(),
+      (err) => {
+        this.emit('warning', err)
+        cb?.()
+      }
+    )
 
     this.dht = null
     this.tracker = null

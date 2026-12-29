@@ -28,7 +28,7 @@ after migrating its imports. Subpaths are import names, not npm install targets.
 | merkle-tree                 | core/merkle-tree                                                                     |
 | ut-metadata                 | core/ut-metadata                                                                     |
 | ut-pex                      | core/ut-pex                                                                          |
-| manifest (workspace)        | core/manifest                                                                        |
+| manifest (workspace)        | manifest or core/manifest                                                            |
 | utils, utils/*              | core/utils, core/utils/*                                                             |
 | utils/load-ip-set           | node/load-ip-set                                                                     |
 | create                      | node/create                                                                          |

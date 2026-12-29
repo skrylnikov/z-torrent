@@ -1,6 +1,5 @@
 import type { RemoteInfo } from 'dgram'
 
-import ipLib from 'ip'
 import { equal } from 'uint8-util'
 
 import * as common from '@z-torrent/core/tracker/common'
@@ -52,7 +51,7 @@ export function parseUdpRequest(msg: Uint8Array | Buffer, rinfo: RemoteInfo): Pa
     if (!params.event) throw new Error('invalid event')
 
     const ip = bufferMsg.readUInt32BE(84)
-    params.ip = ip ? ipLib.fromLong(ip) : rinfo.address
+    params.ip = ip ? bufferMsg.subarray(84, 88).join('.') : rinfo.address
 
     params.key = bufferMsg.readUInt32BE(88)
 

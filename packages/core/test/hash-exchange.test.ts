@@ -1,9 +1,9 @@
-import BitField from 'bitfield'
 import { arr2hex, concat } from 'uint8-util'
 import { expect, test } from 'vitest'
 
 import { BEP52_BLOCK_SIZE, buildFileV2Merkle, sha256Data } from '@z-torrent/core/merkle-tree'
 
+import { BitField } from '../src/protocol/bitfield.js'
 import { hashResponse } from '../src/lib/hash-exchange.js'
 
 test('leaf proofs use verified data and exclude inter-file padding', async () => {

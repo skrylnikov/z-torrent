@@ -1,29 +1,48 @@
 #!/usr/bin/env node
 
-import fs from 'fs'
-
-import minimist from 'minimist'
+import fs from 'node:fs'
+import { parseArgs } from 'node:util'
 
 import { createTorrent, type CreateTorrentOptions } from '../create/index.js'
-
 import VERSION from '../version.js'
+import { cliArgs, integerOption } from './args.js'
 
-const argv = minimist(process.argv.slice(2), {
-  alias: {
-    o: 'outfile',
-    n: 'name',
-    h: 'help',
-    v: 'version',
-  },
-  boolean: ['help', 'version', 'private'],
-  string: ['outfile', 'name', 'creationDate', 'comment', 'createdBy', 'announce', 'urlList'],
-  default: {
-    createdBy: 'Z-Torrent <https://github.com/skrylnikov/z-torrent>',
-  },
+const options = {
+  outfile: { type: 'string', short: 'o' },
+  name: { type: 'string', short: 'n' },
+  help: { type: 'boolean', short: 'h' },
+  version: { type: 'boolean', short: 'v' },
+  private: { type: 'boolean', default: false },
+  creationDate: { type: 'string' },
+  comment: { type: 'string' },
+  createdBy: { type: 'string', default: 'Z-Torrent <https://github.com/skrylnikov/z-torrent>' },
+  pieceLength: { type: 'string' },
+  maxPieceLength: { type: 'string' },
+  announce: { type: 'string', multiple: true },
+  urlList: { type: 'string', multiple: true },
+  protocolVersion: { type: 'string' },
+  filterJunkFiles: { type: 'boolean' },
+  sslCert: { type: 'string' },
+} as const
+const {
+  values,
+  positionals: [infile],
+} = parseArgs({
+  args: cliArgs(options),
+  options,
+  allowPositionals: true,
+  allowNegative: true,
 })
-
-const infile = argv._[0]
-const outfile = typeof argv['outfile'] === 'string' ? argv['outfile'] : undefined
+const {
+  outfile,
+  help: showHelp,
+  version,
+  pieceLength,
+  maxPieceLength,
+  creationDate,
+  protocolVersion,
+  ...rest
+} = values
 const help = `usage: create-torrent <directory OR file> [OPTIONS]
 
 Create a torrent file from a directory or file.
@@ -38,35 +57,47 @@ written to stdout.
 --createdBy      Created by client [string]
 --private        Private torrent? [boolean] [default: false]
 --pieceLength    Piece length [number] [default: reasonable length]
---announce       Tracker url [string] [default: reasonable trackers]
---urlList        Web seed url [string]`
+--protocolVersion v1, v2 or hybrid [default: v1]
+--announce       Tracker url [repeatable] [default: reasonable trackers]
+--urlList        Web seed url [repeatable]`
 
-if (argv['version']) {
+if (version) {
   console.log(VERSION)
   process.exit(0)
 }
 
-if (!infile || argv['help']) {
+if (!infile || showHelp) {
   console.log(help)
   process.exit(0)
 }
 
-createTorrent(
-  infile,
-  argv as unknown as CreateTorrentOptions,
-  (err: Error | null, torrent?: Uint8Array) => {
-    if (err) {
-      console.error(err.stack)
-      process.exit(1)
-    } else if (outfile && torrent) {
-      fs.writeFile(outfile, torrent, (writeErr: Error | null) => {
-        if (writeErr) {
-          console.error(writeErr.stack)
-          process.exit(1)
-        }
-      })
-    } else if (torrent) {
-      process.stdout.write(torrent)
-    }
+const opts: CreateTorrentOptions = rest
+if (pieceLength !== undefined) opts.pieceLength = integerOption('pieceLength', pieceLength, 1)
+if (maxPieceLength !== undefined)
+  opts.maxPieceLength = integerOption('maxPieceLength', maxPieceLength, 1)
+if (creationDate !== undefined) {
+  const date = Number(creationDate)
+  opts.creationDate = Number.isFinite(date) ? date : Date.parse(creationDate)
+  if (!Number.isFinite(opts.creationDate)) throw new Error('Invalid --creationDate')
+}
+if (protocolVersion !== undefined) {
+  if (protocolVersion !== 'v1' && protocolVersion !== 'v2' && protocolVersion !== 'hybrid')
+    throw new Error('Invalid --protocolVersion')
+  opts.protocolVersion = protocolVersion
+}
+
+createTorrent(infile, opts, (err: Error | null, torrent?: Uint8Array) => {
+  if (err) {
+    console.error(err.stack)
+    process.exit(1)
+  } else if (outfile && torrent) {
+    fs.writeFile(outfile, torrent, (writeErr: Error | null) => {
+      if (writeErr) {
+        console.error(writeErr.stack)
+        process.exit(1)
+      }
+    })
+  } else if (torrent) {
+    process.stdout.write(torrent)
   }
-)
+})
