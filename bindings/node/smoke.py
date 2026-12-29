@@ -23,7 +23,13 @@ def smoke(root, archives, manager):
     # Isolate the actual native entry and optional peer from unrelated JS dependencies.
     client = root / "client"
     node = NATIVE.parent / "packages/node"
-    shutil.copytree(node / "dist", client / "dist")
+    adapter = NATIVE / "dist/adapter/native.js"
+    if adapter.is_file():
+        (client / "dist").mkdir(parents=True)
+        shutil.copyfile(adapter, client / "dist/native.js")
+    else:
+        subprocess.run(["node", "bindings/node/smoke-adapter.mjs", client / "dist"],
+                       cwd=NATIVE.parent, check=True)
     config = json.loads((node / "package.json").read_text())
     for key in ("dependencies", "devDependencies", "optionalDependencies", "scripts"):
         config.pop(key)

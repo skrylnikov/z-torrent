@@ -41,11 +41,12 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec turbo build --filter=@z-torrent/node
+      - run: node bindings/node/smoke-adapter.mjs native/dist/adapter
       - run: node --test bindings/node/platform.test.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: node-adapter
-          path: packages/node/dist
+          path: native/dist/adapter
           if-no-files-found: error
 
   build:
@@ -71,7 +72,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: node-adapter
-          path: packages/node/dist
+          path: native/dist/adapter
       - uses: actions/setup-node@v4
         with:
           node-version: 24

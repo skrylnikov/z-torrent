@@ -58,7 +58,7 @@ impl DhtSample {
             bytes.len() % 20 == 0 && bytes.len() / 20 <= num,
             "invalid DHT sample length"
         );
-        let samples = bytes.chunks_exact(20).map(hex::encode).collect();
+        let samples = bytes.as_chunks::<20>().0.iter().map(hex::encode).collect();
         let mut nodes = Vec::new();
         for (key, width) in [(b"nodes".as_slice(), 26), (b"nodes6", 38)] {
             if let Some(mut raw) = field(r, key) {

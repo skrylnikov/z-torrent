@@ -4,6 +4,7 @@ use super::*;
 use crate::meta::{field, item, string};
 use percent_encoding::{NON_ALPHANUMERIC, percent_encode};
 use reqwest::{StatusCode, header};
+use std::fmt::Write as _;
 use tokio::task::JoinSet;
 use torrent::{Lease, Traffic};
 use url::Url;
@@ -142,12 +143,14 @@ fn piece_url(base: &Url, layout: &Layout, i: usize) -> Url {
     if !query.is_empty() {
         query.push('&');
     }
-    query.push_str(&format!(
+    write!(
+        query,
         "info_hash={}&piece={i}",
         percent_encode(&layout.hash.0, NON_ALPHANUMERIC)
-    ));
+    )
+    .unwrap();
     if layout.len(i) < layout.wire_len(i) {
-        query.push_str(&format!("&ranges=0-{}", layout.len(i) - 1));
+        write!(query, "&ranges=0-{}", layout.len(i) - 1).unwrap();
     }
     url.set_query(Some(&query));
     url
