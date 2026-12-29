@@ -20,4 +20,5 @@ allowBuilds:
   sharp: true
   utp-native: true
   bufferutil: true
+  utf-8-validate: false # ws uses Node's built-in UTF-8 validation.
   sodium-native: true

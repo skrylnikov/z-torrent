@@ -32,6 +32,8 @@ rand = "0.9"
 
 [dev-dependencies]
 futures = "0.3"
+hex = "0.4"
+librqbit-core = { version = "9.1.0", default-features = false, features = ["sha1-ring"] }
 sha1 = "0.11"
 
 [[test]]
