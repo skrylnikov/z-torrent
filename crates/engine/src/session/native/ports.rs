@@ -15,21 +15,7 @@ pub enum PortMapping {
     Refused,
 }
 
-pub(super) fn external(ip: IpAddr) -> bool {
-    match ip.to_canonical() {
-        IpAddr::V4(v) => {
-            !v.is_private()
-                && !v.is_loopback()
-                && !v.is_link_local()
-                && !v.is_documentation()
-                && !v.is_multicast()
-                && v.octets()[0] != 0
-                && v.octets()[0] < 240
-                && !(v.octets()[0] == 100 && (64..128).contains(&v.octets()[1]))
-        }
-        IpAddr::V6(v) => v.segments()[0] & 0xe000 == 0x2000 && v.segments()[..2] != [0x2001, 0xdb8],
-    }
-}
+pub(super) use z_torrent_dht::external;
 
 fn local_url(url: &Url, host: Ipv4Addr) -> bool {
     host.is_private()

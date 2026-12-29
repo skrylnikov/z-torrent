@@ -43,6 +43,8 @@ pub(super) struct Config {
     pub(super) http_origin: Option<String>,
     pub(super) ice_servers: Option<Vec<String>>,
     pub(super) dht: Option<bool>,
+    #[serde(default)]
+    pub(super) dht_read_only: bool,
     pub(super) dht_port: Option<u16>,
     pub(super) bootstrap: Option<Vec<String>>,
     #[serde(default)]
@@ -67,6 +69,8 @@ pub(super) struct Config {
     pub(super) read_only_seeds: bool,
     #[serde(default)]
     pub(super) download_only: bool,
+    #[serde(default)]
+    pub(super) super_seed: bool,
     #[cfg(feature = "webrtc")]
     #[serde(default)]
     pub(super) low_latency: bool,

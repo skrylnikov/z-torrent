@@ -25,7 +25,9 @@ pub enum Command {
     ),
     Configure(Settings),
     File(PathBuf),
+    FeedItem(usize, usize),
     Magnet(String),
+    Subscription(String, &'static str),
     Pause(usize, bool),
     Remove(usize),
     Inspect(Option<usize>),
@@ -36,6 +38,7 @@ pub enum Command {
 
 #[derive(Clone, Default, PartialEq)]
 pub struct Snapshot {
+    pub subscriptions: Vec<ztorrent_rust::Subscription>,
     pub extensions: ExtensionView,
     pub statistics: ([u64; 2], Vec<[u64; 2]>),
     pub inspector: Option<(
@@ -102,6 +105,7 @@ pub async fn run(
 
 async fn add(client: Arc<Client>, cmd: Command) -> Result<Torrent, Error> {
     match cmd {
+        Command::FeedItem(id, index) => client.add_feed_item(id, index).await,
         Command::File(path) => client.add_file(path).await,
         Command::Magnet(uri) => download_magnet(client.prepare_magnet(uri, None)?).await,
         _ => unreachable!(),
@@ -225,12 +229,12 @@ async fn serve(
     let mut probe = Check::default();
     let mut checks = JoinSet::new();
     let mut network_restarts = client.network_restarts();
-    let mut tasks: JoinSet<Result<Torrent, Error>> = JoinSet::new();
+    let mut tasks: JoinSet<Result<(), Error>> = JoinSet::new();
     let mut error = None;
     match client.interrupted_magnets() {
         Ok(lookups) => {
             for lookup in lookups {
-                tasks.spawn(download_magnet(lookup));
+                tasks.spawn(async move { download_magnet(lookup).await.map(drop) });
             }
         }
         Err(e) => error = Some(e.to_string()),
@@ -298,8 +302,13 @@ async fn serve(
                         error = Some(e.to_string());
                     }
                 }
-                Some(cmd @ (Command::File(_) | Command::Magnet(_))) => {
-                    tasks.spawn(add(client.clone(), cmd));
+                Some(cmd @ (Command::File(_) | Command::Magnet(_) | Command::FeedItem(..))) => {
+                    let client=client.clone();
+                    tasks.spawn(async move{add(client,cmd).await.map(drop)});
+                }
+                Some(Command::Subscription(id,action))=>{
+                    let client=client.clone();
+                    tasks.spawn(async move{client.subscription_action(&id,action).await});
                 }
                 Some(Command::Pause(id, pause)) => if let Some(job) = client.torrent(id) {
                     let result = if pause { job.pause().await } else { job.resume().await };
@@ -346,6 +355,7 @@ async fn serve(
             probe = Check::default();
         }
         let next = Snapshot {
+            subscriptions: client.subscriptions(),
             extensions: extensions.clone(),
             statistics: client.statistics(),
             inspector,

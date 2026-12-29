@@ -727,6 +727,12 @@ async fn public_tracker_policy_blocks_local_addresses() -> Result<(), Error> {
         .public_trackers_only()
         .build()
         .await?;
+    assert!(
+        client
+            .tracker_scrape(&format!("http://127.0.0.1:{port}/announce"), &[[7; 20]])
+            .await
+            .is_err()
+    );
     fs::write(dir.0.join("root/sample"), b"verified")?;
     client
         .seed_with(
@@ -768,6 +774,15 @@ async fn private_tracker_failover() -> Result<(), Error> {
     );
     let client = dir.client("root").trackers(true).build().await?;
     let job = client.add(raw.as_bytes()).await?;
+    let hash = job.info_hash()?.parse::<librqbit_core::hash_id::Id20>()?;
+    assert!(
+        client
+            .dht_scrape(hash.0)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("private torrents")
+    );
     let (mut socket, _) = timeout(Duration::from_secs(3), first.accept()).await??;
     assert!(socket.read(&mut [0; 2048]).await? > 0);
     for listener in [&backup, &ignored] {
@@ -794,8 +809,9 @@ async fn private_tracker_failover() -> Result<(), Error> {
     let (mut socket, _) = timeout(Duration::from_secs(3), first.accept()).await??;
     assert!(socket.read(&mut [0; 2048]).await? > 0);
     socket
-        .write_all(b"HTTP/1.1 503 Failed\r\nContent-Length: 0\r\n\r\n")
+        .write_all(b"HTTP/1.1 503 Failed\r\nConnection: close\r\n\r\nd14:failure reason4:gone8:retry in5:nevere")
         .await?;
+    drop(socket);
     let (mut next, _) = timeout(Duration::from_secs(3), backup.accept()).await??;
     assert!(next.read(&mut [0; 2048]).await? > 0);
     timeout(Duration::from_secs(2), old.read_to_end(&mut Vec::new())).await??;
@@ -808,6 +824,12 @@ async fn private_tracker_failover() -> Result<(), Error> {
         }
     })
     .await?;
+    job.pause().await?;
+    job.resume().await?;
+    tokio::select! {
+        _=first.accept()=>panic!("retried disabled tracker"),
+        result=timeout(Duration::from_secs(3),backup.accept())=>{result??;}
+    }
     client.shutdown().await
 }
 
@@ -855,4 +877,100 @@ async fn v1_padding_is_virtual_on_disk() -> Result<(), Error> {
     assert!(!dir.0.join("target/set/.pad").exists());
     target.shutdown().await?;
     client.shutdown().await
+}
+
+#[tokio::test]
+async fn super_seed_wire_waits_for_forwarding() -> Result<(), Error> {
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpStream,
+    };
+    async fn read(socket: &mut TcpStream) -> Result<Vec<u8>, Error> {
+        let len = socket.read_u32().await? as usize;
+        assert!(len <= 16393);
+        let mut msg = vec![0; len];
+        socket.read_exact(&mut msg).await?;
+        Ok(msg)
+    }
+    let dir = Sandbox::new();
+    let client = dir.client("source").super_seed(true).build().await?;
+    fs::write(dir.0.join("source/data"), vec![42; 3 * 256 * 1024])?;
+    let seed = client.seed("data").await?;
+    assert!(seed.status()?.super_seed);
+    let mut hello = [0; 68];
+    hello[..20].copy_from_slice(b"\x13BitTorrent protocol");
+    hello[28..48].copy_from_slice(&hex::decode(seed.info_hash()?)?);
+    timeout(Duration::from_secs(5), async {
+        let mut a = TcpStream::connect(client.local_addr()).await?;
+        hello[27] = 4;
+        a.write_all(&hello).await?;
+        a.read_exact(&mut [0; 68]).await?;
+        assert_eq!(read(&mut a).await?, [15]);
+        a.write_all(&[0, 0, 0, 1, 15]).await?;
+        assert_eq!(read(&mut a).await?, [4, 0, 0, 0, 0]);
+        let mut b = TcpStream::connect(client.local_addr()).await?;
+        hello[27] = 0;
+        hello[48] = 1;
+        b.write_all(&hello).await?;
+        b.read_exact(&mut [0; 68]).await?;
+        assert_eq!(read(&mut b).await?, [5, 0]);
+        // A legacy peer may omit its empty bitfield.
+        assert_eq!(read(&mut b).await?, [4, 0, 0, 0, 1]);
+        a.write_all(&[0, 0, 0, 1, 2]).await?;
+        assert_eq!(read(&mut a).await?, [1]);
+        let mut request = [0, 0, 0, 13, 6, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 64, 0];
+        a.write_all(&request).await?;
+        assert_eq!(read(&mut a).await?[0], 16);
+        request[8] = 0;
+        for offset in (0u32..256 * 1024).step_by(16384) {
+            request[9..13].copy_from_slice(&offset.to_be_bytes());
+            a.write_all(&request).await?;
+            let reply = read(&mut a).await?;
+            assert_eq!(reply[0], 7);
+            assert_eq!(&reply[9..], &[42; 16384]);
+        }
+        let have = [0, 0, 0, 5, 4, 0, 0, 0, 0];
+        a.write_all(&have).await?;
+        assert!(
+            timeout(Duration::from_millis(150), a.read_u8())
+                .await
+                .is_err()
+        );
+        b.write_all(&have).await?;
+        assert_eq!(read(&mut a).await?, [4, 0, 0, 0, 2]);
+        seed.invalidate_piece(2).await?;
+        assert!(!seed.status()?.super_seed);
+        assert_eq!(a.read(&mut [0; 1]).await?, 0);
+        Ok::<_, Error>(())
+    })
+    .await??;
+    client.shutdown().await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn super_seed_swarm() -> Result<(), Error> {
+    let dir = Sandbox::new();
+    let publisher = dir.client("publisher").super_seed(true).build().await?;
+    let a = dir.client("a").build().await?;
+    let b = dir.client("b").build().await?;
+    let data = vec![37; 4 * 256 * 1024];
+    fs::write(dir.0.join("publisher/data"), &data)?;
+    let seed = publisher.seed("data").await?;
+    let raw = seed.metainfo()?;
+    let first = a.add(raw.as_slice()).await?;
+    let second = b.add(raw.as_slice()).await?;
+    first.add_peer(b.local_addr()).await?;
+    first.add_peer(publisher.local_addr()).await?;
+    second.add_peer(publisher.local_addr()).await?;
+    timeout(Duration::from_secs(12), async {
+        tokio::try_join!(first.wait(), second.wait())
+    })
+    .await??;
+    assert!(!first.status()?.super_seed);
+    assert_eq!(fs::read(dir.0.join("a/data"))?, data);
+    assert_eq!(fs::read(dir.0.join("b/data"))?, data);
+    assert!(seed.status()?.uploaded_bytes < (2 * data.len()) as u64);
+    a.shutdown().await?;
+    b.shutdown().await?;
+    publisher.shutdown().await
 }

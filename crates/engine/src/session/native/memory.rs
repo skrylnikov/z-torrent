@@ -86,6 +86,15 @@ impl Memory {
 
     pub fn read(&self, t: &Torrent, mut at: usize, mut dest: &mut [u8]) -> std::io::Result<()> {
         let layout = &t.store.layout;
+        let _guard = t.writes.read();
+        if !dest.is_empty()
+            && !t.progress.lock().verified
+                [at / layout.piece..(at + dest.len()).div_ceil(layout.piece)]
+                .iter()
+                .all(|v| *v)
+        {
+            return Err(std::io::ErrorKind::NotFound.into());
+        }
         if self.cache_limit == 0 {
             return t.store.read(at, dest);
         }
@@ -134,10 +143,11 @@ impl Memory {
         Ok(())
     }
 
-    pub fn forget(&self, id: usize) {
+    pub fn forget(&self, id: usize, piece: Option<usize>) {
         let mut c = self.cache.lock();
-        c.pages.retain(|key, _| key.0 != id);
-        c.order.retain(|key| key.0 != id);
+        let keep = |key: &Key| key.0 != id || piece.is_some_and(|i| i != key.1);
+        c.pages.retain(|key, _| keep(key));
+        c.order.retain(keep);
         c.bytes = c.pages.values().map(|p| p.len()).sum();
     }
 }

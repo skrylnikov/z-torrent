@@ -1,3 +1,4 @@
+import { isIP } from 'node:net'
 import { promisify } from 'node:util'
 import dgram, { type RemoteInfo } from 'dgram'
 import http, { IncomingMessage, ServerResponse, Server as HttpServer } from 'http'
@@ -9,7 +10,7 @@ import peerid from 'bittorrent-peerid'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { hex2bin } from 'uint8-util'
 
-import { string2compact } from '@z-torrent/core/utils'
+import { packIp, string2compact } from '@z-torrent/core/utils'
 import * as common from '@z-torrent/core/tracker/common'
 
 import { Swarm, type PeerData } from './server/swarm.js'
@@ -90,7 +91,10 @@ interface AnnounceResponse {
 
 interface ScrapeResponse {
   action: typeof common.ACTIONS.SCRAPE
-  files: Record<string, { complete: number; incomplete: number; downloaded: number }>
+  files: Record<
+    string,
+    { complete: number; incomplete: number; downloaded: number; downloaders: number }
+  >
   flags: { min_request_interval: number }
 }
 
@@ -484,8 +488,29 @@ export class Server extends EventEmitter {
         res.end(bencode.encode({ 'failure reason': failure.message }))
         return
       }
+      if ('files' in response) {
+        // BEP 48 uses raw 20-byte dictionary keys in byte order.
+        const chunks: Uint8Array[] = [Buffer.from('d5:filesd')]
+        for (const hash of Object.keys(response.files).sort()) {
+          chunks.push(
+            Buffer.from('20:'),
+            Buffer.from(hash, 'latin1'),
+            bencode.encode(response.files[hash])
+          )
+        }
+        chunks.push(Buffer.from('e5:flags'), bencode.encode(response.flags), Buffer.from('e'))
+        res.end(Buffer.concat(chunks))
+        return
+      }
       const { action: _action, ...body } = response
-      res.end(bencode.encode(body))
+      const ip = params.ip?.replace(common.REMOVE_IPV4_MAPPED_IPV6_RE, '')
+      res.end(
+        bencode.encode(
+          params.action === common.ACTIONS.ANNOUNCE && ip && isIP(ip)
+            ? { ...body, 'external ip': packIp(ip) }
+            : body
+        )
+      )
 
       if (params!.action === common.ACTIONS.ANNOUNCE) {
         const event = common.EVENT_NAMES[params.event ?? 'update']
@@ -889,7 +914,12 @@ export class Server extends EventEmitter {
       const swarm = await getSwarm(hash)
       const stats = swarm && (await promisify(swarm.scrape.bind(swarm))(params))
       const complete = stats?.complete ?? 0
-      files[hex2bin(hash)] = { complete, incomplete: stats?.incomplete ?? 0, downloaded: complete }
+      files[hex2bin(hash)] = {
+        complete,
+        incomplete: stats?.incomplete ?? 0,
+        downloaded: stats?.downloaded ?? 0,
+        downloaders: stats?.downloaders ?? 0,
+      }
     }
     return {
       action: common.ACTIONS.SCRAPE,

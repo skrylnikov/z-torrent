@@ -575,9 +575,9 @@ async fn distinguish_empty_announce_from_rejection() -> Result<(), Error> {
             "data",
             ztorrent_rust::Version::V1,
             vec![
-                format!("{base}/empty"),
                 format!("{base}/failure"),
                 format!("{base}/html"),
+                format!("{base}/empty"),
             ],
         )
         .await?;
@@ -615,9 +615,9 @@ async fn distinguish_empty_announce_from_rejection() -> Result<(), Error> {
     assert_eq!(
         job.activity()?.trackers,
         [
-            TrackerState::Success,
             TrackerState::Failed(ztorrent_rust::TrackerFailure::Rejected),
-            TrackerState::Failed(ztorrent_rust::TrackerFailure::Html)
+            TrackerState::Failed(ztorrent_rust::TrackerFailure::Html),
+            TrackerState::Success,
         ]
     );
     job.pause().await?;

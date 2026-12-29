@@ -63,6 +63,7 @@ function testClientStart(serverType: 'http' | 'udp' | 'ws'): Promise<void> {
 
       client.once('update', (data: ScrapeResponse) => {
         expect(data.announce).toBe(announceUrl)
+        if (serverType === 'http') expect(data).toMatchObject({ externalIp: '127.0.0.1' })
         if (serverType === 'http')
           expect(data.infoHash).toBe(fixtures.leaves.parsedTorrent.infoHash)
         expect(typeof data.complete).toBe('number')

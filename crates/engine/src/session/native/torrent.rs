@@ -27,6 +27,7 @@ pub(super) struct Progress {
     pub subfolder: Option<String>,
     pub selected: Option<HashSet<usize>>,
     pub verified: Vec<bool>,
+    pub super_seed: Option<Box<super_seed::SuperSeed>>,
     pub bits: Vec<u8>,
     wanted: Vec<bool>,
     pub picker: Picker,
@@ -126,6 +127,7 @@ pub(super) struct Torrent {
     pub contested: Notify,
     pub tracker_changed: Notify,
     pub tracker_epoch: tokio::sync::watch::Sender<()>,
+    pub tracker_addresses: Mutex<[Option<std::net::IpAddr>; 2]>,
     pub reports: Mutex<HashMap<url::Url, api::TrackerState>>,
     pub candidates: AtomicUsize,
     #[cfg(feature = "bench")]
@@ -152,13 +154,19 @@ impl Progress {
         self.picker.strategy()
     }
 
-    pub fn availability(&mut self, i: usize, added: bool) {
+    pub fn availability(&mut self, peer: Endpoint, i: usize, added: bool) -> bool {
         self.picker
             .availability(i, added, self.wanted[i] && !self.verified[i]);
+        self.super_seed
+            .as_mut()
+            .is_some_and(|s| s.observe(peer, i, added))
     }
 
     pub fn finished(&self) -> bool {
         self.left == 0
+    }
+    pub fn partial_seed(&self, layout: &Layout) -> bool {
+        self.finished() && self.bytes > 0 && self.bytes < layout.size
     }
     pub fn select(&mut self, layout: &Layout, selected: Option<HashSet<usize>>) -> Result<()> {
         self.wanted.fill(selected.is_none());
@@ -232,6 +240,7 @@ impl Torrent {
             subfolder: None,
             selected: None,
             verified: vec![false; n],
+            super_seed: None,
             bits: vec![0; n.div_ceil(8)],
             wanted: vec![false; n],
             picker: Picker::new(n, strategy),
@@ -272,6 +281,7 @@ impl Torrent {
             playback_demands: AtomicUsize::new(0),
             pex: pex::Swarm::default(),
             contested: Notify::new(),
+            tracker_addresses: Default::default(),
             reports: Default::default(),
             tracker_changed: Notify::new(),
             tracker_epoch: tokio::sync::watch::channel(()).0,
@@ -318,6 +328,40 @@ impl Torrent {
         Ok(())
     }
 
+    pub fn invalidate_piece(&self, i: usize) -> Result<bool> {
+        let l = &self.store.layout;
+        ensure!(i < l.count(), "invalid piece index");
+        ensure!(!self.store.read_only, "read-only seed");
+        let _guard = self.writes.write();
+        let mut p = self.progress.lock();
+        if !p.verified[i] {
+            return Ok(false);
+        }
+        p.super_seed = None;
+        p.verified[i] = false;
+        p.bits[i / 8] &= !(128 >> (i % 8));
+        p.bytes -= l.len(i);
+        l.ranges(i * l.piece, l.len(i), |file, _, range| {
+            p.file_progress[file] -= range.len();
+            Ok(())
+        })?;
+        if p.wanted[i] {
+            p.left += l.len(i);
+            if !p.picker.in_flight(i) {
+                p.picker.release(i);
+            }
+        }
+        self.dirty.store(true, Relaxed);
+        drop(p);
+        self.memory.forget(self.id, Some(i));
+        let _ = self.have.send(i);
+        self.events
+            .push(self.id, "piece_invalidated", json!({"index":i}));
+        self.notify_state_change();
+        self.work.notify_waiters();
+        Ok(true)
+    }
+
     pub fn stats(&self) -> Value {
         let mut value = json!({"id": self.id});
         value["stats"] = self.counters(&self.progress.lock());
@@ -351,7 +395,7 @@ impl Torrent {
         } else {
             Some((p.left as u64).div_ceil(down))
         };
-        json!({"resumed_pieces":self.resumed,"checked_pieces":self.checked,"state":state,"finished":p.finished(),"error":p.error,"file_progress":p.file_progress,
+        json!({"resumed_pieces":self.resumed,"checked_pieces":self.checked,"state":state,"finished":p.finished(),"partial_seed":p.partial_seed(l),"super_seed":p.super_seed.is_some(),"error":p.error,"file_progress":p.file_progress,
             "progress_bytes":p.bytes,"total_bytes":l.size,"uploaded_bytes":uploaded,"received_bytes":received,"download_bps":down,"upload_bps":up,
             "ratio":ratio,"eta_seconds":eta,"remaining_bytes":p.left,"num_peers":p.peers.len(),"peer_limit":p.budget.grant,"peer_target":p.budget.target})
     }
@@ -826,6 +870,7 @@ impl Torrent {
         // Range readers still need to see every verified piece immediately.
         self.piece_ready.notify_waiters();
         if finished {
+            self.work.notify_waiters();
             self.changed.notify_waiters();
         }
         #[cfg(feature = "bench")]
@@ -847,14 +892,19 @@ impl Drop for Lease {
 
 pub(super) struct TrackerStats(pub Arc<Torrent>);
 impl TorrentStatsProvider for TrackerStats {
+    fn external_ip(&self, ip: std::net::IpAddr) {
+        self.0.tracker_addresses.lock()[usize::from(ip.is_ipv6())] = Some(ip);
+    }
     fn report(&self, url: &url::Url, success: api::TrackerState) {
         self.0.reports.lock().insert(url.clone(), success);
         self.0.tracker_changed.notify_one();
     }
     fn get(&self) -> TrackerCommsStats {
+        let p = self.0.progress.lock();
         TrackerCommsStats {
+            partial_seed: p.partial_seed(&self.0.store.layout),
             uploaded_bytes: self.0.uploaded.load(Relaxed),
-            downloaded_bytes: self.0.progress.lock().bytes as u64,
+            downloaded_bytes: p.bytes as u64,
             total_bytes: self.0.store.layout.size as u64,
             torrent_state: TrackerCommsStatsState::Live,
         }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -54,13 +54,45 @@ async function transfer(from, to, protocolVersion, magnet = false) {
 async function nativeEntry() {
   const native = await import('../../packages/node/dist/native.js')
   assert.equal(native.NativeSession, NativeSession)
+  const root = await mkdtemp(join(tmpdir(), 'zt-feed-'))
+  const publisher = native.createClient({ ...local, native: { root } })
+  try {
+    const seed = publisher.seed(randomBytes(128), { name: 'file', announce: [] })
+    await wait(seed, 'seed')
+    const dir = join(root, 'head')
+    await mkdir(dir)
+    await writeFile(join(dir, 'file.torrent'), seed.torrentFile)
+    const head = publisher.seed(dir, { announce: [], feed: { items: ['file.torrent'] } })
+    await wait(head, 'seed')
+    assert.deepEqual(head.feed.items, [0])
+    assert.equal(head.files[0].attributes.sha1.length, 40)
+    assert.deepEqual(await head.feedItem(0), seed.torrentFile)
+  } finally {
+    await close(publisher)
+    await rm(root, { recursive: true, force: true })
+  }
   assert.throws(() => native.createClient({ engine: 'js' }), /only supports Rust/)
-  const client = native.createClient(local)
+  const client = native.createClient({
+    ...local,
+    dht: true,
+    native: { dht_read_only: true, bootstrap: [], super_seed: true },
+  })
   try {
     assert.equal(client.engine, 'rust')
     await wait(client, 'ready')
-    const torrent = client.seed(randomBytes(4096), { name: 'stats.bin', announce: [] })
+    assert.equal((await client.session.call({ op: 'info' })).dht.read_only, true)
+    assert.equal(await client.dhtScrape('00'.repeat(20)), null)
+    await assert.rejects(
+      client.trackerScrape('http://127.0.0.1/announce', ['00'.repeat(20)]),
+      /trackers disabled/
+    )
+    const torrent = client.seed(randomBytes(65536), {
+      name: 'stats.bin',
+      pieceLength: 16384,
+      announce: [],
+    })
     await wait(torrent, 'seed')
+    assert.equal(torrent.superSeed, true)
     const plain = await client.session.call({ op: 'events' })
     assert.equal(plain.torrents, undefined)
     const page = await client.session.call({
@@ -73,6 +105,12 @@ async function nativeEntry() {
       page.torrents,
       (await client.session.call({ op: 'list' })).map(({ id, stats }) => ({ id, stats }))
     )
+    torrent.deselect(1, 1)
+    torrent.invalidatePiece(1)
+    await torrent.read(0, 0, 1)
+    const status = await client.session.call({ op: 'status', id: torrent.id })
+    assert.equal(status.stats.partial_seed, true)
+    assert.equal(status.stats.super_seed, false)
   } finally {
     await close(client)
   }

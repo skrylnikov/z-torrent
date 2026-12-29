@@ -71,12 +71,11 @@ impl Native {
                 json!({"changed":changed})
             }
             Command::Info => {
-                let dht = self
-                    .dht
-                    .as_ref()
-                    .map(|d| json!({"addr":d.listen_addr(),"stats":d.stats()}));
+                let dht = self.dht.as_ref().map(
+                    |d| json!({"addr":d.listen_addr(),"stats":d.stats(),"read_only":d.read_only()}),
+                );
                 let info = json!({"engine":"native","peer_limit":self.peer_limit,"session_peer_limit":self.session_peer_limit,
-                    "peer_slots_used":self.session_peer_limit-self.peer_slots.available_permits(),"event_stats":true,"storage":self.backend.info(),"read_ahead_bytes":self.read_ahead,"playback_bps":self.playback_bps,"rebuffer_ms":self.rebuffer_ms,"fast_resume":self.fast_resume,"memory":self.memory.stats(),"tcp_encryption":self.encryption,"upload_slots":self.upload_slots,"webrtc":self.webrtc_backend().is_some(),"webrtc_backend":self.webrtc_backend(),"ut_pex":self.pex,
+                    "peer_slots_used":self.session_peer_limit-self.peer_slots.available_permits(),"event_stats":true,"storage":self.backend.info(),"read_ahead_bytes":self.read_ahead,"playback_bps":self.playback_bps,"rebuffer_ms":self.rebuffer_ms,"fast_resume":self.fast_resume,"memory":self.memory.stats(),"tcp_encryption":self.encryption,"upload_slots":self.upload_slots,"super_seed":self.super_seed,"webrtc":self.webrtc_backend().is_some(),"webrtc_backend":self.webrtc_backend(),"ut_pex":self.pex,
                     "web_seeds":self.web.is_some(),"http_base":self.http.as_ref().map(|h|&h.base),"listen":self.listen,"announce_port":self.announce,"nat_pmp":self.mapping.as_ref().map(|m|m.status()),"dht":dht,
                     "limits":{"download_bps":self.down.rate(),"upload_bps":self.up.rate()}});
                 #[cfg(feature = "webrtc")]
@@ -97,7 +96,33 @@ impl Native {
                     .collect(),
             ),
             Command::Inspect => Layout::parse(data, &self.root)?.inspect(),
+            Command::DhtGet { hash, salt } => {
+                let salt = hex::decode(salt.unwrap_or_default())?;
+                self.dht_node()?
+                    .get_item(hash.0.0, &salt)
+                    .await?
+                    .map(update::as_json)
+                    .unwrap_or(Value::Null)
+            }
+            Command::DhtPut {
+                key,
+                salt,
+                seq,
+                sig,
+                cas,
+            } => {
+                let item = update::from_payload(data, key, salt, seq, sig)?;
+                let stored = self.publish(&item, cas).await?;
+                json!({"hash":hex::encode(item.target()),"stored":stored})
+            }
+            Command::ResolveUpdate { magnet } => json!(self.resolve_update(&magnet).await?),
+            Command::DhtScrape { hash } => json!(self.dht_scrape(hash.0).await?),
+            Command::TrackerScrape { announce, hashes } => {
+                let hashes: Vec<_> = hashes.into_iter().map(|h| h.0).collect();
+                json!(self.tracker_scrape(&announce, &hashes).await?)
+            }
             Command::Discover { hash } => {
+                self.check_public_hash(hash.0)?;
                 let mut stream = self
                     .dht
                     .as_ref()
@@ -125,6 +150,7 @@ impl Native {
                 }
                 result
             }
+            Command::FeedItem { id, file } => return self.torrent(id)?.feed_item(file).await,
             Command::Metainfo { id } => return Ok(self.torrent(id)?.raw.clone()),
             Command::Status { id } => {
                 let t = self.torrent(id)?;
@@ -218,6 +244,11 @@ impl Native {
                 }
                 t.work.notify_waiters();
                 json!({})
+            }
+            Command::InvalidatePiece { id, index } => {
+                let _guard = self.mutation().await?;
+                let changed = self.torrent(id)?.invalidate_piece(index)?;
+                json!({"changed":changed})
             }
             Command::Select { id, .. }
             | Command::SelectPieces { id, .. }

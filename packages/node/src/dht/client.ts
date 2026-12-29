@@ -90,11 +90,14 @@ export class DHT extends EventEmitter {
   destroyed: boolean
   nodeId: Buffer
   nodes: KRpc['nodes']
+  readonly readOnly: boolean
   ready: boolean
 
   constructor(opts: DHTOptions = {}) {
     super()
 
+    this.readOnly = opts.readOnly === true
+    if (this.readOnly && opts.krpc) throw new Error('BEP 43 requires the built-in RPC transport')
     const onlistening = (): void => {
       this.listening = true
       this.#debug('listening %d', this.address().port)
@@ -332,6 +335,7 @@ export class DHT extends EventEmitter {
     opts: PutOpts | Buffer | string,
     cb?: (err: Error | null, key?: Buffer, n?: number) => void
   ): Buffer {
+    if (this.readOnly) throw new Error('Cannot put on a read-only DHT')
     if (Buffer.isBuffer(opts) || typeof opts === 'string') opts = { v: opts }
     const isMutable = !!(opts as PutOpts).k
     if ((opts as PutOpts).v === undefined) {
@@ -514,6 +518,10 @@ export class DHT extends EventEmitter {
     cb?: (err?: Error | null) => void
   ): void {
     if (typeof port === 'function') return this.announce(infoHash, 0, port)
+    if (this.readOnly) {
+      this.lookup(infoHash, cb)
+      return
+    }
     infoHash = normalizeDhtInfoHash(toBuffer(infoHash))
     if (!cb) cb = noop
 
@@ -954,6 +962,8 @@ export interface DHTNode {
 }
 
 export interface DHTOptions {
+  /** BEP 43 lookup-only mode. */
+  readOnly?: boolean
   bootstrap?: boolean | string | string[]
   nodes?: string | string[] | DHTNode[]
   id?: Buffer | string

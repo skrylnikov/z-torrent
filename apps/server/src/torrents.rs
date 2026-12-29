@@ -12,6 +12,18 @@ pub(super) async fn list(
     Json(queue::snapshot(&client, sidebar))
 }
 
+pub(super) async fn feed_item(
+    State(client): Session,
+    Path((id, index)): Path<(String, usize)>,
+) -> Result<StatusCode, Failure> {
+    let torrent = inspect::find(&client, &id)?;
+    client
+        .add_feed_item(torrent.session_id(), index)
+        .await
+        .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
+    Ok(StatusCode::CREATED)
+}
+
 pub(super) async fn add(
     State(client): Session,
     Path(kind): Path<String>,
@@ -48,6 +60,17 @@ pub(super) async fn add(
     };
     result.map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
     Ok(StatusCode::CREATED)
+}
+
+pub(super) async fn subscription(
+    State(client): Session,
+    Path((id, action)): Path<(String, String)>,
+) -> Result<StatusCode, Failure> {
+    client
+        .subscription_action(&id, &action)
+        .await
+        .map_err(|e| (StatusCode::CONFLICT, e.to_string()))?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub(super) async fn change(

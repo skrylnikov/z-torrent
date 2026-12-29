@@ -22,6 +22,7 @@ fn test_torrent(mode: storage::BenchWriter) -> Arc<Torrent> {
     let data = DATA;
     let root = std::env::temp_dir();
     let layout = Layout {
+        feed: None,
         hash: Id20::new([0; 20]),
         name: "test".into(),
         private: true,
@@ -32,6 +33,7 @@ fn test_torrent(mode: storage::BenchWriter) -> Arc<Torrent> {
         files: [(0, 13), (13, 0), (13, 9)]
             .into_iter()
             .map(|(offset, length)| storage::Entry {
+                attributes: Default::default(),
                 path: format!("zt-writev-{}", rand::random::<u64>()).into(),
                 length,
                 offset,

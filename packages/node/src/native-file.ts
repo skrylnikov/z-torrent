@@ -12,11 +12,16 @@ export interface NativeEntry {
   path: string
   length: number
   offset: number
+  attributes?: { hidden: boolean; executable: boolean; sha1: string | null; symlink: string | null }
   stream_url?: string
 }
 
 /** Verified file ranges from Rust, using inclusive end offsets like the JS client. */
 export class NativeFile extends EventEmitter {
+  /** BEP 47 metadata. Links and executable bits are never applied. */
+  get attributes(): NativeEntry['attributes'] {
+    return this.entry.attributes
+  }
   readonly name: string
   readonly length: number
   readonly size: number

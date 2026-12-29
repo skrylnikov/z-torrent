@@ -80,7 +80,7 @@ pub async fn inspect(
             .map(|row| json!(row)),
     );
     Ok(Json(json!({
-        "files":files,"trackers":trackers,"connections":peers,"folder":s.folder,
+        "feed_items":info.feed.as_ref().map(|f| &f.items),"files":files,"trackers":trackers,"connections":peers,"folder":s.folder,
         "version":format!("{:?}",info.version),"private":info.private,"pieces":info.pieces,"piece":info.piece_size,
         "facts":facts
     })))

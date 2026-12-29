@@ -36,6 +36,34 @@ async fn main() -> Result<(), Error> {
 
 Use `client.add(uri.as_str())` for a magnet and `client.add(bytes.as_slice())` for metainfo. Use `add_with` and `AddOptions` to set initial peers, select files or reuse existing data. The default client enables DHT and trackers. For local transfers, disable both and bind to loopback as in the integration tests. Bound magnet resolution and completion with `tokio::time::timeout` when needed.
 
+Use `client.dht_scrape(hash).await?` to estimate seed and non-seed counts from BEP 33 Bloom filters. A missing result means no usable filters were returned. Use `client.tracker_scrape(announce_url, &[hash]).await?` for BEP 48 HTTP(S) tracker counters. Both accept 20-byte swarm IDs and run only on request. The native Node.js client exposes `dhtScrape(hash)` and `trackerScrape(announceUrl, hashes)` with hexadecimal IDs.
+
+For BEP 44, pass one bencoded value to `DhtItem::immutable` or sign the result of `signing_bytes(&value, &salt, seq)` externally and use `DhtItem::signed`. Publish with `client.dht_put(&item, cas).await?` and read with `client.dht_get(item.target(), &salt).await?`. Use an empty salt for immutable values.
+
+For BEP 46, sign the dictionary returned by `update_value(info_hash)`. Use `client.resolve_update(uri).await?` to check a publisher's current version. Calling `client.add(uri).await?` resolves that version once. The native Node.js client offers `dhtGet`, `dhtPut`, `publishUpdate` and `resolveUpdate`. Keep the signing key outside the session. Values expire, so applications should republish active records periodically and retain the last accepted sequence number across restarts.
+
+### Persistent BEP 46 subscriptions
+
+Desktop and Server accept `magnet:?xs=urn:btpk:<publisher public key in hex>&s=<optional hex salt>` through Paste magnet. Omit the entire `s` parameter for an unsalted record. Verify the publisher key before enabling automatic downloads. The original URI, including any tracker credentials, is stored in the local session database.
+
+A client opened with `build_sqlite()` subscribes when `client.prepare_magnet(uri, None)?.download(deadline).await?` finds a verified record. The first version enters the download queue immediately. Each new hash gets its own directory under the current download directory. Existing jobs are reused. Subsequent versions wait for confirmation by default. Removing a transfer keeps the subscription. Unsubscribing leaves all files and transfers intact.
+
+Use `client.subscriptions()` and `client.subscription_action(&id, action).await?`. Server includes subscriptions in `GET /api/torrents` and accepts authenticated `POST /api/subscriptions/{id}/{action}`. Actions are `check`, `download`, `auto`, `manual` and `unsubscribe`. The ID is the hexadecimal BEP 44 target. Sequence numbers are decimal strings in JSON.
+
+Full nodes join a BEP 50 topic per subscription. Peers can see the listening endpoint associated with the publisher target. Signed updates follow the same confirmation policy as polling. For a separate in-memory subscription, keep the receiver returned by `client.subscribe_topic(initial)?` alive with a verified signed item as the initial value.
+
+While running, the client checks about every 20 minutes. Full DHT nodes also refresh the signed record about once an hour. SQLite retains the last accepted subscription sequence, signed bytes and signature across restarts. The publisher's private key stays with the publisher.
+
+### BEP 49 feeds
+
+Call `client.seed_feed("head", FeedOptions { items: vec!["a.torrent".into()], ..Default::default() }, vec![]).await?` and publish its hash through BEP 46. Each revision can reuse complete pieces from the previous queued feed after verification. Both revisions remain available.
+
+Use `torrent.info()?.feed` for file indices and archive links. Read the original metainfo with `torrent.feed_item(index).await?` or queue it with `client.add_feed_item(torrent.session_id(), index).await?`. Desktop and Server expose this action in the Feed tab. Server accepts authenticated `POST /api/torrents/{hash}/feed/{index}`. Automatic subscription downloads only fetch the feed itself.
+
+For mobile discovery, `Client::builder().dht_read_only(true)` enables BEP 43. The default full DHT uses the `z-torrent-dht` crate and persists IPv4 and IPv6 contacts in `dht.json` when a state directory is configured. The read-only mode sends lookup queries only and ignores inbound DHT queries. Use `.dht(false)` to disable both modes.
+
+`torrent.status()?.partial_seed` indicates a completed selection with some missing data. Use `torrent.invalidate_piece(index).await?` to withdraw a verified piece from peers without deleting the stored bytes. Wanted pieces become eligible for download again.
+
 ## Seed and stream
 
 `client.seed("example.bin")` creates a v1 torrent under the configured root. Use `seed_with` to choose `Version::V2` or `Version::Hybrid` and set trackers. Share the result of `torrent.magnet()` or `torrent.metainfo()`. The client continues seeding after completion. Call `client.shutdown().await?` before exiting, including when sharing an `Arc<Client>`. A successful shutdown can be repeated safely. If saving fails, retry shutdown after fixing the storage error. The client stays closed to new work. Dropping the client alone cancels activity without a final checkpoint.
@@ -45,6 +73,12 @@ Use `client.add(uri.as_str())` for a magnet and `client.add(bytes.as_slice())` f
 ## Read-only seeds and restart
 
 Use `ClientBuilder::read_only_seeds()` for immutable files, including hard links. This applies to newly created seeds. The setting is saved with each seed in `state_dir`. The client refuses to delete these files. Keep the originals unchanged while the session is running. On restart, changed pieces must verify before the seed can start. A mismatch fails restoration.
+
+### Initial seeding (BEP 16)
+
+For the first publisher of a torrent with several cooperating downloaders, use `Client::builder().download_dir(root).super_seed(true).build().await?`. The default is off. Only torrents with every piece verified at registration enter this mode, including restored seeds. Check `torrent.status()?.super_seed`. Invalidating a piece ends super-seeding for that job.
+
+Each peer sees an empty inventory followed by one piece offer. Once the receiver reports the piece, the seed waits for evidence that another peer has it before offering more. A lone downloader can stall after its first piece. Use ordinary seeding for a single recipient or clients that cannot exchange data. For normal distribution after the initial release, reopen the session with super-seeding disabled.
 
 Applications with their own database can save the bytes from `torrent.seed_checkpoint()?` alongside the original metainfo. Pass them to `client.resume_seed(base, metainfo, snapshot, paused)`. Only load trusted local checkpoints. An empty or damaged checkpoint triggers verification. The other two return values count restored and checked pieces.
 

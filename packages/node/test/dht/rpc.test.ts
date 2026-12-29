@@ -86,3 +86,25 @@ test('rejects malformed bencode and preserves binary transaction IDs', async () 
   )
   expect(decodeMessage(await reply, 20)).toEqual({ t, y: 'r', r: { id: server.id } })
 })
+
+test('BEP 43 queries get replies without entering the routing table', async () => {
+  const full = await listen()
+  const mobile = new Rpc({ bootstrap: false, readOnly: true })
+  onTestFinished(() => new Promise<void>((resolve) => mobile.destroy(resolve)))
+  await new Promise<void>((resolve) => mobile.bind(0, host, resolve))
+  full.on('query', (message, peer) => {
+    expect(message).toMatchObject({ ro: 1 })
+    full.response(peer, message, {})
+  })
+  await new Promise<void>((resolve, reject) => {
+    mobile.query({ host, port: full.address().port }, { q: 'ping' }, (error) =>
+      error ? reject(error) : resolve()
+    )
+  })
+  expect(full.nodes.get(mobile.id)).toBeNull()
+  const incoming = vi.fn()
+  mobile.on('query', incoming)
+  full.query({ host, port: mobile.address().port }, { q: 'ping' }, () => {})
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(incoming).not.toHaveBeenCalled()
+})

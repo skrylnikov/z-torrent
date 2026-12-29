@@ -38,6 +38,8 @@ dht.lookup(parsed.infoHash)
 
 Create a DHT client instance. Options include `bootstrap`, `nodeId`, `host`, `maxTables`, `maxValues` and `verify` (for BEP44).
 
+Use `new DHT({ readOnly: true })` for BEP 43 with the built-in transport. The node marks outgoing queries with `ro=1`, ignores incoming queries, treats `announce()` as a lookup and rejects `put()`. A full node answers read-only queries without adding the sender to its routing table. For the Rust client use `native: { dht_read_only: true }`.
+
 The built-in KRPC transport uses IPv4 UDP. Each query has a `timeout` in milliseconds
 (default 2000), including DNS resolution. `concurrency` limits active requests (default 16).
 Bootstrap searches use `backgroundConcurrency` (default one quarter of the limit, at least one).

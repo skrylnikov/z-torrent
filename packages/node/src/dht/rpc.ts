@@ -58,6 +58,7 @@ export class Rpc extends EventEmitter<Events> {
     remove(id: Buffer): void
   }
   readonly k: number
+  readonly #readOnly: boolean
   readonly #socket: Socket
   readonly #bootstrap: KRpcNode[]
   readonly #limit: number
@@ -78,6 +79,7 @@ export class Rpc extends EventEmitter<Events> {
     for (const n of [this.k, this.#limit, this.#background, this.#timeout]) {
       if (!Number.isSafeInteger(n) || n <= 0) throw new RangeError('Invalid DHT RPC limit')
     }
+    this.#readOnly = opts.readOnly === true
     this.#bootstrap = bootstrapNodes(opts)
     const nodes = new RoutingTable(this.id, this.k, this.#limit)
     this.nodes = nodes
@@ -162,7 +164,8 @@ export class Rpc extends EventEmitter<Events> {
     }
     const peer = { host: remote.address, address: remote.address, port: remote.port }
     if (message.y === 'q') {
-      this.#learn(message.a.id, peer)
+      if (this.#readOnly) return
+      if (message.ro !== 1) this.#learn(message.a.id, peer)
       if (!this.#closed) this.emit('query', message, peer)
       return
     }
@@ -209,7 +212,13 @@ export class Rpc extends EventEmitter<Events> {
         if (err) return this.#finish(id, err)
         request.address = address
         const a = { ...query.a, id: this.id, ...(node.token ? { token: node.token } : {}) }
-        const packet = bencode.encode({ t, y: 'q', q: query.q, a })
+        const packet = bencode.encode({
+          t,
+          y: 'q',
+          q: query.q,
+          a,
+          ...(this.#readOnly ? { ro: 1 } : {}),
+        })
         this.#socket.send(packet, node.port, address, (error) => {
           if (error && this.#requests.get(id) === request) this.#finish(id, error)
         })

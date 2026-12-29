@@ -9,6 +9,7 @@ import { ratio } from '../../traffic.js'
 export function Inspector({
   row: r,
   info: d,
+  addFeedItem,
   download,
   initialTab,
   close,
@@ -16,13 +17,15 @@ export function Inspector({
   row: Row
   info: Info
   initialTab: number
+  addFeedItem: (index: number) => void
   download: (index: number, name: string) => void
   close: () => void
 }): React.JSX.Element {
   const [tab, setTab] = useState(initialTab)
+  const items = new Set(d.feed_items)
   const tabs = [
     tr('Обзор', 'Overview'),
-    tr('Файлы · ', 'Files · ') + d.files.length,
+    (d.feed_items ? tr('Лента · ', 'Feed · ') : tr('Файлы · ', 'Files · ')) + d.files.length,
     tr('Трекеры · ', 'Trackers · ') + d.trackers.length,
     tr('Соединения · ', 'Connections · ') + d.connections.length,
     tr('Раздача', 'Seeding'),
@@ -84,6 +87,9 @@ export function Inspector({
               <strong title={name}>{name}</strong>
               {bytes(done)} {tr('из', 'of')} {bytes(total)} ·{' '}
               {total ? Math.floor((done * 100) / total) : 100}%
+              {done === total && items.has(i) && (
+                <button onClick={() => addFeedItem(i)}>{tr('Добавить', 'Add torrent')}</button>
+              )}
               {done === total && (
                 <button
                   title={tr('Скачать файл', 'Download file')}

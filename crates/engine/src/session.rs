@@ -10,7 +10,7 @@ use command::Command;
 use config::{Config, Encryption, Strategy};
 use ffi::Callbacks;
 use futures::StreamExt;
-use librqbit_dht::Id20;
+use librqbit_core::hash_id::Id20;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -115,7 +115,7 @@ impl Client {
             data.is_empty()
                 || matches!(
                     command,
-                    Command::Add { magnet: None, .. } | Command::Inspect
+                    Command::Add { magnet: None, .. } | Command::Inspect | Command::DhtPut { .. }
                 ),
             "unexpected binary input"
         );

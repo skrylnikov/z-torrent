@@ -34,7 +34,11 @@ impl Desktop {
         let accent = self.prefs.accent;
         let tabs = [
             tr!("Обзор", "Overview").to_owned(),
-            tf!("Файлы · {}", "Files · {}", info.files.len()),
+            if info.feed.is_some() {
+                tf!("Лента · {}", "Feed · {}", info.files.len())
+            } else {
+                tf!("Файлы · {}", "Files · {}", info.files.len())
+            },
             tf!("Трекеры · {}", "Trackers · {}", info.trackers.len()),
             tf!(
                 "Соединения · {}",
@@ -84,6 +88,7 @@ impl Desktop {
             1 => {
                 let info = info.clone();
                 let activity = activity.clone();
+                let tx = self.tx.clone();
                 uniform_list(
                     ("files", id),
                     info.files.len(),
@@ -144,6 +149,23 @@ impl Desktop {
                                             format!("{percent:.1}%")
                                         },
                                     ))
+                                    .when(
+                                        done == file.length
+                                            && info.feed.as_ref().is_some_and(|feed| {
+                                                feed.items.binary_search(&i).is_ok()
+                                            }),
+                                        |row| {
+                                            let tx = tx.clone();
+                                            row.child(
+                                                Button::new(("feed-item", i))
+                                                    .small()
+                                                    .label(tr!("Добавить", "Add torrent"))
+                                                    .on_click(move |_, _, _| {
+                                                        let _ = tx.send(Command::FeedItem(id, i));
+                                                    }),
+                                            )
+                                        },
+                                    )
                             })
                             .collect::<Vec<_>>()
                     }),

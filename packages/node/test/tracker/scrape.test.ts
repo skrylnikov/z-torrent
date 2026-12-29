@@ -174,15 +174,12 @@ test('server: multiple info_hash scrape (manual http request)', async () => {
       expect(decoded.files).toBeTruthy()
       expect(Object.keys(decoded.files).length).toBe(2)
 
-      expect(decoded.files[binaryInfoHash1]).toBeTruthy()
-      expect(typeof decoded.files[binaryInfoHash1]!.complete).toBe('number')
-      expect(typeof decoded.files[binaryInfoHash1]!.incomplete).toBe('number')
-      expect(typeof decoded.files[binaryInfoHash1]!.downloaded).toBe('number')
-
-      expect(decoded.files[binaryInfoHash2]).toBeTruthy()
-      expect(typeof decoded.files[binaryInfoHash2]!.complete).toBe('number')
-      expect(typeof decoded.files[binaryInfoHash2]!.incomplete).toBe('number')
-      expect(typeof decoded.files[binaryInfoHash2]!.downloaded).toBe('number')
+      for (const hash of [binaryInfoHash1, binaryInfoHash2]) {
+        expect(data.includes(Buffer.from('20:' + hash, 'latin1'))).toBe(true)
+      }
+      for (const stats of Object.values(decoded.files)) {
+        expect(stats).toMatchObject({ complete: 0, incomplete: 0, downloaded: 0 })
+      }
 
       server.close(() => {
         resolve()
@@ -224,10 +221,12 @@ test('server: all info_hash scrape (manual http request)', () => {
         expect(decoded.files).toBeTruthy()
         expect(Object.keys(decoded.files).length).toBe(1)
 
-        expect(decoded.files[binaryInfoHash]).toBeTruthy()
-        expect(typeof decoded.files[binaryInfoHash]!.complete).toBe('number')
-        expect(typeof decoded.files[binaryInfoHash]!.incomplete).toBe('number')
-        expect(typeof decoded.files[binaryInfoHash]!.downloaded).toBe('number')
+        expect(data.includes(Buffer.from('20:' + binaryInfoHash, 'latin1'))).toBe(true)
+        expect(Object.values(decoded.files)[0]).toMatchObject({
+          complete: 0,
+          incomplete: 1,
+          downloaded: 0,
+        })
 
         client.destroy(() => {
           server.close(() => {

@@ -67,7 +67,7 @@ export class NativeSession {
     return new NativeSession(binding, handle)
   }
 
-  /** Dispatch a command. read, metainfo and resolve return binary data. */
+  /** Dispatch a command. read, feed_item, metainfo and resolve return binary data. */
   async call<T = unknown>(
     request: Request,
     payload: Uint8Array = new Uint8Array(0),
@@ -86,7 +86,7 @@ export class NativeSession {
     this.#pending.add(result)
     try {
       const bytes = await result
-      return ['metainfo', 'resolve', 'read'].includes(request.op)
+      return ['metainfo', 'resolve', 'read', 'feed_item'].includes(request.op)
         ? (bytes as T)
         : (JSON.parse(bytes.toString()) as T)
     } finally {

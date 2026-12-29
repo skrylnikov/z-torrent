@@ -17,6 +17,7 @@ use librqbit_core::{
 #[derive(Clone, Copy)]
 pub enum TrackerRequestEvent {
     Started,
+    Paused,
     #[allow(dead_code)]
     Stopped,
     #[allow(dead_code)]
@@ -179,6 +180,7 @@ impl TrackerRequest<'_> {
                 "&event={}",
                 match event {
                     TrackerRequestEvent::Started => "started",
+                    TrackerRequestEvent::Paused => "paused",
                     TrackerRequestEvent::Stopped => "stopped",
                     TrackerRequestEvent::Completed => "completed",
                 }

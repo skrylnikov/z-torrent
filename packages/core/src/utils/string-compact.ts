@@ -2,6 +2,14 @@ import ipaddr from 'ipaddr.js'
 
 import { addrToIPPort } from './addr-ip-port.js'
 
+export function packIp(ip: string): Uint8Array {
+  return new Uint8Array(ipaddr.parse(ip).toByteArray())
+}
+
+export function unpackIp(bytes: Uint8Array): string {
+  return ipaddr.fromByteArray(Array.from(bytes)).toString()
+}
+
 export function string2compact(addrs: string | string[]): Uint8Array {
   if (typeof addrs === 'string') {
     addrs = [addrs]
@@ -13,8 +21,7 @@ export function string2compact(addrs: string | string[]): Uint8Array {
       throw new Error('invalid address format, expecting: [IP]:[PORT]')
     }
 
-    const ip = ipaddr.parse(s[0])
-    const ipBuf = new Uint8Array(ip.toByteArray())
+    const ipBuf = packIp(s[0])
     const port = s[1]
     const portBuf = new Uint8Array(2)
     new DataView(portBuf.buffer).setUint16(0, port, false)
@@ -42,7 +49,7 @@ export function compact2string(buf: Uint8Array): string {
     return `${ip}:${port}`
   } else if (buf.length === 18) {
     const ipBytes = buf.slice(0, 16)
-    const ip = ipaddr.fromByteArray(Array.from(ipBytes)).toString()
+    const ip = unpackIp(ipBytes)
     const port = new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getUint16(16, false)
     return `[${ip}]:${port}`
   }

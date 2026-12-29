@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 
 import bencode from 'bencode'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 
 import { CONNECTION_ID } from '@z-torrent/core/tracker/common'
 
@@ -56,4 +56,75 @@ test('noncompact HTTP announces decode IP bytes for both families', () => {
     bencode.decode(Buffer.from(data)) as Parameters<HTTPTracker['_onAnnounceResponse']>[0]
   )
   expect(peers).toEqual(['192.0.2.1:6881', '[2001:db8::1]:6882'])
+})
+
+test('BEP 21 excludes partial seeds from downloaders across transitions', async () => {
+  const { Swarm } = await import('../../src/tracker/server/swarm.js')
+  const swarm = new Swarm('test', {})
+  for (const [event, left, downloaders] of [
+    ['paused', 4, 0],
+    ['paused', 4, 0],
+    ['update', 4, 1],
+    ['paused', 4, 0],
+    ['completed', 0, 0],
+    ['update', Infinity, 0],
+    ['paused', 4, 0],
+    ['stopped', 4, 0],
+  ] as const) {
+    swarm.announce(
+      { type: 'http', event, left, addr: '127.0.0.1:1', peer_id: 'p', numwant: 0 },
+      (err) => expect(err).toBeNull()
+    )
+    swarm.scrape({}, (_, stats) =>
+      expect(stats).toMatchObject({
+        downloaders,
+        ...(event === 'stopped' ? { downloaded: 1 } : {}),
+        incomplete: event === 'stopped' || !left || !Number.isFinite(left) ? 0 : 1,
+      })
+    )
+  }
+})
+
+test('BEP 24 external IP is taken from packed bytes only', () => {
+  const client = new EventEmitter()
+  const tracker = new HTTPTracker(client as never, 'http://tracker.invalid/announce')
+  const observed: Array<string | undefined> = []
+  client.on('update', (data: { externalIp?: string }) => observed.push(data.externalIp))
+  for (const ip of [
+    Buffer.from([8, 8, 4, 4]),
+    Buffer.from('26064700470000000000000000001111', 'hex'),
+    Buffer.from('8.8.8.8'),
+  ]) {
+    tracker._onAnnounceResponse({ 'external ip': ip, externalIp: 'spoofed' })
+  }
+  expect(observed).toEqual(['8.8.4.4', '2606:4700:4700::1111', undefined])
+})
+
+test('BEP 31 delays only the failed query and respects never on HTTP errors', async () => {
+  const tracker = new HTTPTracker(new EventEmitter() as never, 'http://tracker.invalid/announce')
+  const failure = (value: string | number, status: number): Response =>
+    new Response(Buffer.from(bencode.encode({ 'failure reason': 'busy', 'retry in': value })), {
+      status,
+    })
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(failure('5', 200))
+    .mockResolvedValueOnce(failure('never', 503))
+    .mockResolvedValueOnce(failure(1, 200))
+  const now = vi.spyOn(Date, 'now').mockReturnValue(0)
+  try {
+    await expect(tracker._request(tracker.announceUrl, {})).rejects.toThrow('busy')
+    await expect(tracker._request(tracker.scrapeUrl!, {})).rejects.toThrow('503')
+    now.mockReturnValue(299_999)
+    await expect(tracker._request(tracker.announceUrl, { left: 1 })).rejects.toThrow('deferred')
+    now.mockReturnValue(300_000)
+    await expect(tracker._request(tracker.announceUrl, {})).rejects.toThrow('busy')
+    await expect(tracker._request(tracker.announceUrl, {})).rejects.toThrow('deferred')
+    await expect(tracker._request(tracker.scrapeUrl!, {})).rejects.toThrow('deferred')
+    expect(fetch).toHaveBeenCalledTimes(3)
+  } finally {
+    now.mockRestore()
+    fetch.mockRestore()
+    tracker.destroy()
+  }
 })

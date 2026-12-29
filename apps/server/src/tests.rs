@@ -24,6 +24,65 @@ async fn rows(app: &Router) -> Value {
 }
 
 #[tokio::test]
+async fn feed_requires_explicit_selection() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let client = Arc::new(
+        Client::builder()
+            .download_dir(dir.path())
+            .listen(([127, 0, 0, 1], 0).into())
+            .dht(false)
+            .trackers(false)
+            .build()
+            .await?,
+    );
+    let router = app(
+        client.clone(),
+        "test".into(),
+        Arc::new(Config::new(
+            &client,
+            dir.path().to_owned(),
+            Settings::default(),
+        )),
+    );
+    fs::create_dir(dir.path().join("head"))?;
+    fs::write(
+        dir.path().join("head/numbers.torrent"),
+        include_bytes!("../../../tests/fixtures/data/numbers.torrent"),
+    )?;
+    let feed = client
+        .seed_feed(
+            "head",
+            ztorrent_rust::FeedOptions {
+                items: vec!["numbers.torrent".into()],
+                ..Default::default()
+            },
+            vec![],
+        )
+        .await?;
+    let hash = feed.info_hash()?;
+    let details = inspect::inspect(State(client.clone()), Path(hash.clone()))
+        .await
+        .unwrap();
+    assert_eq!(details.0["feed_items"], json!([0]));
+    assert_eq!(
+        call(&router, &format!("/{hash}/feed/1"), &[])
+            .await
+            .status(),
+        422
+    );
+    assert_eq!(client.torrents().len(), 1);
+    assert_eq!(
+        call(&router, &format!("/{hash}/feed/0"), &[])
+            .await
+            .status(),
+        201
+    );
+    assert_eq!(client.torrents().len(), 2);
+    client.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn queue_survives_restart_and_removal_keeps_data() {
     let dir = tempfile::tempdir().unwrap();
     let downloads = dir.path().join("downloads");

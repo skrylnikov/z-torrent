@@ -24,8 +24,12 @@ unsafe fn bytes<'a>(p: *const u8, n: usize) -> Result<&'a [u8]> {
 
 pub use anyhow::Error;
 pub use session::Version;
+#[cfg(feature = "sqlite")]
+pub use session::native::api::Subscription;
 pub use session::native::api::{
-    Activity, AddOptions, Client, ClientBuilder, Connection, FileInfo, MagnetLookup, Playback,
-    PortMapping, QueueEntry, ResolvedMagnet, SeedLimits, Status, Torrent, TorrentInfo,
-    TorrentSource, TrackerFailure, TrackerState, TransportStats, file_byte_range,
+    Activity, AddOptions, Client, ClientBuilder, Connection, DhtItem, DhtScrape, DhtSignature,
+    Feed, FeedOptions, FileAttributes, FileInfo, MagnetLookup, Playback, PortMapping, QueueEntry,
+    ResolvedMagnet, SeedLimits, Status, Torrent, TorrentInfo, TorrentSource, TorrentUpdate,
+    TrackerFailure, TrackerScrape, TrackerState, TransportStats, file_byte_range, mutable_target,
+    signing_bytes, update_value,
 };

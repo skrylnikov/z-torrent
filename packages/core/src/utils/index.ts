@@ -3,6 +3,8 @@ export { MemoryChunkStore } from '../lib/chunk-store.js'
 export { joinStreams, pieceBlocks } from './join-streams.js'
 export { addrToIPPort } from './addr-ip-port.js'
 export {
+  packIp,
+  unpackIp,
   string2compact,
   compact2string,
   compact2stringMulti,

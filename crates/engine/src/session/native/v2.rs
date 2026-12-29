@@ -115,11 +115,15 @@ impl Tree {
                 "invalid file tree path or count"
             );
             ensure!(
-                !blob(value, b"attr")
-                    .is_some_and(|attr| attr.contains(&b'l') || attr.contains(&b'p')),
+                !blob(value, b"attr").is_some_and(|attr| attr.contains(&b'p')),
                 "unsupported v2 file attributes"
             );
-            let length = int(value, b"length").context("missing v2 length")?;
+            let attributes = storage::FileAttributes::parse(value)?;
+            let length = if attributes.symlink.is_some() {
+                0
+            } else {
+                int(value, b"length").context("missing v2 length")?
+            };
             let offset = self.end.next_multiple_of(self.piece);
             self.end = offset.checked_add(length).context("file too large")?;
             ensure!(
@@ -139,6 +143,7 @@ impl Tree {
             };
             self.size += length;
             self.files.push(Entry {
+                attributes,
                 path: path.to_owned(),
                 length,
                 offset,
@@ -148,36 +153,44 @@ impl Tree {
         })
     }
 
-    fn hybrid(&self, info: &[u8], name: &str) -> Result<(usize, bool)> {
+    fn hybrid(&mut self, info: &[u8], name: &str) -> Result<(usize, bool)> {
         if let Some(files) = field(info, b"files") {
             ensure!(field(info, b"length").is_none(), "conflicting v1 layout");
             let mut index = 0;
             let mut offset = 0usize;
             list(files, |file| {
-                let length = int(file, b"length").context("missing length")?;
+                let attrs = storage::FileAttributes::parse(file)?;
+                let length = if attrs.symlink.is_some() {
+                    0
+                } else {
+                    int(file, b"length").context("missing length")?
+                };
+                if blob(file, b"attr").is_some_and(|s| s.contains(&b'p')) {
+                    ensure!(
+                        length > 0 && length == offset.next_multiple_of(self.piece) - offset,
+                        "invalid hybrid padding"
+                    );
+                    offset = offset.checked_add(length).context("invalid file length")?;
+                    return Ok(());
+                }
                 let mut path = PathBuf::new();
                 list(field(file, b"path").context("missing path")?, |mut part| {
                     path.push(component(string(&mut part).context("invalid path")?)?);
                     Ok(())
                 })?;
                 ensure!(!path.as_os_str().is_empty(), "empty path");
-                if blob(file, b"attr").is_some_and(|s| s.contains(&b'p')) {
-                    ensure!(
-                        length > 0 && length == offset.next_multiple_of(self.piece) - offset,
-                        "invalid hybrid padding"
-                    );
-                } else {
-                    ensure!(
-                        self.files.get(index)
-                            == Some(&Entry {
-                                length,
-                                offset,
-                                path
-                            }),
-                        "mismatched hybrid files"
-                    );
-                    index += 1;
-                }
+                let f = self.files.get_mut(index).context("extra hybrid file")?;
+                ensure!(
+                    f.path == path
+                        && f.length == length
+                        && f.offset == offset
+                        && f.attributes.symlink == attrs.symlink,
+                    "mismatched hybrid files"
+                );
+                f.attributes.hidden |= attrs.hidden;
+                f.attributes.executable |= attrs.executable;
+                f.attributes.sha1 = f.attributes.sha1.take().or(attrs.sha1);
+                index += 1;
                 offset = offset.checked_add(length).context("invalid file length")?;
                 Ok(())
             })?;
@@ -195,7 +208,7 @@ impl Tree {
     }
 
     pub fn validate(
-        &self,
+        &mut self,
         info: &[u8],
         raw: &[u8],
         name: &str,

@@ -8,7 +8,7 @@ pub(super) enum Sample {
 }
 
 pub(super) struct Database {
-    conn: Mutex<Connection>,
+    pub(super) conn: Mutex<Connection>,
     stats: Mutex<Statistics>,
 }
 
@@ -58,7 +58,8 @@ impl Database {
             _ => anyhow::bail!("unsupported session database version"),
         }
         tx.execute_batch(
-            "CREATE TABLE IF NOT EXISTS pending_magnets(
+            "CREATE TABLE IF NOT EXISTS subscriptions(target TEXT PRIMARY KEY, record BLOB NOT NULL);
+        CREATE TABLE IF NOT EXISTS pending_magnets(
             hash TEXT PRIMARY KEY, uri TEXT NOT NULL, destination BLOB NOT NULL
         )",
         )?;

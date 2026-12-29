@@ -10,6 +10,7 @@ const debug = Debug('@z-torrent/node:tracker:swarm')
 export interface PeerData {
   type: 'http' | 'udp' | 'ws'
   complete: boolean
+  partial?: boolean
   peerId: string
   ip?: string | undefined
   port?: number | undefined
@@ -39,6 +40,8 @@ interface AnnounceResponse {
 }
 
 interface ScrapeResponse {
+  downloaded: number
+  downloaders: number
   complete: number
   incomplete: number
 }
@@ -100,6 +103,8 @@ export class Swarm {
   infoHash!: string
   complete!: number
   incomplete!: number
+  #partial = 0
+  #downloaded = 0
   peers!: PeersCache
 
   constructor(infoHash: string, server: ServerLike) {
@@ -154,6 +159,8 @@ export class Swarm {
 
   scrape(_params: unknown, cb: (err: null, response: ScrapeResponse) => void): void {
     cb(null, {
+      downloaded: this.#downloaded,
+      downloaders: this.incomplete - this.#partial,
       complete: this.complete,
       incomplete: this.incomplete,
     })
@@ -165,9 +172,13 @@ export class Swarm {
       return this._onAnnounceUpdate(params, peer, id)
     }
 
+    if (params.event === 'completed') this.#downloaded++
     if (params.left === 0) this.complete += 1
     else this.incomplete += 1
+    const partial = params.event === 'paused' && params.left !== 0
+    if (partial) this.#partial++
     this.peers.set(id, {
+      partial,
       type: params.type,
       complete: params.left === 0,
       peerId: params.peer_id,
@@ -183,6 +194,7 @@ export class Swarm {
       return
     }
 
+    if (peer.partial) this.#partial--
     if (peer.complete) this.complete -= 1
     else this.incomplete -= 1
 
@@ -204,6 +216,9 @@ export class Swarm {
       return this._onAnnounceUpdate(params, peer, id)
     }
 
+    if (peer.partial) this.#partial--
+    peer.partial = false
+    this.#downloaded++
     this.complete += 1
     this.incomplete -= 1
     peer.complete = true
@@ -216,11 +231,14 @@ export class Swarm {
       return this._onAnnounceStarted(params, peer, id)
     }
 
-    if (!peer.complete && params.left === 0) {
-      this.complete += 1
-      this.incomplete -= 1
-      peer.complete = true
-    }
+    const complete = Number.isFinite(params.left) ? params.left === 0 : peer.complete
+    const partial = !complete && params.event === 'paused'
+    if (complete && !peer.complete) this.#downloaded++
+    this.#partial += Number(partial) - Number(!!peer.partial)
+    this.complete += Number(complete) - Number(peer.complete)
+    this.incomplete += Number(peer.complete) - Number(complete)
+    peer.partial = partial
+    peer.complete = complete
     this.peers.set(id, peer)
   }
 

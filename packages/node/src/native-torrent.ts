@@ -6,6 +6,13 @@ import type { NativeClient } from './native-client.js'
 import { NativeFile, type NativeEntry } from './native-file.js'
 
 export interface Summary {
+  feed?: {
+    items: number[]
+    archive: boolean
+    archive_next: string | null
+    prev: string | null
+    source: string | null
+  }
   id: number
   hash: string
   hash_v2?: string
@@ -15,6 +22,8 @@ export interface Summary {
     state: string
     error: string | null
     finished: boolean
+    partial_seed?: boolean
+    super_seed?: boolean
     progress_bytes: number
     total_bytes: number
     uploaded_bytes: number
@@ -50,6 +59,7 @@ export class NativeTorrent extends EventEmitter {
   infoHash = ''
   infoHashV2 = ''
   version: Summary['version'] = 'v1'
+  feed?: Summary['feed']
   magnetURI = ''
   torrentFile: Uint8Array | null = null
   name = ''
@@ -57,6 +67,8 @@ export class NativeTorrent extends EventEmitter {
   pieceLength = 0
   files: NativeFile[] = []
   ready = false
+  partialSeed = false
+  superSeed = false
   destroyed = false
   paused = false
   done = false
@@ -102,6 +114,7 @@ export class NativeTorrent extends EventEmitter {
     this.magnetURI = status.magnet
     this.torrentFile = meta
     this.length = status.stats.total_bytes
+    this.feed = status.feed
     this.pieceLength = status.piece_length
     this.files = status.files.map(
       (file, i) =>
@@ -138,6 +151,8 @@ export class NativeTorrent extends EventEmitter {
     const down = stats.received_bytes - this.received
     const up = stats.uploaded_bytes - this.uploaded
     this.paused = stats.state === 'paused'
+    this.partialSeed = stats.partial_seed === true
+    this.superSeed = stats.super_seed === true
     this.received = stats.received_bytes
     this.uploaded = stats.uploaded_bytes
     this.downloaded = stats.progress_bytes
@@ -150,6 +165,7 @@ export class NativeTorrent extends EventEmitter {
       const downloaded = stats.file_progress[i]
       if (downloaded === undefined) continue
       file.downloaded = downloaded
+      if (downloaded < file.length) file.done = false
       if (notify && !file.done && file.downloaded === file.length) {
         file.done = true
         file.emit('done')
@@ -188,6 +204,12 @@ export class NativeTorrent extends EventEmitter {
   }
 
   /** Wait for queued control operations before reading. */
+  /** Return verified metainfo for one BEP 49 file index, suitable for client.add(). */
+  async feedItem(file: number): Promise<Uint8Array> {
+    if (!this.ready || this.destroyed) throw new Error('Torrent is not ready')
+    return this.client.session.call({ op: 'feed_item', id: this.id, file })
+  }
+
   async read(file: number, offset: number, length: number): Promise<Uint8Array> {
     await this.#changes
     if (this.destroyed) throw new Error('Torrent is destroyed')
@@ -225,6 +247,10 @@ export class NativeTorrent extends EventEmitter {
   }
   deselect(start: number, end: number): void {
     this.change('deselect_pieces', { start, end })
+  }
+  /** Withdraw a verified piece without deleting its stored bytes. */
+  invalidatePiece(index: number): void {
+    this.change('invalidate_piece', { index })
   }
   critical(start: number, end: number): void {
     this.change('critical', { start, end })

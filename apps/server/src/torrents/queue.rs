@@ -23,6 +23,7 @@ struct Row {
 
 #[derive(Serialize)]
 pub(crate) struct Queue {
+    subscriptions: Vec<ztorrent_rust::Subscription>,
     sidebar: Option<Vec<Slot>>,
     statistics: ([u64; 2], Vec<[u64; 2]>),
     rows: Vec<Row>,
@@ -56,6 +57,7 @@ pub(crate) fn snapshot(client: &Client, sidebar: Option<Vec<Slot>>) -> Queue {
         })
         .collect();
     Queue {
+        subscriptions: client.subscriptions(),
         sidebar,
         statistics: client.statistics(),
         rows,

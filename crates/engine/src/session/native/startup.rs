@@ -21,6 +21,10 @@ impl Native {
         state: Option<PathBuf>,
         sqlite: bool,
     ) -> Result<Arc<Self>> {
+        ensure!(
+            !cfg.super_seed || (!cfg.download_only && cfg.upload_slots != Some(0)),
+            "super_seed requires uploads"
+        );
         if let Some(dir) = &state {
             ensure!(
                 !dir.starts_with(&root) && !root.starts_with(dir),
@@ -137,29 +141,16 @@ impl Native {
         };
         let dht = if !ip || !cfg.dht.unwrap_or(true) {
             None
-        } else if let Some(dir) = &state {
+        } else {
             Some(
-                PersistentDht::create(
-                    DhtPersistenceConfig {
-                        config_filename: Some(dir.join("dht.json")),
-                        ..Default::default()
-                    },
+                Dht::bind(
                     cfg.dht_port,
                     v4,
                     cfg.bootstrap,
-                    Some(cancel.child_token()),
-                    None,
+                    cfg.dht_read_only,
+                    state.as_ref().map(|dir| dir.join("dht.json")),
+                    cancel.child_token(),
                 )
-                .await?,
-            )
-        } else {
-            Some(
-                DhtBuilder::with_config(DhtConfig {
-                    bootstrap_addrs: cfg.bootstrap,
-                    cancellation_token: Some(cancel.child_token()),
-                    listen_addr: Some(dht_listen_addr(cfg.dht_port, None, v4)),
-                    ..Default::default()
-                })
                 .await?,
             )
         };
@@ -207,6 +198,7 @@ impl Native {
             additions: Arc::default(),
             folders: Mutex::default(),
             read_only_seeds: cfg.read_only_seeds,
+            super_seed: cfg.super_seed,
             public_trackers_only: cfg.public_trackers_only,
             mutations: tokio::sync::Mutex::new(()),
             next_id: AtomicUsize::new(0),
@@ -244,6 +236,10 @@ impl Native {
             incoming: Arc::new(Semaphore::new(128)),
             id: Id20::new(id),
             dht,
+            #[cfg(feature = "sqlite")]
+            subscriptions: Mutex::default(),
+            updates: Mutex::default(),
+            tracker_retries: Default::default(),
             trackers,
             down: Arc::default(),
             up: Limit::default(),
@@ -319,6 +315,10 @@ impl Native {
         }
         for listener in listeners {
             tokio::spawn(client.clone().listen(listener));
+        }
+        #[cfg(feature = "sqlite")]
+        if client.database.is_some() {
+            client.start_subscriptions()?;
         }
         client.monitor();
         guard.disarm();

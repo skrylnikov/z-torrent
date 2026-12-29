@@ -88,6 +88,9 @@ impl Drop for Connection {
     fn drop(&mut self) {
         let mut p = self.torrent.progress.lock();
         p.uploads.leave(self.addr);
+        if let Some(seed) = &mut p.super_seed {
+            seed.leave(self.addr);
+        }
         if let Some(stats) = p.peers.remove(&self.addr)
             && !matches!(self.addr, network::Endpoint::Web(_))
         {
@@ -147,10 +150,13 @@ pub(super) async fn exchange(
         .context("unknown peer transport")?;
     let transport = &t.diagnostics.transports[index];
     let l = &t.store.layout;
-    let mut remote_pieces = RemotePieces::new(&t, &traffic);
+    let mut remote_pieces = RemotePieces::new(&t, &traffic, addr);
+    let super_seeding;
     // Waiting peers usually send only a bitfield and a few control messages.
     let mut out = Vec::with_capacity(256);
     let mut interested;
+    let mut partial;
+    let mut dont_have = None;
     let mut have = t.have.subscribe();
     {
         let mut p = t.progress.lock();
@@ -171,7 +177,16 @@ pub(super) async fn exchange(
             "peer_connected",
             json!({"addr":addr.to_string(),"transport":traffic.transport}),
         );
-        if fast && (p.bytes == 0 || p.bytes == l.size) {
+        super_seeding = p.super_seed.is_some();
+        if super_seeding {
+            if fast {
+                out.extend_from_slice(&[0, 0, 0, 1, 15]);
+            } else {
+                out.put_u32((p.bits.len() + 1) as u32);
+                out.push(5);
+                out.resize(out.len() + p.bits.len(), 0);
+            }
+        } else if fast && (p.bytes == 0 || p.bytes == l.size) {
             out.extend_from_slice(&[0, 0, 0, 1, if p.bytes == 0 { 15 } else { 14 }]);
         } else {
             out.put_u32((p.bits.len() + 1) as u32);
@@ -179,6 +194,7 @@ pub(super) async fn exchange(
             out.extend_from_slice(&p.bits);
         }
         interested = !p.finished();
+        partial = p.partial_seed(l);
     }
     let _inbound = match addr {
         network::Endpoint::Ip(remote) if !outgoing && ports::external(remote.ip()) => {
@@ -224,9 +240,10 @@ pub(super) async fn exchange(
             &mut out,
             0,
             format!(
-                "d1:md11:ut_metadatai1e{extra}e13:metadata_sizei{}e1:pi{}ee",
+                "d1:md11:lt_donthavei4e11:ut_metadatai1e{extra}e13:metadata_sizei{}e1:pi{}e{}e",
                 l.info.len(),
-                n.announce
+                n.announce,
+                if partial { "11:upload_onlyi1e" } else { "" }
             )
             .as_bytes(),
             &[],
@@ -246,13 +263,34 @@ pub(super) async fn exchange(
     let mut upload = 0;
     let mut pex_dirty = false;
     let mut got_field = false;
-    let mut grant_pending = fast;
+    let mut grant_pending = fast && !super_seeding;
+    let mut offered = None;
+    // A peer with no pieces may omit its initial bitfield.
+    let offer_deadline = tokio::time::Instant::now() + Duration::from_millis(250);
+    let mut offer_ready = false;
+    let mut refresh_offer = false;
     let mut first_block_deadline = None;
     let mut retire = std::pin::pin!(traffic.retire.cancelled());
     // Keep the notification across select iterations. A simultaneous HAVE
     // must not discard a reader's wake-up while an idle peer advertises it.
     let mut work = std::pin::pin!(t.work.notified());
     loop {
+        if super_seeding && (got_field || offer_ready) && refresh_offer {
+            refresh_offer = false;
+            let mut p = t.progress.lock();
+            let Some(seed) = &mut p.super_seed else {
+                return Ok(());
+            };
+            let next = seed.offer(addr, &remote_pieces.bits, offered);
+            if let Some(i) = next
+                && offered != next
+            {
+                out.put_u32(5);
+                out.push(4);
+                out.put_u32(i as u32);
+            }
+            offered = next;
+        }
         let changed = t.pex.changed.notified();
         if pex_dirty {
             if let Some((id, body)) = pex.as_mut().and_then(|p| p.update(Instant::now())) {
@@ -311,7 +349,7 @@ pub(super) async fn exchange(
         }
         if pipe.pending == 0 && pipe.checks.is_empty() && interested && t.progress.lock().finished()
         {
-            if outgoing {
+            if outgoing && !t.progress.lock().partial_seed(l) {
                 return Ok(());
             }
             interested = false;
@@ -345,8 +383,22 @@ pub(super) async fn exchange(
             }
             _ = changed, if pex_enabled && next_pex.is_none() => { pex_dirty=true; continue; }
             _ = async { tokio::time::sleep_until(next_pex.unwrap().into()).await }, if pex_enabled && next_pex.is_some() => { pex_dirty=true; continue; }
+            _=tokio::time::sleep_until(offer_deadline), if super_seeding && !got_field && !offer_ready=>{
+                offer_ready=true;
+                refresh_offer=true;
+                continue;
+            }
             result = have.recv() => {
+                if super_seeding {return Ok(());}
                 let i = result.context("peer fell behind local availability")?;
+                if !t.progress.lock().verified[i] {
+                    if let Some(id) = dont_have {
+                        extension(&mut out,id,&(i as u32).to_be_bytes(),&[]);
+                    } else {
+                        return Ok(());
+                    }
+                    continue;
+                }
                 if pipe.cancel(i, &mut out) {
                     refill = true;
                 }
@@ -375,7 +427,13 @@ pub(super) async fn exchange(
                 if first_block_deadline.is_some() => return Ok(()),
             _ = &mut work, if pipe.pending == 0 => {
                 work.set(t.work.notified());
-                if !interested && !t.progress.lock().finished() {
+                refresh_offer=true;
+                let p = t.progress.lock();
+                if ext && partial != p.partial_seed(l) {
+                    partial = !partial;
+                    extension(&mut out, 0, if partial { b"d11:upload_onlyi1ee" } else { b"d11:upload_onlyi0ee" }, &[]);
+                }
+                if !interested && !p.finished() {
                     out.extend_from_slice(&[0, 0, 0, 1, 2]);
                     interested = true;
                 }
@@ -422,17 +480,20 @@ pub(super) async fn exchange(
                 ensure!(i < l.count(), "invalid HAVE");
                 rights.rejected.remove(&i);
                 remote_pieces.have(i);
+                refresh_offer |= offered == Some(i);
                 refill = true;
             }
             [5, rest @ ..] if rest.len() == remote_pieces.bits.len() => {
                 ensure!(!fast || !got_field, "duplicate bitfield");
                 got_field = true;
+                refresh_offer = true;
                 remote_pieces.replace(rest);
                 refill = true;
             }
             [14 | 15] if fast => {
                 ensure!(!got_field, "duplicate bitfield");
                 got_field = true;
+                refresh_offer = true;
                 if msg[0] == 14 {
                     let mut all = vec![255; remote_pieces.bits.len()];
                     if !l.count().is_multiple_of(8) {
@@ -468,7 +529,15 @@ pub(super) async fn exchange(
                     "invalid request"
                 );
                 t.diagnostics.requests.fetch_add(1, Relaxed);
-                if (!can_serve && !rights.granted.contains(&i)) || !t.progress.lock().verified[i] {
+                let allowed = (can_serve || rights.granted.contains(&i)) && {
+                    let mut p = t.progress.lock();
+                    p.verified[i]
+                        && (!super_seeding
+                            || p.super_seed
+                                .as_mut()
+                                .is_some_and(|seed| seed.requested(addr, i)))
+                };
+                if !allowed {
                     t.diagnostics.rejected.fetch_add(1, Relaxed);
                     if fast {
                         out.put_u32(13);
@@ -543,6 +612,12 @@ pub(super) async fn exchange(
                 }
             }
             [20, 0, dict @ ..] if ext => {
+                if field(dict, b"m")
+                    .and_then(|m| field(m, b"lt_donthave"))
+                    .is_some()
+                {
+                    dont_have = extension_id(dict, b"lt_donthave");
+                }
                 if let Some(limit) = int(dict, b"reqq") {
                     pipe.set_limit(limit);
                     traffic.window.store(pipe.target(), Relaxed);
@@ -579,6 +654,17 @@ pub(super) async fn exchange(
             }
             [20, 3, body @ ..] if hole => {
                 pex.as_mut().unwrap().holepunch(body, n.listen);
+            }
+            [20, 4, ..] if ext => {
+                ensure!(msg.len() == 6, "invalid lt_donthave length");
+                let i = word(&msg, 2);
+                ensure!(i < l.count(), "invalid lt_donthave piece");
+                remote_pieces.dont_have(i);
+                refresh_offer = true;
+                if !fast {
+                    pipe.cancel(i, &mut Vec::new());
+                }
+                refill = true;
             }
             [0..=7, ..] => bail!("unexpected peer message"),
             _ => (),

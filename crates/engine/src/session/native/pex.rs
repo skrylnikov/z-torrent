@@ -137,8 +137,8 @@ impl<'a> Exchange<'a> {
         if int(dict, b"e") == Some(1) {
             c.flags |= 1;
         }
-        if int(dict, b"upload_only") == Some(1) {
-            c.flags |= 2;
+        if let Some(upload_only) = int(dict, b"upload_only") {
+            c.flags = (c.flags & !2) | if upload_only == 1 { 2 } else { 0 };
         }
         if c.flags & (16 | 4) == 0
             && let Some(port) = int(dict, b"p").and_then(|p| u16::try_from(p).ok())

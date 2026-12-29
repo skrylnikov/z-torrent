@@ -33,6 +33,7 @@ export interface ScrapeResponse {
   complete?: number
   incomplete?: number
   downloaded?: number
+  downloaders?: number
 }
 
 type SubTracker = {

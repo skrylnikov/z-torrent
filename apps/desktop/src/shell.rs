@@ -1,4 +1,5 @@
 use super::*;
+use gpui_kit::component::Disableable;
 impl Render for Desktop {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let expanded = transition(
@@ -354,6 +355,56 @@ impl Render for Desktop {
             .bg(rgb(0xffffff))
             .shadow_sm()
             .child(header)
+            .when(!state.subscriptions.is_empty(), |pane| {
+                pane.child(
+                    div()
+                        .id("subscriptions")
+                        .max_h(px(144.))
+                        .overflow_y_scroll()
+                        .children(state.subscriptions.iter().enumerate().map(|(i, s)| {
+                            let mut row = line().flex_wrap().child(
+                                div().flex_1().min_w_0().truncate().child(format!(
+                                    "{} · {} · v{}",
+                                    tr!("Подписка", "Subscription"),
+                                    s.name,
+                                    s.seq
+                                )),
+                            );
+                            for (action, label) in [
+                                ("check", tr!("Проверить", "Check")),
+                                ("download", tr!("Скачать", "Download")),
+                                if s.automatic {
+                                    ("manual", tr!("Выключить авто", "Disable auto-download"))
+                                } else {
+                                    ("auto", tr!("Автозагрузка", "Enable auto-download"))
+                                },
+                                ("unsubscribe", tr!("Отписаться", "Unsubscribe")),
+                            ] {
+                                if action == "download" && !s.pending {
+                                    continue;
+                                }
+                                let id = s.id.clone();
+                                row = row.child(
+                                    Button::new((action, i))
+                                        .ghost()
+                                        .small()
+                                        .disabled(s.busy)
+                                        .label(label)
+                                        .on_click(cx.listener(move |this, _, _, _| {
+                                            let _ = this
+                                                .tx
+                                                .send(Command::Subscription(id.clone(), action));
+                                        })),
+                                );
+                            }
+                            div().child(row).children(
+                                s.error
+                                    .clone()
+                                    .map(|e| div().text_color(rgb(0xb22d29)).child(e)),
+                            )
+                        })),
+                )
+            })
             .children(update_notice)
             .children(
                 self.message

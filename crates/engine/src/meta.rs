@@ -4,84 +4,7 @@ use sha2::Sha256;
 
 pub(crate) type Hash = [u8; 32];
 
-// Retain the original bencode slices. Swarm IDs depend on the exact bytes of info.
-fn number(bytes: &[u8]) -> Option<usize> {
-    if bytes.is_empty()
-        || (bytes.len() > 1 && bytes[0] == b'0')
-        || !bytes.iter().all(u8::is_ascii_digit)
-    {
-        return None;
-    }
-    std::str::from_utf8(bytes).ok()?.parse().ok()
-}
-
-pub(crate) fn string<'a>(input: &mut &'a [u8]) -> Option<&'a [u8]> {
-    let end = input.iter().position(|&b| b == b':')?;
-    let len = number(&input[..end])?;
-    let (value, rest) = input[end + 1..].split_at_checked(len)?;
-    *input = rest;
-    Some(value)
-}
-
-pub(crate) fn item<'a>(input: &mut &'a [u8], depth: usize) -> Option<&'a [u8]> {
-    if depth > 32 {
-        return None;
-    }
-    let original = *input;
-    let (&tag, mut tail) = input.split_first()?;
-    match tag {
-        b'i' => {
-            let end = tail.iter().position(|&b| b == b'e')?;
-            let digits = &tail[..end];
-            number(digits.strip_prefix(b"-").unwrap_or(digits))?;
-            *input = &tail[end + 1..];
-        }
-        b'd' | b'l' => {
-            while *tail.first()? != b'e' {
-                if tag == b'd' {
-                    string(&mut tail)?;
-                }
-                item(&mut tail, depth + 1)?;
-            }
-            *input = &tail[1..];
-        }
-        _ => {
-            string(input)?;
-        }
-    }
-    Some(&original[..original.len() - input.len()])
-}
-
-fn entries<'a>(
-    dict: &'a [u8],
-    mut visit: impl FnMut(&'a [u8], &'a [u8]) -> Option<()>,
-) -> Option<()> {
-    let mut rest = dict.strip_prefix(b"d")?;
-    while rest != b"e" {
-        let key = string(&mut rest)?;
-        visit(key, item(&mut rest, 1)?)?;
-    }
-    Some(())
-}
-
-pub fn field<'a>(dict: &'a [u8], key: &[u8]) -> Option<&'a [u8]> {
-    let mut value = None;
-    entries(dict, |name, raw| {
-        if key == name && value.replace(raw).is_some() {
-            return None;
-        }
-        Some(())
-    })?;
-    value
-}
-
-pub fn int(dict: &[u8], key: &[u8]) -> Option<usize> {
-    number(field(dict, key)?.strip_prefix(b"i")?.strip_suffix(b"e")?)
-}
-
-pub(crate) fn blob<'a>(dict: &'a [u8], key: &[u8]) -> Option<&'a [u8]> {
-    string(&mut field(dict, key)?)
-}
+pub use z_torrent_dht::bencode::{blob, entries, field, int, item, string};
 
 fn parent(left: Hash, right: Hash) -> Hash {
     Sha256::new()
@@ -153,7 +76,15 @@ impl<'a> Meta<'a> {
                     let mut files = value.strip_prefix(b"l")?;
                     let mut total = 0usize;
                     while files != b"e" {
-                        total = total.checked_add(int(item(&mut files, 1)?, b"length")?)?;
+                        let file = item(&mut files, 1)?;
+                        let length = if field(file, b"length").is_none()
+                            && blob(file, b"attr").is_some_and(|s| s.contains(&b'l'))
+                        {
+                            0
+                        } else {
+                            int(file, b"length")?
+                        };
+                        total = total.checked_add(length)?;
                     }
                     unique(&mut size, total)?;
                 }

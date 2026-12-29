@@ -94,7 +94,7 @@ class Session:
         out = Buffer()
         code = lib.zt_session_call(self.handle, request, len(request), payload, len(payload),
                                    timeout_ms, c.byref(out))
-        return out.unpack(code, op in {"read", "metainfo", "resolve"})
+        return out.unpack(code, op in {"read", "metainfo", "resolve", "feed_item"})
 
     def cancel(self):
         lib.zt_session_cancel(self.handle)

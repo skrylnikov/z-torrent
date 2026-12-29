@@ -38,7 +38,7 @@ interface Fields {
 }
 
 export type KRpcMessage =
-  | { t: Buffer; y: 'q'; q: string; a: Fields; r?: never }
+  | { t: Buffer; y: 'q'; q: string; ro?: number; a: Fields; r?: never }
   | { t: Buffer; y: 'r'; r: Fields; a?: never; q?: never }
   | { t: Buffer; y: 'e'; e: [number, string]; a?: never; r?: never; q?: never }
 
@@ -99,7 +99,15 @@ export function decodeMessage(data: Buffer, idLength: number): KRpcMessage {
     fields[key] = n
   }
   if (Array.isArray(raw['values'])) fields.values = raw['values'].map(bytes)
-  return y === 'q' ? { t, y, q: bytes(packet['q']).toString(), a: fields } : { t, y, r: fields }
+  return y === 'q'
+    ? {
+        t,
+        y,
+        q: bytes(packet['q']).toString(),
+        ...(packet['ro'] === 1 ? { ro: 1 } : {}),
+        a: fields,
+      }
+    : { t, y, r: fields }
 }
 
 export function encodeNodes(nodes: KRpcNode[], idLength: number): Buffer {

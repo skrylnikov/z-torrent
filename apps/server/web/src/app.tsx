@@ -39,6 +39,16 @@ import { bytes } from './bytes.js'
 import { changeLanguage, language, tr } from './language.js'
 
 type Queue = {
+  subscriptions: {
+    id: string
+    name: string
+    seq: string
+    hash: string
+    busy: boolean
+    pending: boolean
+    automatic: boolean
+    error: string | null
+  }[]
   sidebar: Slot[] | null
   statistics: [[number, number], [number, number][]]
   rows: Row[]
@@ -451,6 +461,37 @@ export function App(): React.JSX.Element {
               </p>
             )}
             <div className="queue">
+              {data?.subscriptions?.map((s) => (
+                <section key={s.id} className="subscription">
+                  <strong title={s.id}>
+                    {tr('Подписка', 'Subscription')} · {s.name} · v{s.seq}
+                  </strong>
+                  <code title={s.hash}>{s.hash.slice(0, 12)}</code>
+                  {[
+                    ['check', tr('Проверить', 'Check')],
+                    ...(s.pending ? [['download', tr('Скачать', 'Download')]] : []),
+                    s.automatic
+                      ? ['manual', tr('Отключить автозагрузку', 'Disable auto-download')]
+                      : ['auto', tr('Включить автозагрузку', 'Enable auto-download')],
+                    ['unsubscribe', tr('Отписаться', 'Unsubscribe')],
+                  ].map(([action, label]) => (
+                    <Button
+                      key={action}
+                      size="compact-xs"
+                      variant="subtle"
+                      disabled={s.busy}
+                      onClick={() =>
+                        void request('subscriptions/' + s.id + '/' + action, '')
+                          .then(() => refresh((n) => n + 1))
+                          .catch((e) => setError(String(e)))
+                      }
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                  {s.error && <span role="alert">{s.error}</span>}
+                </section>
+              ))}
               {!shown.length && (
                 <div className="empty">
                   <Inbox size={42} />
@@ -487,6 +528,7 @@ export function App(): React.JSX.Element {
               <Inspector
                 key={row.id + String(filesView)}
                 initialTab={filesView ? 1 : 0}
+                addFeedItem={(index) => void act(row.id + '/feed/' + index)}
                 download={(index, path) => download(request, selected, setError, index, path)}
                 row={row}
                 info={details.info}

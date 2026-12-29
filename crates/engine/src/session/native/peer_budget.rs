@@ -235,18 +235,22 @@ impl Native {
                     .filter(|(addr, peer)| {
                         !matches!(addr, network::Endpoint::Web(_)) && !peer.retire.is_cancelled()
                     })
-                    .map(|(_, peer)| peer)
                     .collect();
                 if peers.len() > grant {
-                    peers.sort_unstable_by_key(|peer| {
+                    let local = self.peer_addresses(&t);
+                    peers.sort_unstable_by_key(|(addr, peer)| {
                         (
                             peer.pieces.load(Relaxed) < t.store.layout.count(),
                             peer.down
                                 .load(Relaxed)
                                 .saturating_add(peer.up.load(Relaxed)),
+                            match addr {
+                                network::Endpoint::Ip(ip) => network::priority::rank(local, *ip),
+                                _ => u32::MAX / 2,
+                            },
                         )
                     });
-                    for peer in &peers[..peers.len() - grant] {
+                    for (_, peer) in &peers[..peers.len() - grant] {
                         peer.retire.cancel();
                     }
                 }

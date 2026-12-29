@@ -8,6 +8,7 @@ mod commands;
 mod database;
 mod events;
 mod fast;
+mod feed;
 mod http;
 mod limit;
 #[cfg(feature = "bench")]
@@ -29,6 +30,7 @@ mod resume;
 #[cfg(feature = "webrtc")]
 mod rtc;
 mod scheduler;
+mod scrape;
 mod selection;
 #[cfg(feature = "webrtc")]
 mod signaling;
@@ -37,7 +39,11 @@ mod signaling;
 mod signaling;
 mod startup;
 mod storage;
+#[cfg(feature = "sqlite")]
+mod subscriptions;
+mod super_seed;
 mod torrent;
+mod update;
 mod v2;
 mod webseed;
 #[cfg(windows)]
@@ -48,9 +54,6 @@ mod writer;
 use super::*;
 use announce::UdpTrackerClient;
 use librqbit_core::{Id32, magnet::Magnet};
-use librqbit_dht::{
-    Dht, DhtBuilder, DhtConfig, DhtPersistenceConfig, PersistentDht, dht_listen_addr,
-};
 use limit::Limit;
 use parking_lot::Mutex;
 use sha1::{Digest, Sha1};
@@ -63,6 +66,7 @@ use std::{
 use storage::{Layout, Store};
 use tokio::{net::TcpListener, sync::Semaphore};
 use torrent::{Progress, Torrent};
+use z_torrent_dht::Dht;
 
 pub(super) struct Native {
     pub cancel: CancellationToken,
@@ -107,11 +111,16 @@ pub(super) struct Native {
     session_peer_limit: usize,
     peer_slots: Arc<Semaphore>,
     upload_slots: usize,
+    super_seed: bool,
     incoming: Arc<Semaphore>,
     id: Id20,
-    dht: Option<Dht>,
+    dht: Option<Arc<Dht>>,
+    #[cfg(feature = "sqlite")]
+    subscriptions: Mutex<subscriptions::Subscriptions>,
+    updates: Mutex<HashMap<[u8; 20], (u64, Id20)>>,
     read_only_seeds: bool,
     public_trackers_only: bool,
+    tracker_retries: Arc<announce::Retries>,
     trackers: Option<(reqwest::Client, UdpTrackerClient)>,
     down: Arc<Limit>,
     up: Limit,
@@ -125,6 +134,8 @@ struct Options {
     reserved_id: Option<usize>,
     #[serde(skip)]
     seed_resume: Option<Vec<u8>>,
+    #[serde(skip)]
+    reuse_feed: Option<String>,
     #[serde(default)]
     read_only: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -190,6 +201,9 @@ impl Native {
         let _add = self.additions.write().await;
         let _guard = self.mutations.lock().await;
         let jobs: Vec<_> = self.torrents.lock().values().cloned().collect();
+        if let Some(dht) = &self.dht {
+            dht.save().await;
+        }
         let mut failure = None;
         for t in &jobs {
             // Wait for writes that passed the cancellation check before sampling dirty flags.

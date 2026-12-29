@@ -26,6 +26,12 @@ impl ClientBuilder {
         self
     }
 
+    /// Enable BEP 16 for torrents fully verified at registration. Requires cooperating peers.
+    pub fn super_seed(mut self, enabled: bool) -> Self {
+        self.0.super_seed = enabled;
+        self
+    }
+
     /// Keep peers choked and never grant allowed-fast requests for file data.
     pub fn download_only(mut self) -> Self {
         self.0.download_only = true;
@@ -81,10 +87,16 @@ impl ClientBuilder {
         self
     }
 
+    /// Use BEP 43 for discovery without announcing or answering incoming DHT queries.
+    pub fn dht_read_only(mut self, enabled: bool) -> Self {
+        self.0.dht_read_only = enabled;
+        self
+    }
+
     /// Supplement the standard DHT bootstrap hosts with known contacts.
     pub fn dht_contacts(mut self, contacts: Vec<SocketAddr>) -> Self {
         if !contacts.is_empty() {
-            let mut hosts: Vec<String> = librqbit_dht::DHT_BOOTSTRAP
+            let mut hosts: Vec<String> = z_torrent_dht::DHT_BOOTSTRAP
                 .iter()
                 .map(|host| host.to_string())
                 .collect();
@@ -250,6 +262,18 @@ pub struct AddOptions {
 }
 
 pub use super::ports::PortMapping;
+pub use super::scrape::TrackerScrape;
+#[cfg(feature = "sqlite")]
+pub use super::subscriptions::Subscription;
+pub use super::update::{TorrentUpdate, update_value};
+pub use super::{
+    feed::{Feed, FeedOptions},
+    storage::FileAttributes,
+};
+pub use z_torrent_dht::DhtScrape;
+pub use z_torrent_dht::item::{
+    Item as DhtItem, Signature as DhtSignature, mutable_target, signing_bytes,
+};
 
 impl Client {
     #[cfg(feature = "sqlite")]
@@ -323,6 +347,49 @@ impl Client {
     /// Local TCP address after binding.
     pub fn local_addr(&self) -> SocketAddr {
         self.0.listen
+    }
+
+    /// Read a verified BEP 44 item using its target and optional salt.
+    pub async fn dht_get(&self, target: [u8; 20], salt: &[u8]) -> Result<Option<DhtItem>> {
+        self.0.dht_node()?.get_item(target, salt).await
+    }
+
+    /// Publish a BEP 44 item. Returns the number of storage acknowledgements.
+    pub async fn dht_put(&self, item: &DhtItem, cas: Option<u64>) -> Result<usize> {
+        self.0.publish(item, cas).await
+    }
+
+    /// Follow signed BEP 50 updates until the last receiver is dropped.
+    pub fn subscribe_topic(
+        &self,
+        initial: DhtItem,
+    ) -> Result<tokio::sync::watch::Receiver<DhtItem>> {
+        self.0.ensure_open()?;
+        self.0
+            .dht
+            .as_ref()
+            .context("DHT disabled")?
+            .subscribe_topic(initial)
+    }
+
+    /// Check a BEP 46 link without registering or replacing any torrent.
+    pub async fn resolve_update(&self, uri: &str) -> Result<TorrentUpdate> {
+        self.0.resolve_update(uri).await
+    }
+
+    /// Estimate seed and peer counts via BEP 33. None means no usable filters.
+    pub async fn dht_scrape(&self, hash: [u8; 20]) -> Result<Option<DhtScrape>> {
+        self.0.dht_scrape(super::Id20::new(hash)).await
+    }
+
+    /// Request BEP 48 counters for up to 64 swarms, keyed by hexadecimal info hash.
+    pub async fn tracker_scrape(
+        &self,
+        announce: &str,
+        hashes: &[[u8; 20]],
+    ) -> Result<std::collections::HashMap<String, TrackerScrape>> {
+        let hashes: Vec<_> = hashes.iter().copied().map(super::Id20::new).collect();
+        self.0.tracker_scrape(announce, &hashes).await
     }
 
     /// Number of IPv4 and IPv6 contacts in the DHT routing tables.
@@ -451,10 +518,36 @@ impl Client {
         trackers: Vec<String>,
     ) -> Result<Torrent> {
         let cmd = Command::Seed {
+            feed: None,
             path: path.into(),
             version: Some(version),
             trackers: Some(trackers),
             piece_length: None,
+            url_list: None,
+        };
+        Ok(self.handle(self.0.register(cmd, &[], Vec::new(), None).await?.id))
+    }
+
+    /// Add one explicitly selected torrent from a feed to the download queue.
+    pub async fn add_feed_item(&self, id: usize, index: usize) -> Result<Torrent> {
+        let torrent = self.0.torrent(id)?;
+        let raw = torrent.feed_item(index).await?;
+        self.add(raw.as_slice()).await
+    }
+
+    /// Seed an ordered BEP 49 catalogue from regular files in a directory under the download root.
+    pub async fn seed_feed(
+        &self,
+        path: impl Into<PathBuf>,
+        options: FeedOptions,
+        trackers: Vec<String>,
+    ) -> Result<Torrent> {
+        let cmd = Command::Seed {
+            feed: Some(options),
+            path: path.into(),
+            version: None,
+            trackers: Some(trackers),
+            piece_length: Some(16384),
             url_list: None,
         };
         Ok(self.handle(self.0.register(cmd, &[], Vec::new(), None).await?.id))
@@ -565,6 +658,7 @@ impl Drop for Playback {
 /// A file entry in torrent order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileInfo {
+    pub attributes: FileAttributes,
     /// Path within the torrent layout.
     pub path: PathBuf,
     /// File size in bytes.
@@ -599,6 +693,8 @@ impl torrent::Torrent {
                 })
                 .count(),
             finished: p.finished(),
+            partial_seed: p.partial_seed(layout),
+            super_seed: p.super_seed.is_some(),
             queued: p.policy.queued,
             paused: p.active.is_none() && !p.policy.queued,
         }
@@ -653,6 +749,10 @@ pub struct Status {
     pub seeds: usize,
     /// All selected pieces have been verified.
     pub finished: bool,
+    /// All selected pieces are present, but part of the torrent is missing.
+    pub partial_seed: bool,
+    /// BEP 16 initial seeding is active for this torrent.
+    pub super_seed: bool,
     /// Transfer is waiting for a download slot.
     pub queued: bool,
     /// Transfer is paused.
@@ -662,6 +762,7 @@ pub struct Status {
 /// Immutable metadata for a torrent inspector.
 #[derive(Debug, PartialEq, Eq)]
 pub struct TorrentInfo {
+    pub feed: Option<Feed>,
     pub version: Version,
     pub hash: String,
     pub private: bool,
@@ -810,6 +911,7 @@ impl Torrent {
         let job = self.job()?;
         let l = &job.store.layout;
         Ok(TorrentInfo {
+            feed: l.feed.clone(),
             version: match (&l.v2, l.hashes.is_empty()) {
                 (None, _) => Version::V1,
                 (Some(_), true) => Version::V2,
@@ -958,11 +1060,17 @@ impl Torrent {
             .files
             .iter()
             .map(|f| FileInfo {
+                attributes: f.attributes.clone(),
                 path: f.path.clone(),
                 length: f.length,
                 offset: f.offset,
             })
             .collect())
+    }
+
+    /// Validate one selected BEP 49 item as torrent metadata without registering it.
+    pub async fn feed_item(&self, file: usize) -> Result<Vec<u8>> {
+        self.job()?.feed_item(file).await
     }
 
     /// Return the original bencoded metadata.
@@ -1016,6 +1124,12 @@ impl Torrent {
     async fn control(&self, cmd: Command) -> Result<()> {
         self.session()?.execute(cmd, &[]).await?;
         Ok(())
+    }
+
+    /// Withdraw a verified piece without deleting its bytes. Wanted pieces become eligible for download.
+    pub async fn invalidate_piece(&self, index: usize) -> Result<()> {
+        self.control(Command::InvalidatePiece { id: self.id, index })
+            .await
     }
 
     /// Connect to a manually supplied peer on a public torrent.
@@ -1094,7 +1208,7 @@ impl MagnetLookup {
     pub fn session_id(&self) -> usize {
         self.id
     }
-    /// Parsed info hash.
+    /// Parsed info hash, or the BEP 44 lookup target for an unresolved BEP 46 link.
     pub fn info_hash(&self) -> &str {
         &self.hash
     }
@@ -1118,6 +1232,17 @@ impl MagnetLookup {
             db.begin_lookup(&hash, &uri, &session.root.join(&self.options.base))?;
         }
         let result = tokio::time::timeout(deadline, async {
+            if session.database.is_some()
+                && let Some(source) = super::update::Source::parse(&uri)?
+            {
+                let id = session
+                    .subscribe_magnet(&source, &uri, self.options)
+                    .await?;
+                return Ok(Torrent {
+                    id,
+                    session: self.session,
+                });
+            }
             self.resolve()
                 .await?
                 .register(false, Vec::new(), SeedLimits::default(), 0)
@@ -1175,6 +1300,15 @@ impl ResolvedMagnet {
 }
 
 impl Client {
+    #[cfg(feature = "sqlite")]
+    pub fn subscriptions(&self) -> Vec<Subscription> {
+        self.0.subscriptions.lock().list()
+    }
+    /// Check, download, change automatic downloads or unsubscribe.
+    #[cfg(feature = "sqlite")]
+    pub async fn subscription_action(&self, id: &str, action: &str) -> Result<()> {
+        self.0.subscription_action(id, action).await
+    }
     /// Lookups interrupted while downloading to the currently selected directory.
     #[cfg(feature = "sqlite")]
     pub fn interrupted_magnets(&self) -> Result<Vec<MagnetLookup>> {
@@ -1313,7 +1447,13 @@ impl Client {
     pub fn prepare_magnet(&self, uri: String, subfolder: Option<String>) -> Result<MagnetLookup> {
         self.0.ensure_open()?;
         ensure!(uri.starts_with("magnet:?"), "expected magnet URI");
-        let m = super::Magnet::parse(&uri)?;
+        let preview;
+        let m = if let Some(source) = super::update::Source::parse(&uri)? {
+            preview = super::update::Source::pinned(&uri, &hex::encode(source.target()))?;
+            super::Magnet::parse(&preview)?
+        } else {
+            super::Magnet::parse(&uri)?
+        };
         let hash = m
             .as_id20()
             .or_else(|| m.as_id32().map(super::v2::swarm))
@@ -1696,6 +1836,249 @@ async fn tcp_keeps_transferring_while_utp_is_unresponsive() -> Result<()> {
     assert_eq!(utp.connections, 0);
     sink.shutdown().await?;
     source.shutdown().await?;
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[cfg(all(test, feature = "sqlite"))]
+#[tokio::test]
+async fn signed_subscriptions() -> Result<()> {
+    use super::{CancellationToken, Dht, Id20, update::Source};
+    use sha1::{Digest, Sha1};
+    use std::{fs, time::Duration};
+    let root = std::env::temp_dir().join(format!("zt-sub-{:032x}", rand::random::<u128>()));
+    let cancel = CancellationToken::new();
+    let router = Dht::bind(
+        None,
+        true,
+        Some(vec!["127.0.0.1:1".into()]),
+        false,
+        None,
+        cancel.clone(),
+    )
+    .await?;
+    let builder = |dir: &str| {
+        let mut b = Client::builder()
+            .listen(([127, 0, 0, 1], 0).into())
+            .download_dir(root.join(dir))
+            .trackers(false);
+        b.0.bootstrap = Some(vec![format!("127.0.0.1:{}", router.listen_addr().port())]);
+        b
+    };
+    let open = || {
+        builder("downloads")
+            .state_dir(root.join("state"))
+            .build_sqlite()
+    };
+    let publisher = builder("seed").build().await?;
+    let client = open().await?;
+    let key = "faf3e98d96766a39608b11c39abdfccaa6582bc61b4af8e44c317b2acdbd233a";
+    let uri = format!("magnet:?xs=urn:btpk:{key}&s=61&dn=Example");
+    let source = Source::parse(&uri)?.unwrap();
+    let id = hex::encode(source.target());
+    let mut versions = Vec::new();
+    let signatures = [
+        "567ca8535a81ac5309548db46c80f91644c945ef0a0ea2d0afc6ba3c0f48a2658db955e81f387f00ac38662b52ac0eb6eac1b3399e346a6b1c29c0c6b96ecd0f",
+        "2478cbefac8388899d761d2aa0edaa583c4f19a7fffe1b6e167415787bbbcfdc3d4702442bf9fed99217c0154efb81a4d9a267e08a2cecfea3d0612a37e12d07",
+        "e7e60f726503dbfb7a3758ba8d06d5aec71082efe3e694ca6347a311e9c8fb6cafb496bf3d3aa93c9ab48f79a172de34b25764ca992e14d13594268b82ef2402",
+    ];
+    for (n, sig) in signatures.iter().enumerate() {
+        // All three nodes share the router's per-IP request budget.
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        let seq = (n + 1) as u64;
+        let mut info = b"d6:lengthi1e4:name1:x12:piece lengthi16384e6:pieces20:".to_vec();
+        info.extend(Sha1::digest(seq.to_string()));
+        info.push(b'e');
+        let hash: [u8; 20] = Sha1::digest(&info).into();
+        let item = DhtItem::signed(
+            update_value(hash),
+            DhtSignature {
+                key: source.key,
+                salt: b"a".to_vec(),
+                seq,
+                sig: hex::decode(sig)?.try_into().unwrap(),
+            },
+        )?;
+        let raw = [b"d4:info".as_slice(), &info, b"e"].concat();
+        let dir = root.join("seed").join(seq.to_string());
+        fs::create_dir_all(&dir)?;
+        fs::write(dir.join("x"), seq.to_string())?;
+        publisher
+            .add_labeled(
+                raw.as_slice(),
+                AddOptions {
+                    overwrite: true,
+                    ..Default::default()
+                },
+                vec![],
+                Some(seq.to_string()),
+            )
+            .await?
+            .wait()
+            .await?;
+        versions.push(item);
+        let deadline = Duration::from_secs(12);
+        tokio::time::timeout(deadline, async {
+            use futures::StreamExt;
+            loop {
+                if tokio::time::timeout(
+                    Duration::from_millis(100),
+                    client
+                        .0
+                        .dht
+                        .as_ref()
+                        .unwrap()
+                        .get_peers(Id20::new(hash), None)
+                        .next(),
+                )
+                .await
+                .is_ok()
+                {
+                    break;
+                }
+            }
+        })
+        .await
+        .context("waiting for seed announcement")?;
+        publisher.dht_put(versions.last().unwrap(), None).await?;
+        tokio::time::timeout(deadline, async {
+            if seq == 1 {
+                client
+                    .prepare_magnet(uri.clone(), None)?
+                    .download(deadline)
+                    .await?;
+            } else if seq == 2 {
+                client.subscription_action(&id, "check").await?;
+                assert!(client.subscriptions()[0].pending);
+                client.subscription_action(&id, "download").await?;
+                client.subscription_action(&id, "auto").await?;
+            } else {
+                // No manual check. The periodic refresh is much later than this deadline.
+                while !client
+                    .subscriptions()
+                    .iter()
+                    .any(|r| r.seq == "3" && !r.busy && !r.pending)
+                {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            }
+            for t in client.torrents() {
+                t.wait().await?;
+            }
+            Ok::<_, anyhow::Error>(())
+        })
+        .await??;
+        assert!(!client.subscriptions()[0].pending);
+        assert_eq!(
+            fs::read_to_string(root.join("downloads").join(hex::encode(hash)).join("x"))?,
+            seq.to_string()
+        );
+    }
+    client.shutdown().await?;
+    drop(client);
+    let restored = open().await?;
+    assert_eq!(restored.queue_snapshot().len(), 3);
+    assert!(restored.subscriptions()[0].automatic);
+    assert!(source.accept(&restored.0, &uri, &versions[0]).is_err());
+    restored.subscription_action(&id, "unsubscribe").await?;
+    assert!(restored.subscriptions().is_empty());
+    assert_eq!(restored.queue_snapshot().len(), 3);
+    restored.shutdown().await?;
+    publisher.shutdown().await?;
+    cancel.cancel();
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn feed_revisions_and_selected_items() -> Result<()> {
+    use std::fs;
+    let root = std::env::temp_dir().join(format!("zt-feed-{:032x}", rand::random::<u128>()));
+    let build = |name: &str| {
+        Client::builder()
+            .listen(([127, 0, 0, 1], 0).into())
+            .trackers(false)
+            .dht(false)
+            .download_dir(root.join(name))
+            .build()
+    };
+    let client = build("src").await?;
+    let dst = build("dst").await?;
+    fs::write(root.join("src/movie"), b"movie")?;
+    let raw = client.seed("movie").await?.metainfo()?;
+    for name in ["head", "next"] {
+        let dir = root.join("src").join(name);
+        fs::create_dir(&dir)?;
+        fs::write(dir.join("z.torrent"), &raw)?;
+        fs::write(dir.join("note"), name)?;
+    }
+    let options = FeedOptions {
+        items: vec!["z.torrent".into(), "note".into()],
+        source: Some(format!("magnet:?xs=urn:btpk:{}", "11".repeat(32))),
+        ..Default::default()
+    };
+    let head = client.seed_feed("head", options.clone(), vec![]).await?;
+    let info = head.info()?;
+    assert_eq!(info.feed.as_ref().unwrap().items, [0, 1]);
+    assert_eq!(info.files[1].offset, 16384);
+    assert_eq!(head.feed_item(0).await?, raw);
+    assert!(head.feed_item(1).await.is_err());
+    assert!(
+        client
+            .seed_feed(
+                "next",
+                FeedOptions {
+                    archive: true,
+                    ..options.clone()
+                },
+                vec![]
+            )
+            .await
+            .is_err()
+    );
+    let revision = client
+        .seed_feed(
+            "next",
+            FeedOptions {
+                prev: Some(head.magnet()?),
+                ..options
+            },
+            vec![],
+        )
+        .await?;
+    let copy = dst
+        .add_with(
+            head.metainfo()?.as_slice(),
+            AddOptions {
+                peers: vec![client.local_addr()],
+                ..Default::default()
+            },
+        )
+        .await?;
+    tokio::time::timeout(std::time::Duration::from_secs(8), copy.wait()).await??;
+    assert_eq!(dst.torrents().len(), 1);
+    let next = dst
+        .0
+        .add(
+            revision.metainfo()?,
+            super::Options {
+                reuse_feed: Some(head.info_hash()?),
+                paused: true,
+                ..Default::default()
+            },
+            false,
+            false,
+            None,
+        )
+        .await?;
+    assert_eq!(next.progress.lock().verified, [true, false]);
+    assert_eq!(fs::read(root.join("dst/next/z.torrent"))?, raw);
+    assert_eq!(fs::read(root.join("dst/head/note"))?, b"head");
+    let child = dst.add_feed_item(copy.session_id(), 0).await?;
+    assert_eq!(child.metainfo()?, raw);
+    dst.shutdown().await?;
+    client.shutdown().await?;
     fs::remove_dir_all(root)?;
     Ok(())
 }

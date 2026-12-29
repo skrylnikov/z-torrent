@@ -214,7 +214,7 @@ impl Picker {
         }
     }
 
-    fn release(&mut self, i: usize) {
+    pub fn release(&mut self, i: usize) {
         self.free += 1;
         if let Some(r) = &mut self.rarity {
             let copies = r.copies[i] as usize;

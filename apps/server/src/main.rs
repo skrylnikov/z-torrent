@@ -54,6 +54,7 @@ fn app(client: Arc<Client>, password: String, config: Arc<Config>) -> Router {
             "/api/settings",
             get(settings::get_settings).post(settings::save),
         )
+        .route("/api/torrents/{id}/feed/{index}", post(torrents::feed_item))
         .route("/api/torrents/{id}/files/{index}", get(inspect::download))
         .route(
             "/api/extensions",
@@ -65,6 +66,10 @@ fn app(client: Arc<Client>, password: String, config: Arc<Config>) -> Router {
         )
         .route("/api/media/duration", post(media::duration))
         .route("/api/probe", post(settings::probe))
+        .route(
+            "/api/subscriptions/{id}/{action}",
+            post(torrents::subscription),
+        )
         .route("/api/torrents/{id}/{action}", post(torrents::change))
         .route_layer(middleware::from_fn(|req: Request, next: Next| {
             let ru = req

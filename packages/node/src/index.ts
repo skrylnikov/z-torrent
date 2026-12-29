@@ -212,6 +212,7 @@ function isFileList(obj: unknown): boolean {
 }
 
 export type { TorrentClient, ClientFile, ClientTorrent } from './shared-client.js'
+export type { DhtPublication } from './native-client.js'
 export { NativeClient, type NativeOptions }
 export { NativeSession } from './native-session.js'
 export { NativeTorrent } from './native-torrent.js'

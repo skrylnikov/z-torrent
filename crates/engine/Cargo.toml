@@ -24,6 +24,7 @@ rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs"],
 tokio-tungstenite = { version = "0.28", features = ["rustls-tls-native-roots"], optional = true }
 rtc-stack = { package = "rtc", version = "=0.22.0-alpha.2", optional = true }
 anyhow = "1"
+hex = "0.4"
 aws-lc-sys = "0.48"
 bytes = "1"
 futures = "0.3"
@@ -33,7 +34,7 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 libc = "0.2"
 memmap2 = { version = "0.9", optional = true }
 librqbit-core = { version = "9.1.0", default-features = false, features = ["sha1-ring"] }
-librqbit-dht = "9.1.0"
+z-torrent-dht = { version = "0.1.0", path = "../dht" }
 librqbit-lsd = { version = "9.1.0", default-features = false }
 backon = "1.5"
 bencode = { package = "librqbit-bencode", version = "9.1.0", default-features = false }
@@ -52,6 +53,7 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { optional = true, version = "0.37", features = ["bundled"] }
+crc32c = "0.6"
 sha1 = "0.11"
 sha2 = "0.11"
 tokio = { version = "1", features = ["rt-multi-thread", "io-util", "time", "net", "sync", "macros", "fs"] }

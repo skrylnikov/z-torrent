@@ -733,3 +733,13 @@ aside {
     width: 100%;
   }
 }
+.subscription {
+  display:flex;
+  align-items:center;
+  gap:6px;
+  flex-wrap:wrap;
+  padding:10px 0;
+  overflow-wrap:anywhere;
+  border-bottom:1px solid #ddd;
+}
+.subscription [role=alert]{color:#b22d29}

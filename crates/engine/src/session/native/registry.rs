@@ -39,6 +39,7 @@ impl Native {
             policy: p.policy.clone(),
             reserved_id: None,
             seed_resume: None,
+            reuse_feed: None,
             read_only: t.store.read_only,
             labels: p.labels.clone(),
             subfolder: p.subfolder.clone(),
@@ -223,11 +224,26 @@ impl Native {
             ensure!(opts.read_only && overwrite, "expected read-only seed");
             torrent.resume_bits = torrent.decode_snapshot(&snapshot);
         }
+        let previous_feed = opts
+            .reuse_feed
+            .as_ref()
+            .filter(|_| !overwrite && torrent.store.layout.feed.is_some())
+            .and_then(|hash| {
+                self.torrents
+                    .lock()
+                    .values()
+                    .find(|t| t.store.layout.hash.as_string() == *hash)
+                    .cloned()
+            });
         // A dropped add future cannot stop a blocking scan. Keep the output
         // reserved in the worker until it exits, even if its caller goes away.
-        let (torrent, _addition) = if overwrite {
+        let (mut torrent, _addition) = if overwrite || previous_feed.is_some() {
             tokio::task::spawn_blocking(move || -> Result<_> {
-                torrent.scan(created)?;
+                if let Some(old) = previous_feed {
+                    torrent.reuse_feed(&old)?
+                } else {
+                    torrent.scan(created)?;
+                }
                 if opts.read_only {
                     ensure!(
                         torrent.progress.get_mut().finished(),
@@ -241,6 +257,12 @@ impl Native {
             (torrent, addition)
         };
         let _guard = self.mutation().await?;
+        if self.super_seed {
+            let p = torrent.progress.get_mut();
+            if !p.verified.is_empty() && p.verified.iter().all(|v| *v) {
+                p.super_seed = Some(Box::new(super_seed::SuperSeed::new(p.verified.len())));
+            }
+        }
         let t = Arc::new(torrent);
         if !opts.paused {
             if self.download_slots.load(Ordering::Relaxed) > 0 {
@@ -299,7 +321,7 @@ impl Native {
         // Wait for ongoing positional writes before the same paths can be reused.
         let _drain = t.writes.write();
         t.removed.cancel();
-        self.memory.forget(id);
+        self.memory.forget(id, None);
         t.notify_state_change();
         for path in files {
             fs::remove_file(path)?;
@@ -362,6 +384,7 @@ impl Native {
                     .await
             }
             Command::Seed {
+                feed,
                 url_list,
                 version,
                 path,
@@ -380,8 +403,16 @@ impl Native {
                 let base = path.parent().unwrap().strip_prefix(&self.root)?.to_owned();
                 let cancel = self.cancel.clone();
                 let urls = trackers.unwrap_or_default();
+                let is_feed = feed.is_some();
                 let raw = tokio::task::spawn_blocking(move || {
                     let piece = piece_length.unwrap_or(256 << 10) as usize;
+                    if let Some(options) = feed {
+                        ensure!(
+                            matches!(version, None | Some(Version::V1)),
+                            "feed creation requires v1"
+                        );
+                        return feed::create(&path, options, piece, &urls, &cancel);
+                    }
                     match version.unwrap_or(Version::V1) {
                         Version::V1 => storage::create(&path, piece, &urls, &cancel),
                         kind => v2::create(&path, piece, &urls, &cancel, kind == Version::Hybrid),
@@ -392,12 +423,12 @@ impl Native {
                 self.add(
                     raw,
                     Options {
-                        read_only: self.read_only_seeds,
+                        read_only: self.read_only_seeds || is_feed,
                         base,
                         ..Default::default()
                     },
                     true,
-                    true,
+                    !is_feed,
                     None,
                 )
                 .await

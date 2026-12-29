@@ -63,8 +63,61 @@ impl BenchWriter {
     }
 }
 
+#[derive(Clone, Debug, Default, serde::Serialize, PartialEq, Eq)]
+pub struct FileAttributes {
+    pub hidden: bool,
+    pub executable: bool,
+    pub sha1: Option<String>,
+    pub symlink: Option<PathBuf>,
+}
+impl FileAttributes {
+    pub(super) fn parse(dict: &[u8]) -> Result<Self> {
+        let attr = blob(dict, b"attr").unwrap_or_default();
+        let sha1 = if field(dict, b"sha1").is_some() {
+            let hash = blob(dict, b"sha1")
+                .filter(|h| h.len() == 20)
+                .context("invalid file sha1")?;
+            Some(hex::encode(hash))
+        } else {
+            None
+        };
+        let symlink = if attr.contains(&b'l') {
+            ensure!(
+                !attr.contains(&b'p')
+                    && (field(dict, b"length").is_none() || int(dict, b"length") == Some(0)),
+                "invalid symlink length"
+            );
+            let mut path = PathBuf::new();
+            list(
+                field(dict, b"symlink path").context("missing symlink target")?,
+                |mut part| {
+                    path.push(component(
+                        string(&mut part).context("bad symlink component")?,
+                    )?);
+                    Ok(())
+                },
+            )?;
+            ensure!(!path.as_os_str().is_empty(), "empty symlink target");
+            Some(path)
+        } else {
+            None
+        };
+        Ok(Self {
+            hidden: attr.contains(&b'h'),
+            executable: attr.contains(&b'x'),
+            sha1,
+            symlink,
+        })
+    }
+    fn empty(&self) -> bool {
+        self == &Self::default()
+    }
+}
+
 #[derive(serde::Serialize, PartialEq, Eq)]
 pub(super) struct Entry {
+    #[serde(skip_serializing_if = "FileAttributes::empty")]
+    pub attributes: FileAttributes,
     pub path: PathBuf,
     pub length: usize,
     pub offset: usize,
@@ -86,6 +139,7 @@ pub(super) struct Layout {
     pub hashes: Vec<[u8; 20]>,
     pub v2: Option<v2::Index>,
     pub info: Vec<u8>,
+    pub feed: Option<feed::Feed>,
 }
 
 pub(super) fn component(raw: &[u8]) -> Result<&str> {
@@ -142,7 +196,7 @@ impl Layout {
         let mut padding = Vec::new();
         let (files, piece, size, hash, hashes, v2) =
             if field(info, b"meta version").is_some() || field(info, b"file tree").is_some() {
-                let tree = v2::Tree::parse(info)?;
+                let mut tree = v2::Tree::parse(info)?;
                 let (index, hashes, single) = tree.validate(info, raw, &name)?;
                 if !single {
                     folder.push(&name);
@@ -164,7 +218,12 @@ impl Layout {
                     let mut offset = 0;
                     let mut seen = HashSet::new();
                     list(raw, |f| {
-                        let length = int(f, b"length").context("missing length")?;
+                        let attributes = FileAttributes::parse(f)?;
+                        let length = if attributes.symlink.is_some() {
+                            0
+                        } else {
+                            int(f, b"length").context("missing length")?
+                        };
                         if blob(f, b"attr").is_some_and(|attr| attr.contains(&b'p')) {
                             padding.push(offset..offset + length);
                             offset += length;
@@ -180,6 +239,7 @@ impl Layout {
                             "invalid or duplicate path"
                         );
                         files.push(Entry {
+                            attributes,
                             path,
                             length,
                             offset,
@@ -189,6 +249,7 @@ impl Layout {
                     })?;
                 } else {
                     files.push(Entry {
+                        attributes: FileAttributes::parse(info)?,
                         path: name.clone().into(),
                         length: m.size,
                         offset: 0,
@@ -203,6 +264,22 @@ impl Layout {
                     .to_vec();
                 (files, m.piece, m.size, Id20::new(m.swarm), hashes, None)
             };
+        if files.iter().any(|f| f.attributes.symlink.is_some()) {
+            let targets: HashSet<_> = files
+                .iter()
+                .filter(|f| f.attributes.symlink.is_none())
+                .map(|f| &f.path)
+                .collect();
+            for f in &files {
+                if let Some(target) = &f.attributes.symlink {
+                    ensure!(
+                        targets.contains(target),
+                        "symlink must point to a regular torrent file"
+                    );
+                }
+            }
+        }
+        let feed = feed::Feed::parse(info, &files, folder != root)?;
         let mut trackers = Vec::new();
         let mut tiers = Vec::new();
         let push = |trackers: &mut Vec<String>, b: &[u8]| {
@@ -231,6 +308,7 @@ impl Layout {
             push(&mut trackers, url);
         }
         Ok(Self {
+            feed,
             tiers,
             padding,
             hash,
@@ -289,6 +367,9 @@ impl Layout {
             .join(&self.files[index].path)
     }
     pub fn describe(&self, value: &mut Value) {
+        if let Some(feed) = &self.feed {
+            value["feed"] = json!(feed);
+        }
         value["web_seed_count"] = json!(self.web_seeds.len());
         value["version"] = json!(match (&self.v2, self.hashes.is_empty()) {
             (None, _) => "v1",
@@ -610,6 +691,15 @@ pub(super) fn envelope(info: &[u8], trackers: &[String]) -> Vec<u8> {
     out.extend_from_slice(info);
     out.push(b'e');
     out
+}
+
+pub(super) fn open_feed_file(path: &Path) -> Result<File> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(OPEN_FLAGS)
+        .open(path)?;
+    ensure!(file.metadata()?.is_file(), "invalid feed item");
+    Ok(file)
 }
 
 pub(super) fn create(

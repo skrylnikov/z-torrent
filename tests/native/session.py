@@ -29,8 +29,9 @@ def run(root, info_hash, port):
     meta = (root / "test.torrent").read_bytes()
     config = dict(ipv4_only=True, bootstrap=[f"127.0.0.1:{port}"], trackers=False)
     tcp = local_port()
+    state = root / "down-state"
     with Session(root / "seed", listen=f"127.0.0.1:{tcp}", announce_port=tcp, **config) as up, \
-            Session(root / "down", listen="127.0.0.1:0", **config) as down:
+            Session(root / "down", listen="127.0.0.1:0", state_dir=str(state), **config) as down:
         seed = up.call("add", meta, overwrite=True)
         assert up.call("info")["engine"] == down.call("info")["engine"] == "native"
         assert seed["hash"] == info_hash
@@ -72,7 +73,18 @@ def run(root, info_hash, port):
         down.call("remove", id=tid)
         assert not down.call("list")
         assert (root / "down/test.bin").read_bytes() == source
-        print("DHT announce, lookup, magnet resolution, file streaming and control passed")
+        before = down.call("info")["dht"]
+
+    snapshot = (state / "dht.json").read_bytes()
+    with Session(root / "down", state_dir=str(state), dht_read_only=True, **config) as mobile_client:
+        assert mobile_client.call("info")["dht"]["stats"]["routing_table_size"] == 0
+    assert (state / "dht.json").read_bytes() == snapshot
+    with Session(root / "down", state_dir=str(state), **config) as restored:
+        after = restored.call("info")["dht"]
+        assert after["stats"]["id"] == before["stats"]["id"]
+        assert after["addr"] == before["addr"]
+        assert after["stats"]["routing_table_size"] > 0
+    print("DHT announce, lookup, restart, magnet resolution, file streaming and control passed")
 
 
 def transfer(root, tracker=None):
@@ -102,6 +114,9 @@ def transfer(root, tracker=None):
                 if e.code != -5 or attempt == 2:
                     raise
         if mode == "http":
+            missing = "ff" * 20
+            counts = down.call("tracker_scrape", announce=tracker, hashes=[seed["hash"], missing])
+            assert counts[seed["hash"]]["complete"] >= 1 and counts[missing]["complete"] == 0, counts
             chunk = down.call("read", id=t["id"], file=0, offset=0, length=32768, timeout_ms=6000)
             assert source.startswith(chunk)
             assert not down.call("status", id=t["id"])["stats"]["finished"]
@@ -180,10 +195,12 @@ def select_files(root):
         files = down.call("inspect", meta)["files"]
         assert {file["path"] for file in files} == {"a", "b"}
         tid = down.call("add", meta, peers=[up.call("info")["listen"]], only_files=[0])["id"]
-        progress = down.call("wait", id=tid, timeout_ms=5000)["stats"]["file_progress"]
+        stats = down.call("wait", id=tid, timeout_ms=5000)["stats"]
+        assert stats["partial_seed"]
+        progress = stats["file_progress"]
         assert progress[0] == files[0]["length"] and progress[1] < files[1]["length"]
         down.call("select", id=tid, files=[0, 1])
-        down.call("wait", id=tid, timeout_ms=5000)
+        assert not down.call("wait", id=tid, timeout_ms=5000)["stats"]["partial_seed"]
         for file in files:
             path = Path("files") / file["path"]
             assert (target / path).read_bytes() == (seed / path).read_bytes()
@@ -273,6 +290,56 @@ def recovery(root):
                     client.call("wait", id=tid, timeout_ms=3000)
                     assert (folder / "x").read_bytes() == data
         print("Disconnect, corrupt piece rejection, reassignment and reordered replies passed")
+
+
+def mobile(root):
+    data = os.urandom(32768)
+    meta, swarm_id = fixture(data, 16384)
+    path = root / "mobile"
+    with Session(path, **dict(LOCAL, dht=True, dht_read_only=True, bootstrap=[])) as client:
+        info = client.call("info")
+        assert info["dht"]["read_only"]
+        assert client.call("dht_scrape", hash=swarm_id.hex()) is None
+        (path / "x").write_bytes(data)
+        tid = client.call("add", meta, overwrite=True)["id"]
+        client.call("wait", id=tid, timeout_ms=3000)
+        client.call("deselect_pieces", id=tid, start=1, end=1)
+        with socket.create_connection(("127.0.0.1", int(info["listen"].split(":")[1])), 3) as sock, sock.makefile("rb") as stream:
+            def send(body):
+                sock.sendall(struct.pack(">I", len(body)) + body)
+
+            def receive(prefix):
+                while True:
+                    size, = struct.unpack(">I", stream.read(4))
+                    body = stream.read(size)
+                    if body.startswith(prefix):
+                        return body
+
+            sock.sendall(b"\x13BitTorrent protocol" + bytes(5) + b"\x10\0\x04" + swarm_id + os.urandom(20))
+            assert stream.read(68)[28:48] == swarm_id
+            assert b"11:lt_donthavei4e" in receive(b"\x14\0")
+            send(b"\x14\0d1:md11:lt_donthavei9eee")
+            send(b"\x05\xc0")
+            send(b"\x14\x04" + struct.pack(">I", 1))
+            send(b"\x14\x04" + struct.pack(">I", 1))
+            send(b"\x02")
+            receive(b"\x01")
+            assert client.call("invalidate_piece", id=tid, index=1)["changed"]
+            assert not client.call("invalidate_piece", id=tid, index=1)["changed"]
+            assert receive(b"\x14\x09") == b"\x14\x09" + struct.pack(">I", 1)
+            assert b"11:upload_onlyi1e" in receive(b"\x14\0")
+            assert client.call("status", id=tid)["stats"]["partial_seed"]
+            request = struct.pack(">III", 1, 0, 16384)
+            send(b"\x06" + request)
+            assert receive(b"\x10") == b"\x10" + request
+            client.call("select_pieces", id=tid, start=1, end=1)
+            assert b"11:upload_onlyi0e" in receive(b"\x14\0")
+            send(b"\x01")
+            send(b"\x04" + struct.pack(">I", 1))
+            assert receive(b"\x06") == b"\x06" + request
+            send(b"\x07" + request[:8] + data[16384:])
+            assert client.call("wait", id=tid, timeout_ms=3000)["stats"]["progress_bytes"] == len(data)
+            assert (path / "x").read_bytes() == data
 
 
 def partial_batch(root, limited=False):
@@ -417,7 +484,8 @@ if __name__ == "__main__":
     _, folder, info_hash, port, node_port, *trackers = sys.argv
     root = Path(folder)
     with ThreadPoolExecutor(11) as pool:
-        tests = [pool.submit(run, root, info_hash, int(port)),
+        tests = [pool.submit(mobile, root),
+                 pool.submit(run, root, info_hash, int(port)),
                  pool.submit(lifecycle, root, info_hash, node_port),
                  pool.submit(select_files, root),
                  pool.submit(swarm, root),

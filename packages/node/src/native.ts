@@ -1,6 +1,11 @@
 import { NativeClient, type NativeClientOptions } from './native-client.js'
 
-export { NativeClient, type NativeClientOptions, type NativeOptions } from './native-client.js'
+export {
+  NativeClient,
+  type NativeClientOptions,
+  type NativeOptions,
+  type DhtPublication,
+} from './native-client.js'
 export { NativeSession } from './native-session.js'
 export { NativeTorrent } from './native-torrent.js'
 export { NativeFile } from './native-file.js'

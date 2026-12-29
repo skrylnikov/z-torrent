@@ -1,3 +1,4 @@
+pub(super) mod priority;
 mod rotation;
 mod route;
 
@@ -262,7 +263,7 @@ impl Native {
         result
     }
 
-    fn ip_tracker(&self, url: &Url) -> bool {
+    pub(super) fn ip_tracker(&self, url: &Url) -> bool {
         (matches!(url.scheme(), "http" | "https")
             || (url.scheme() == "udp" && url.port().is_some()))
             && match url.host() {
@@ -286,13 +287,16 @@ impl Native {
         let mut sources = stream::SelectAll::<BoxStream<'static, SocketAddr>>::new();
         let private = torrent.as_ref().is_some_and(|t| t.store.layout.private);
         if !private && let Some(dht) = &self.dht {
-            sources.push(
-                dht.get_peers(
-                    hash,
-                    (torrent.is_some() && self.upload_slots > 0).then_some(self.announce),
-                )
-                .boxed(),
-            );
+            let job = torrent.as_ref().map(Arc::downgrade);
+            sources.push(dht.get_peers_with_seed(
+                hash,
+                (torrent.is_some() && self.upload_slots > 0).then_some(self.announce),
+                move || {
+                    job.as_ref()
+                        .and_then(|w| w.upgrade())
+                        .is_some_and(|t| t.progress.lock().bytes == t.store.layout.size)
+                },
+            ));
         }
         if !private && let Some(lsd) = &self.lsd {
             sources.push(
@@ -321,6 +325,7 @@ impl Native {
                 http.clone(),
                 udp.clone(),
                 self.public_trackers_only,
+                self.tracker_retries.clone(),
             ) {
                 sources.push(s);
             }
@@ -390,6 +395,13 @@ impl Native {
         exchanges: &AtomicUsize,
     ) -> Result<(Vec<u8>, Option<SocketAddr>, Option<Vec<usize>>)> {
         ensure!(uri.starts_with("magnet:?"), "expected magnet URI");
+        let pinned;
+        let uri = if let Some(source) = update::Source::parse(uri)? {
+            pinned = source.resolve(self, uri).await?.magnet;
+            &pinned
+        } else {
+            uri
+        };
         let magnet = Magnet::parse(uri)?;
         let hashes: Vec<_> = magnet
             .as_id20()
@@ -597,6 +609,7 @@ impl Native {
     async fn manage(self: &Arc<Self>, t: Arc<Torrent>) {
         let l = &t.store.layout;
         t.reports.lock().clear();
+        *t.tracker_addresses.lock() = [None; 2];
         use rand::seq::SliceRandom;
         let mut urls = l.trackers.clone();
         for tier in &l.tiers {
@@ -679,6 +692,7 @@ impl Native {
                 retry = Some(Instant::now() + Duration::from_millis(250));
             } else if can_dial {
                 let now = Instant::now();
+                let local = self.peer_addresses(&t);
                 let routes = self.routes.lock();
                 let mut queue: Vec<_> = known
                     .iter()
@@ -698,6 +712,10 @@ impl Native {
                             .map_or(Duration::ZERO, |(_, delay)| Duration::from_secs(1) - delay);
                         Some((
                             tried.len() < 1024 && tried.contains(&addr),
+                            std::cmp::Reverse(
+                                (now.saturating_duration_since(at) + lead).as_millis() / 250,
+                            ),
+                            std::cmp::Reverse(priority::rank(local, addr)),
                             at.checked_sub(lead).unwrap_or(at),
                             addr,
                             hash,
@@ -705,10 +723,10 @@ impl Native {
                     })
                     .collect();
                 drop(routes);
-                queue.sort_unstable_by_key(|&(tried, at, ..)| (tried, at));
+                queue.sort_unstable_by_key(|&(tried, age, rank, at, ..)| (tried, age, rank, at));
                 let direct = queue
                     .into_iter()
-                    .map(|(_, _, addr, hash)| (addr, hash, false));
+                    .map(|(.., addr, hash)| (addr, hash, false));
                 let requested = punches.drain(..).map(|addr| (addr, l.hash, true));
                 for (addr, hash, punch) in requested.chain(direct) {
                     if punch
@@ -756,11 +774,24 @@ impl Native {
                         continue;
                     }
                     failures += 1;
-                    // Let the active tracker's retry timer pace the next pass.
-                    if failures == urls.len() {
+                    let wait = |i:usize| {
+                        let url=Url::parse(&urls[i]).unwrap();
+                        hashes.iter().map(|h|self.tracker_retries.remaining(&url,Some(*h))).min().unwrap()
+                    };
+                    // Pace full passes with ordinary backoff, unless this tracker is blocked.
+                    if failures >= urls.len() {
                         failures = 0;
-                        continue;
+                        if wait(index).is_zero() { continue; }
                     }
+                    let mut next=index;
+                    let mut earliest=Duration::MAX;
+                    for offset in 1..=urls.len(){
+                        let i=(index+offset)%urls.len();
+                        let delay=wait(i);
+                        if delay<earliest {next=i;earliest=delay;}
+                        if delay.is_zero(){break}
+                    }
+                    if next==index {continue;}
                     if l.private {
                         t.tracker_epoch.send_replace(());
                         tasks.shutdown().await;
@@ -772,7 +803,7 @@ impl Native {
                             web.start(&mut channels, self, t.clone());
                         }
                     }
-                    index = (index + 1) % urls.len();
+                    index = next;
                     t.reports.lock().remove(&Url::parse(&urls[index]).unwrap());
                     source = self.discover(&hashes, &[], selected(index), Some(t.clone()));
                     rtc = signaling::Peers::new(self, &hashes, selected(index), Some(t.clone()));

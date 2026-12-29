@@ -11,6 +11,16 @@ import type { SeedOpts, ZTorrentNodeOpts } from './index.js'
 import { NativeSession } from './native-session.js'
 import { NativeTorrent, type Summary } from './native-torrent.js'
 
+export interface DhtPublication {
+  /** Hexadecimal Ed25519 public key and optional hexadecimal salt. */
+  key: string
+  salt?: string
+  seq: number
+  cas?: number
+  /** Sign the exact BEP 44 payload outside the native session. */
+  sign: (data: Uint8Array) => Uint8Array | Promise<Uint8Array>
+}
+
 export interface NativeOptions {
   root?: string
   addonPath?: string
@@ -28,8 +38,11 @@ export interface NativeOptions {
   http_origin?: string
   tcp_encryption?: 'off' | 'preferred' | 'required'
   ipv4_only?: boolean
+  dht_read_only?: boolean
+  bootstrap?: string[]
   session_peer_limit?: number
   upload_slots?: number
+  super_seed?: boolean
 }
 
 export type NativeClientOptions = ZTorrentNodeOpts & { native?: NativeOptions }
@@ -343,7 +356,17 @@ export class NativeClient extends EventEmitter {
 
   seed(
     input: string | Uint8Array,
-    opts: SeedOpts | Callback = {},
+    opts:
+      | (SeedOpts & {
+          feed?: {
+            items: string[]
+            archive?: boolean
+            archive_next?: string
+            prev?: string
+            source?: string
+          }
+        })
+      | Callback = {},
     callback?: Callback
   ): NativeTorrent {
     const options = typeof opts === 'function' ? {} : opts
@@ -357,6 +380,7 @@ export class NativeClient extends EventEmitter {
         const path = typeof input === 'string' ? await realpath(input) : undefined
         let source = path
         if (!source || !source.startsWith(this.#root + sep)) {
+          if (options.feed) throw new Error('Feed directory must be inside native.root')
           const name = options.name ?? (path ? basename(path) : 'data')
           if (!name || basename(name) !== name || name === '.' || name === '..')
             throw new Error('Invalid seed name')
@@ -369,7 +393,8 @@ export class NativeClient extends EventEmitter {
         return this.session.call<Summary>({
           op: 'seed',
           path: source,
-          piece_length: options.pieceLength,
+          feed: options.feed,
+          piece_length: options.pieceLength ?? (options.feed ? 16384 : undefined),
           version: options.protocolVersion,
           trackers:
             options.announceList?.flat() ??
@@ -379,6 +404,92 @@ export class NativeClient extends EventEmitter {
       },
       typeof opts === 'function' ? opts : callback
     )
+  }
+
+  /** Get a verified BEP 44 item. The target, salt and returned bencoded value are hex. */
+  async dhtGet(
+    hash: string,
+    salt?: string
+  ): Promise<{
+    hash: string
+    value: string
+    key?: string
+    salt?: string
+    seq?: number
+    sig?: string
+  } | null> {
+    await this.#open
+    return this.session.call({ op: 'dht_get', hash, salt })
+  }
+
+  /** Publish one complete bencoded value, optionally signing it as a mutable item. */
+  async dhtPut(
+    value: Uint8Array,
+    publication?: DhtPublication
+  ): Promise<{ hash: string; stored: number }> {
+    await this.#open
+    if (!publication) return this.session.call({ op: 'dht_put' }, value)
+    const { key, salt = '', seq, cas, sign } = publication
+    if (!/^[a-f0-9]{64}$/i.test(key) || !/^(?:[a-f0-9]{2}){0,64}$/i.test(salt))
+      throw new Error('Invalid public key or salt')
+    if (
+      !Number.isSafeInteger(seq) ||
+      seq < 0 ||
+      (cas !== undefined && (!Number.isSafeInteger(cas) || cas < 0))
+    )
+      throw new Error('Invalid sequence or CAS')
+    if (value.length > 1000) throw new Error('Value too large')
+    const bytes = Buffer.from(value)
+    const prefix = salt ? [Buffer.from(`4:salt${salt.length / 2}:`), Buffer.from(salt, 'hex')] : []
+    const sig = Buffer.from(
+      await sign(Buffer.concat([...prefix, Buffer.from(`3:seqi${seq}e1:v`), bytes]))
+    ).toString('hex')
+    return this.session.call({ op: 'dht_put', key, salt, seq, sig, cas }, bytes)
+  }
+
+  /** Publish a signed BEP 46 pointer to a 20-byte swarm ID. */
+  async publishUpdate(
+    hash: string,
+    publication: DhtPublication
+  ): Promise<{ hash: string; stored: number; magnet: string }> {
+    if (!/^[a-f0-9]{40}$/i.test(hash)) throw new Error('Expected a 20-byte info hash')
+    const value = Buffer.concat([
+      Buffer.from('d2:ih20:'),
+      Buffer.from(hash, 'hex'),
+      Buffer.from('e'),
+    ])
+    const result = await this.dhtPut(value, publication)
+    const magnet =
+      'magnet:?xs=urn:btpk:' + publication.key + (publication.salt ? '&s=' + publication.salt : '')
+    return { ...result, magnet }
+  }
+
+  /** Resolve the current verified BEP 46 version without changing the download queue. */
+  async resolveUpdate(magnet: string): Promise<{ hash: string; seq: number; magnet: string }> {
+    await this.#open
+    return this.session.call({ op: 'resolve_update', magnet })
+  }
+
+  /** BEP 33 estimates, or null when no node supplied valid filters. */
+  async dhtScrape(
+    hash: string
+  ): Promise<{ seeds: number; peers: number; responses: number } | null> {
+    await this.#open
+    return this.session.call({ op: 'dht_scrape', hash })
+  }
+
+  /** BEP 48 HTTP tracker counters keyed by hexadecimal info hash. */
+  async trackerScrape(
+    announce: string,
+    hashes: string[]
+  ): Promise<
+    Record<
+      string,
+      { complete: number; incomplete: number; downloaded: number; downloaders?: number }
+    >
+  > {
+    await this.#open
+    return this.session.call({ op: 'tracker_scrape', announce, hashes })
   }
 
   async get(input: Identifier): Promise<NativeTorrent | null> {

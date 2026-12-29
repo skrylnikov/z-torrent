@@ -2,6 +2,10 @@
 
 BitTorrent tracker **client** and **server** for Node.js and the browser: HTTP(S), UDP ([BEP 15](https://www.bittorrent.org/beps/bep_0015.html)), and WebSocket / WebRTC-style signaling.
 
+The HTTP server returns the observed address in the packed [BEP 24](https://www.bittorrent.org/beps/bep_0024.html) `external ip` field. The Node HTTP client exposes this as `externalIp` on the `update` event. Treat this value as a tracker observation.
+
+The HTTP client honors [BEP 31](https://www.bittorrent.org/beps/bep_0031.html) `retry in` on failed announce and scrape requests. The delay is in minutes. `never` applies for the life of the tracker instance. Scrape restrictions are tracked separately for each query.
+
 ## Install
 
 ```bash

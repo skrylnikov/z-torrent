@@ -6,7 +6,12 @@ import bencode from 'bencode'
 import Debug from 'debug'
 import { bin2hex, hex2bin, arr2text, text2arr, arr2hex } from 'uint8-util'
 
-import { arrayRemove, compact2stringMulti, compact2stringMulti6 } from '@z-torrent/core/utils'
+import {
+  arrayRemove,
+  unpackIp,
+  compact2stringMulti,
+  compact2stringMulti6,
+} from '@z-torrent/core/utils'
 import * as common from '@z-torrent/core/tracker/common'
 import { Tracker, type TrackerClientContext } from '@z-torrent/core/tracker'
 
@@ -65,6 +70,7 @@ export class HTTPTracker extends Tracker {
   cleanupFns: Array<() => void>
   maybeDestroyCleanup: (() => void) | null
   _trackerId?: string
+  private readonly _retryAt = new Map<string, number>()
   override DEFAULT_ANNOUNCE_INTERVAL = 30 * 60 * 1000
 
   constructor(client: TrackerClientContext, announceUrl: string) {
@@ -174,6 +180,13 @@ export class HTTPTracker extends Tracker {
         (requestUrl.indexOf('?') === -1 ? '?' : '&') +
         common.querystringStringify(params)
     )
+    const announce = requestUrl === this.announceUrl
+    const key = announce ? 'announce' : parsedUrl.search
+    const retryAt = this._retryAt.get(key)
+    if (retryAt !== undefined) {
+      if (Date.now() < retryAt) throw new Error('Request deferred by tracker retry policy')
+      this._retryAt.delete(key)
+    }
     let agent: unknown
     if (this.client.proxyOpts) {
       agent =
@@ -220,10 +233,10 @@ export class HTTPTracker extends Tracker {
     }
     if (this.destroyed) return
 
-    if (status !== 200) {
-      throw new Error(`Non-200 response code ${status} from ${this.announceUrl}`)
-    }
+    const httpError =
+      status === 200 ? null : new Error(`Non-200 response code ${status} from ${this.announceUrl}`)
     if (!data || data.length === 0) {
+      if (httpError) throw httpError
       throw new Error(`Invalid tracker response from ${this.announceUrl}`)
     }
 
@@ -231,16 +244,31 @@ export class HTTPTracker extends Tracker {
     try {
       decoded = bencode.decode(data) as BencodeResponse
     } catch (err) {
+      if (httpError) throw httpError
       throw new Error(
         `Error decoding tracker response: ${err instanceof Error ? err.message : String(err)}`
       )
     }
     const failure = trackerMessage(decoded['failure reason'])
     if (failure) {
+      const field = decoded['retry in']
+      const value = field instanceof Uint8Array ? arr2text(field) : field
+      const minutes = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value
+      if (
+        value === 'never' ||
+        (typeof minutes === 'number' && Number.isSafeInteger(minutes) && minutes > 0)
+      ) {
+        const delay = typeof minutes === 'number' ? minutes * 60_000 : Infinity
+        if (announce || this._retryAt.size < 256) this._retryAt.set(key, Date.now() + delay)
+        if (announce && this.interval)
+          this.setInterval(delay === Infinity ? 0 : Math.min(delay, 2_147_483_647))
+      }
+      if (httpError) throw httpError
       debug(`failure from ${requestUrl} (${failure})`)
       throw new Error(failure)
     }
 
+    if (httpError) throw httpError
     const warning = trackerMessage(decoded['warning message'])
     if (warning) {
       debug(`warning from ${requestUrl} (${warning})`)
@@ -262,7 +290,12 @@ export class HTTPTracker extends Tracker {
         typeof trackerId === 'string' ? trackerId : Buffer.from(trackerId).toString('latin1')
     }
 
+    const raw = data['external ip']
     const response = Object.assign({}, data, {
+      externalIp:
+        raw instanceof Uint8Array && (raw.length === 4 || raw.length === 16)
+          ? unpackIp(raw)
+          : undefined,
       announce: this.announceUrl,
       infoHash: !data.info_hash
         ? this.client.infoHash
@@ -319,8 +352,11 @@ export class HTTPTracker extends Tracker {
     }
 
     keys.forEach((_infoHash) => {
-      const infoHash =
-        _infoHash.length !== 20 ? arr2hex(text2arr(_infoHash) as Uint8Array) : bin2hex(_infoHash)
+      const infoHash = /^[a-f0-9]{40}$/i.test(_infoHash)
+        ? _infoHash.toLowerCase()
+        : _infoHash.length === 20
+          ? bin2hex(_infoHash)
+          : arr2hex(text2arr(_infoHash) as Uint8Array)
 
       const response = Object.assign({}, files[_infoHash], {
         announce: this.announceUrl,

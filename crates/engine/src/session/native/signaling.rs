@@ -189,16 +189,23 @@ impl Tracker {
     }
 
     fn announce(&self) -> Value {
-        let (left, downloaded, uploaded) = self.torrent.as_ref().map_or((1, 0, 0), |t| {
-            let bytes = t.progress.lock().bytes;
-            (
-                t.store.layout.size - bytes,
-                bytes,
-                t.uploaded.load(Ordering::Relaxed),
-            )
-        });
-        json!({"action":"announce","info_hash":self.hash,"peer_id":binary(&self.id.0),
-            "left":left,"downloaded":downloaded,"uploaded":uploaded,"numwant":0})
+        let (left, downloaded, uploaded, partial) =
+            self.torrent.as_ref().map_or((1, 0, 0, false), |t| {
+                let p = t.progress.lock();
+                let bytes = p.bytes;
+                (
+                    t.store.layout.size - bytes,
+                    bytes,
+                    t.uploaded.load(Ordering::Relaxed),
+                    p.partial_seed(&t.store.layout),
+                )
+            });
+        let mut msg = json!({"action":"announce","info_hash":self.hash,"peer_id":binary(&self.id.0),
+            "left":left,"downloaded":downloaded,"uploaded":uploaded,"numwant":0});
+        if partial {
+            msg["event"] = json!("paused");
+        }
+        msg
     }
 
     async fn offer(&self, available: bool) -> Option<(Offer, String)> {
@@ -303,7 +310,7 @@ impl Tracker {
                         if self.playback && result.is_some() {
                             retry = Some(Instant::now() + Duration::from_secs(3));
                         }
-                        msg["event"] = json!("started");
+                        if msg["event"].is_null() {msg["event"] = json!("started");}
                         complete = msg["left"] == 0;
                         started = true;
                     }
