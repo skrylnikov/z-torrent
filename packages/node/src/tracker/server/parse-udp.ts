@@ -52,7 +52,7 @@ export function parseUdpRequest(msg: Uint8Array | Buffer, rinfo: RemoteInfo): Pa
     if (!params.event) throw new Error('invalid event')
 
     const ip = bufferMsg.readUInt32BE(84)
-    params.ip = ip ? bufferMsg.subarray(84, 88).join('.') : rinfo.address
+    params.ip = ip && rinfo.family === 'IPv4' ? bufferMsg.subarray(84, 88).join('.') : rinfo.address
 
     params.key = bufferMsg.readUInt32BE(88)
 
@@ -62,7 +62,8 @@ export function parseUdpRequest(msg: Uint8Array | Buffer, rinfo: RemoteInfo): Pa
     )
 
     params.port = bufferMsg.readUInt16BE(96) || rinfo.port
-    params.addr = `${params.ip}:${params.port}`
+    params.addr =
+      rinfo.family === 'IPv6' ? `[${params.ip}]:${params.port}` : `${params.ip}:${params.port}`
     params.compact = 1
     const chunks: Uint8Array[] = []
     for (let i = 98; i < msg.length;) {

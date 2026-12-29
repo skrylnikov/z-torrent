@@ -14,9 +14,10 @@ export class TorrentDiscovery {
 
   start(torrent: Torrent, getAnnounceOpts?: () => Record<string, unknown>): Discovery {
     let trackerOpts: DiscoveryOptions['tracker'] = torrent.client.tracker
-    const ctr = torrent.client.tracker
+    const ctr = torrent.client.tracker === true ? {} : torrent.client.tracker
     if (ctr && typeof ctr === 'object') {
       trackerOpts = Object.assign({}, ctr, {
+        dnsPreferences: !torrent.private && ctr.dnsPreferences === true,
         getAnnounceOpts: (): TrackerAnnounceOpts => {
           if (torrent.destroyed) return {}
 
@@ -31,6 +32,7 @@ export class TorrentDiscovery {
           if (getAnnounceOpts) {
             Object.assign(opts, getAnnounceOpts())
           }
+          if (torrent.partialSeed) opts.event = 'paused'
           return opts
         },
       })
@@ -76,6 +78,7 @@ export class TorrentDiscovery {
       dht: torrent.private ? false : (torrent.client.dht ?? false),
       ...(trackerOpts !== undefined ? { tracker: trackerOpts } : {}),
       port: torrent.client.torrentPort,
+      isSeed: () => torrent.isSeeder,
       userAgent: USER_AGENT,
       ...(torrent.private || torrent.client.lsd !== undefined
         ? { lsd: !torrent.private && torrent.client.lsd === true }

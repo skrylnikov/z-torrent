@@ -7,6 +7,8 @@ use std::{num::NonZeroU32, path::Path as FsPath, sync::Mutex};
 pub struct Settings {
     pub port: u16,
     pub dht: bool,
+    #[serde(default)]
+    pub catalog_mib: u32,
     pub trackers: bool,
     pub utp: bool,
     #[serde(default = "webrtc_default")]
@@ -27,6 +29,7 @@ impl Default for Settings {
         Self {
             port: 51413,
             dht: true,
+            catalog_mib: 0,
             trackers: true,
             utp: true,
             webrtc: webrtc_default(),
@@ -76,7 +79,8 @@ impl Settings {
     }
     pub fn apply(&self, root: &FsPath, client: &Client) -> anyhow::Result<()> {
         anyhow::ensure!(
-            self.port >= 1024
+            matches!(self.catalog_mib, 0 | 4 | 16 | 64)
+                && self.port >= 1024
                 && self.port
                     != env::var("ZT_BIND")
                         .ok()

@@ -2,17 +2,13 @@ import { EventEmitter } from 'node:events'
 import { isIP } from 'node:net'
 import { basename, join } from 'node:path'
 
+import type { TorrentFeed } from '@z-torrent/core/parse'
+
 import type { NativeClient } from './native-client.js'
 import { NativeFile, type NativeEntry } from './native-file.js'
 
 export interface Summary {
-  feed?: {
-    items: number[]
-    archive: boolean
-    archive_next: string | null
-    prev: string | null
-    source: string | null
-  }
+  feed?: TorrentFeed
   id: number
   hash: string
   hash_v2?: string

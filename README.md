@@ -2,18 +2,18 @@
 
 Stream verified pieces while a torrent downloads. Use JavaScript in the browser, choose JavaScript or Rust in Node.js, or embed the Rust engine in a native application. The Node clients share file ranges, async iteration, piece priorities and lifecycle events.
 
-[Quick start](packages/node/docs/get-started.md) · [JavaScript API](packages/node/docs/api.md) · [Native sessions](native/SESSION.md) · [Benchmarks](benchmarks/native/README.md#release-comparison) · [Live demo](https://z-torrent.xyz/) · [Site build](apps/site/README.md)
+[Documentation](packages/node/docs/README.md) · [BEP support](packages/node/docs/bep_support.md) · [Quick start](packages/node/docs/get-started.md) · [JavaScript API](packages/node/docs/api.md) · [Native sessions](native/SESSION.md) · [Benchmarks](benchmarks/native/README.md#release-comparison) · [Live demo](https://z-torrent.xyz/) · [Site build](apps/site/README.md)
 
 ## Choose a runtime
 
-| Runtime                                                                     | Install                                          | When to use it                                      |
-| --------------------------------------------------------------------------- | ------------------------------------------------ | --------------------------------------------------- |
-| [Node.js](packages/node/README.md)                                          | `npm install @z-torrent/node`                    | JS wire plugins, custom stores and Node streams     |
-| [Node.js with Rust](packages/node/README.md#choosing-an-engine)             | `npm install @z-torrent/node @z-torrent/native`  | Native TCP, optional µTP, WebRTC and HTTP playback  |
-| [Browser](packages/browser/README.md)                                       | `npm install @z-torrent/browser`                 | WebRTC peers, Web Seeds and service worker playback |
-| [Self-hosted server](apps/server/README.md)                                     | Docker Compose                                   | Manage a persistent Rust queue from a browser      |
-| [Rust](crates/engine/README.md)                                               | `cargo add ztorrent-rust`                        | Async clients inside a Tokio runtime                |
-| [C ABI](https://github.com/skrylnikov/z-torrent/releases/tag/native-v0.2.0) | Extract the header and shared libraries together | Embed in other languages without a Node process     |
+| Runtime                                                         | Install                                          | When to use it                                      |
+| --------------------------------------------------------------- | ------------------------------------------------ | --------------------------------------------------- |
+| [Node.js](packages/node/README.md)                              | `npm install @z-torrent/node`                    | JS wire plugins, custom stores and Node streams     |
+| [Node.js with Rust](packages/node/README.md#choosing-an-engine) | `npm install @z-torrent/node @z-torrent/native`  | Native TCP, optional µTP, WebRTC and HTTP playback  |
+| [Browser](packages/browser/README.md)                           | `npm install @z-torrent/browser`                 | WebRTC peers, Web Seeds and service worker playback |
+| [Self-hosted server](apps/server/README.md)                     | Docker Compose                                   | Manage a persistent Rust queue from a browser       |
+| [Rust](crates/engine/README.md)                                 | `cargo add ztorrent-rust`                        | Async clients inside a Tokio runtime                |
+| [C ABI](native/README.md)                                       | Extract the header and shared libraries together | Embed in other languages without a Node process     |
 
 Prebuilt Rust packages support macOS arm64 and x64, Linux glibc arm64 and x64, and Linux musl x64. Keep optional npm dependencies enabled. The native Node entry requires Node.js 24.11 or newer. [Blood](native/README.md) is a separate single-peer experiment.
 
@@ -46,12 +46,21 @@ import { ZTorrent } from '@z-torrent/browser/standalone'
 const client = new ZTorrent()
 client.on('error', console.error)
 const input = document.querySelector('input[type=file]')
-input.onchange = () => {
-  if (input.files.length) client.seed(input.files[0], (torrent) => console.log(torrent.magnetURI))
+input.onchange = async () => {
+  const file = input.files[0]
+  if (!file) return
+  const torrent = client.add(new Uint8Array(await file.arrayBuffer()))
+  torrent.once('ready', () => console.log(torrent.files.map((item) => item.name)))
 }
 ```
 
-Add a file input to the page and choose a file to seed. Browser peers need WebRTC and a shared signaling tracker. TCP-only seeds cannot connect directly. See [WebRTC setup for Rust](native/SESSION.md#browser-peers), [browser playback](packages/browser/README.md) and [tested interoperability](docs/interop.md).
+Add `<input type="file" accept=".torrent">` to the page and choose a trusted torrent file. Browser peers need WebRTC and a shared signaling tracker. TCP-only seeds cannot connect directly. See [WebRTC setup for Rust](native/SESSION.md#browser-peers), [browser playback](packages/browser/README.md) and [tested interoperability](docs/interop.md).
+
+## Protocol support
+
+All three runtimes can download v1, v2 and hybrid torrents. Choose files with a magnet's `so` parameter, or change the selection after metadata arrives. A partial seed shares the pieces it holds while other files remain unselected.
+
+For IP discovery, Node.js and Rust support dual-stack DHT, trackers and local discovery. [DNS tracker preferences](packages/node/docs/tracker/README.md#dns-tracker-preferences) are opt-in. The browser uses WebSocket signaling. See the [BEP matrix](packages/node/docs/bep_support.md) for runtime limits, signed updates and feed support.
 
 ## Performance
 
@@ -113,7 +122,6 @@ localStorage.removeItem('debug')
 Run `bash scripts/check-rust.sh` from the root to check formatting and run Clippy on all targets with default features in the application, engine and extension workspaces. CI treats warnings as errors.
 
 Run `cargo test --workspace --locked` from the root for both applications and shared libraries. Run `cargo test --manifest-path crates/engine/Cargo.toml --locked` separately for the engine. Add `--features bench,sqlite` for the CI suite, including batch writes and SQLite recovery. The [engine workflow](.github/workflows/ci.yml) also runs loopback scheduler and event tests. Build and run Server from `apps/server` so it finds its local data and web assets. Cargo puts application binaries in the root `target/` directory.
-
 
 Use Node.js 26 (see `.node-version`) and the pnpm version pinned in `package.json`.
 The packages support Node.js 24+. Installing the development tools requires at least

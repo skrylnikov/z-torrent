@@ -1,5 +1,6 @@
 import { Agent, get as httpGet, type IncomingMessage } from 'node:http'
 import { get as httpsGet } from 'node:https'
+import { isIP } from 'node:net'
 import { buffer } from 'node:stream/consumers'
 
 import bencode from 'bencode'
@@ -14,6 +15,8 @@ import {
 } from '@z-torrent/core/utils'
 import * as common from '@z-torrent/core/tracker/common'
 import { Tracker, type TrackerClientContext } from '@z-torrent/core/tracker'
+
+import { announceKey, requestAddresses } from './addresses.js'
 
 const debug = Debug('@z-torrent/node:tracker:http-tracker')
 const HTTP_SCRAPE_SUPPORT = /\/(announce)[^/]*$/
@@ -95,6 +98,7 @@ export class HTTPTracker extends Tracker {
     if (this.destroyed) return
 
     const params = {
+      key: announceKey(this.client),
       ...opts,
       ...(this._trackerId ? { trackerid: this._trackerId } : {}),
       compact: opts.compact == null ? 1 : opts.compact,
@@ -105,16 +109,13 @@ export class HTTPTracker extends Tracker {
 
     if (params.left !== 0 && !params.left) params.left = 16384
 
-    this._request(this.announceUrl, params)
-      .then((data) => {
-        if (data && !this.destroyed) this._onAnnounceResponse(data)
-      })
-      .catch((cause: unknown) => {
-        if (this.destroyed) return
-        const err = cause instanceof Error ? cause : new Error(String(cause))
-        this.client.emit('trackerError', err)
-        this.client.emit('warning', err)
-      })
+    requestAddresses(this, false, (address, pin, fail) => {
+      this._request(this.announceUrl, params, pin ? address : undefined)
+        .then((data) => {
+          if (data && !this.destroyed) this._onAnnounceResponse(data)
+        })
+        .catch((cause: unknown) => fail(cause instanceof Error ? cause : new Error(String(cause))))
+    })
   }
 
   override scrape(opts: ScrapeOpts): void {
@@ -173,7 +174,8 @@ export class HTTPTracker extends Tracker {
 
   async _request(
     requestUrl: string,
-    params: Parameters<typeof common.querystringStringify>[0]
+    params: Parameters<typeof common.querystringStringify>[0],
+    address?: string
   ): Promise<BencodeResponse | undefined> {
     const parsedUrl = new URL(
       requestUrl +
@@ -214,13 +216,47 @@ export class HTTPTracker extends Tracker {
     const signal = controller.signal
     const headers = { 'user-agent': this.client.userAgent || '' }
     try {
-      if (agent instanceof Agent) {
+      if (address || agent instanceof Agent) {
         const get = parsedUrl.protocol === 'https:' ? httpsGet : httpGet
         const response = await new Promise<IncomingMessage>((resolve, reject) => {
-          get(parsedUrl, { agent, signal, headers }, resolve).once('error', reject)
+          // Keep the hostname for Host and TLS while pinning this connection to its family.
+          get(
+            parsedUrl,
+            {
+              signal,
+              headers,
+              ...(address
+                ? {
+                    agent: false,
+                    localAddress:
+                      this.client.localAddress === '::' ? undefined : this.client.localAddress,
+                    family: isIP(address),
+                    lookup: (_host, _opts, done) => done(null, address, isIP(address)),
+                  }
+                : { agent: agent as Agent }),
+            },
+            resolve
+          ).once('error', reject)
         })
         status = response.statusCode
-        data = await buffer(response)
+        const location = response.headers.location
+        if (
+          address &&
+          location &&
+          status &&
+          [301, 302, 303, 307, 308].includes(status) &&
+          !this.client.localAddress
+        ) {
+          response.resume()
+          const redirected = await globalThis.fetch(new URL(location, parsedUrl), {
+            signal,
+            headers,
+          })
+          status = redirected.status
+          data = new Uint8Array(await redirected.arrayBuffer())
+        } else {
+          data = await buffer(response)
+        }
       } else {
         const init: RequestInit & { dispatcher?: unknown } = { signal, headers }
         if (agent) init.dispatcher = agent
@@ -319,12 +355,16 @@ export class HTTPTracker extends Tracker {
     } else if (Array.isArray(data.peers)) {
       data.peers.forEach((peer) => {
         const ip = typeof peer.ip === 'string' ? peer.ip : arr2text(peer.ip)
-        this.client.emit('peer', `${ip}:${peer.port}`)
+        this.client.emit(
+          'peer',
+          `${ip.includes(':') && !ip.startsWith('[') ? `[${ip}]` : ip}:${peer.port}`
+        )
       })
     }
 
     if (ArrayBuffer.isView(data.peers6)) {
       try {
+        if (data.peers6.byteLength % 18 !== 0) throw new Error('Invalid peers6 length')
         addrs = compact2stringMulti6(Buffer.from(data.peers6 as Uint8Array))
       } catch (err) {
         this.client.emit('warning', err)

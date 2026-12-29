@@ -7,6 +7,8 @@ import type { ZTManifest } from './manifest/index.js'
 export interface ChunkStore {
   /** Prepare files that have no pieces before the torrent becomes ready. */
   prepareEmptyFiles?(): Promise<void>
+  /** Whether a local copy can populate this piece without replacing existing bytes. */
+  canReuse?(index: number): Promise<boolean>
   get(
     index: number,
     opts: { offset?: number; length?: number },
@@ -41,6 +43,7 @@ export interface DiscoveryOptions {
   announce?: string[]
   dht?: boolean | object
   dhtPort?: number
+  isSeed?: () => boolean
   lsd?: boolean
   tracker?: boolean | object
   userAgent?: string
@@ -62,6 +65,7 @@ export interface ConnectionPoolInstance extends ConnectionPool {
 export interface DHTInstance {
   listening?: boolean
   destroyed?: boolean
+  supports?(host: string): boolean
   addNode?(node: { host: string; port: number }): void
   once(event: 'error', fn: (err: Error) => void): void
   once(event: string, fn: (...args: unknown[]) => void): void

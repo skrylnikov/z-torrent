@@ -1,5 +1,6 @@
-//! SQLite-backed BEP 46 subscriptions. Only the publisher's signed bytes are retained.
+//! SQLite-backed signed BEP 46 subscriptions and web feeds.
 use super::*;
+pub(super) mod web;
 use update::{Source, update_hash};
 use z_torrent_dht::item::{Item, Signature};
 
@@ -12,6 +13,8 @@ pub struct Subscription {
     pub hash: String,
     pub pending: bool,
     pub automatic: bool,
+    pub publisher: Option<String>,
+    pub items: Option<Vec<(String, String)>>,
     pub busy: bool,
     pub error: Option<String>,
 }
@@ -51,6 +54,7 @@ impl Record {
 }
 #[derive(Default)]
 pub(super) struct Subscriptions {
+    web: std::collections::BTreeMap<String, web::Feed>,
     records: std::collections::BTreeMap<String, Record>,
     busy: HashSet<String>,
     topics: HashMap<String, tokio_util::sync::DropGuard>,
@@ -77,10 +81,17 @@ impl Subscriptions {
                     pending: r.queued.as_ref() != Some(&hash),
                     hash,
                     automatic: r.automatic,
+                    publisher: None,
+                    items: None,
                     busy: self.busy.contains(id),
                     error: r.error.clone(),
                 }
             })
+            .chain(
+                self.web
+                    .iter()
+                    .map(|(id, r)| r.summary(id, self.busy.contains(id))),
+            )
             .collect()
     }
 }
@@ -124,7 +135,7 @@ impl Native {
         Ok(())
     }
     fn watch_topic(self: &Arc<Self>, id: String, item: Item) {
-        let Some(dht) = &self.dht else { return };
+        let Some(dht) = self.dht.first() else { return };
         if dht.read_only() {
             return;
         }
@@ -193,9 +204,7 @@ impl Native {
         for (id, item) in topics {
             self.watch_topic(id, item);
         }
-        if self.dht.is_none() {
-            return Ok(());
-        }
+        self.restore_web()?;
         let weak = Arc::downgrade(self);
         let cancel = self.cancel.clone();
         tokio::spawn(async move {
@@ -209,11 +218,21 @@ impl Native {
                         .records
                         .iter()
                         .filter(|(_, r)| {
-                            now().saturating_sub(r.checked) >= 1200 || r.checked > now()
+                            !client.dht.is_empty() && {
+                                now().saturating_sub(r.checked) >= 1200 || r.checked > now()
+                            }
                         })
                         .map(|(id, _)| id.clone())
                         .collect();
-                    futures::stream::iter(due)
+                    let feeds: Vec<_> = client
+                        .subscriptions
+                        .lock()
+                        .web
+                        .iter()
+                        .filter(|(_, f)| f.due())
+                        .map(|(id, _)| id.clone())
+                        .collect();
+                    futures::stream::iter(due.into_iter().chain(feeds))
                         .for_each_concurrent(8, |id| {
                             let client = &client;
                             async move {
@@ -303,6 +322,9 @@ impl Native {
         id: &str,
         action: &str,
     ) -> Result<()> {
+        if id.starts_with("web-") {
+            return self.web_action(id, action).await;
+        }
         self.update_subscription(id, action, None).await
     }
 
@@ -357,7 +379,7 @@ impl Native {
                         r.value = item.value().into();
                         r.signature = item.signature().unwrap().sig.to_vec();
                         self.save_subscription(id, &r)?;
-                        if !pushed && let Some(dht) = &self.dht {
+                        if !pushed && let Some(dht) = self.dht.first() {
                             let _ = dht.subscribe_topic(item.clone());
                         }
                     } else {

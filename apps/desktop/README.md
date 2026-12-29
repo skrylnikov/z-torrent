@@ -1,7 +1,9 @@
 # Z-Torrent Desktop
 
-GPUI Kit 1.1 frontend for the Rust client in ../../crates/engine. The UI runs on the main thread.
+GPUI Kit 1.1 frontend for the [Rust engine](../../crates/engine/README.md). The UI runs on the main thread.
 A Tokio worker owns the session and publishes snapshots twice per second.
+
+See the [Rust column of the protocol matrix](../../packages/node/docs/bep_support.md) for torrent, tracker and DHT support. The [native session reference](../../native/SESSION.md) describes the engine API. Some options, including BEP 34 DNS tracker preferences, are only available to applications that configure the session directly.
 
 Choose System, English or Russian in Settings → Language. The choice is saved immediately. System follows the OS language with English as fallback and honors `ZT_LANG=ru` or `ZT_LANG=en`.
 
@@ -14,6 +16,9 @@ cargo test --locked
 
 The test uses loopback sockets with DHT and trackers disabled.
 The desktop app uses the engine defaults including DHT and trackers.
+For [BEP 45](https://www.bittorrent.org/beps/bep_0045.html), start the app with `ZT_DHT_BIND` set to a comma-separated list of local IPs. Each IP exposes a separate DHT node. The first handles signed subscriptions. Omit the variable to use the default socket.
+
+Enable the local DHT catalog in network settings by selecting 4, 16 or 64 MiB and restarting. It defaults to off. With DHT enabled, peers can see background metadata requests. Open DHT search to see new arrivals, entries added in the last hour and disk usage. Search by title or hash and choose Add to download a result. Eviction in `resume/catalog.db` prioritizes entries with zero reported peers and seeds, then unknown availability, then smaller swarms. Turning the catalog off preserves the file. See [catalog storage and privacy](../../native/SESSION.md#local-dht-catalog).
 Adding a file or magnet starts downloading immediately. Completed downloads
 continue seeding until paused, removed or the app exits. Removing keeps the payload.
 Downloads go to Z-Torrent under the system Downloads directory (fallback home).
@@ -67,6 +72,14 @@ torrent can be waiting for requests even when discovery is working.
 
 The loopback tests cover a local HTTP tracker as the only source of peers,
 and a separate transfer where only the seed knows the downloader address.
+
+### Creating a signed torrent
+
+Click **Create** and select a file or directory, an X.509 certificate (PEM or DER) and its unencrypted RSA private key (PKCS#8 or PKCS#1 PEM). Use a reverse-DNS publisher ID such as `org.example`. Hybrid is the default. A public BEP 39 update URL is optional for hybrid and v1. Keep the key outside the source directory. Choose a new output path. Saving embeds the certificate and a BEP 35 RSA/SHA-256 signature and does not start seeding.
+
+### RSS and torrent updates
+
+Copy a public RSS 2.0 feed URL and click RSS. Choose Download next to an episode to add it. For a torrent with a BEP 39 URL, open Overview and choose Follow updates at the displayed host. That host receives the current torrent hash. RSS items and updates require confirmation by default. For signed BEP 39 subscriptions, compare the displayed SHA-256 certificate fingerprint with the publisher's fingerprint from an independent source before enabling auto-download. See [signature verification and limits](../../native/SESSION.md#torrent-signatures). Unsubscribing keeps existing downloads. See [subscription limits and privacy](../../native/SESSION.md#rss-and-url-subscriptions).
 
 ### Interrupted magnet downloads
 

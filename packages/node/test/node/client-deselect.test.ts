@@ -1,8 +1,9 @@
 import { MemoryChunkStore } from '@z-torrent/core/utils'
-import { test, expect } from 'vitest'
+import { test, expect, vi } from 'vitest'
 import type { Torrent } from '@z-torrent/core'
 import { fixtures } from '@z-torrent/fixtures'
 
+import type { Discovery } from '../../src/discovery/index.js'
 import { ZTorrent } from '../../dist/index.js'
 import { LOCAL_CLIENT_OPTIONS, PEER_LOCAL_TIMEOUT_MS } from '../common.js'
 
@@ -192,5 +193,80 @@ test(
         expect(torrent.pieces.filter((a) => a === null).length).toBe(12)
       },
     })
+  }
+)
+
+test(
+  'BEP 21 and 54: withdraw and restore a selected piece',
+  { timeout: PEER_LOCAL_TIMEOUT_MS },
+  async () => {
+    const seed = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: false })
+    const client = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, tracker: true, utp: false })
+    try {
+      const source = await new Promise<Torrent>((resolve) => {
+        seed.seed(
+          fixtures.leaves.content,
+          {
+            name: 'Leaves of Grass by Walt Whitman.epub',
+            announce: [],
+            store: MemoryChunkStore,
+          },
+          resolve
+        )
+      })
+      const torrent = await new Promise<Torrent>((resolve) => {
+        client.add(source.torrentFile!, { store: MemoryChunkStore, deselect: true }, resolve)
+      })
+      expect(torrent.partialSeed).toBe(false)
+      torrent.select(0, 0)
+      torrent.addPeer('127.0.0.1:' + seed.torrentPort)
+      await vi.waitFor(() => {
+        expect(source.wires[0]?.peerExtendedHandshake['upload_only']).toBe(1)
+        expect(source.wires[0]?.peerPieces.get(0)).toBe(true)
+      })
+      expect(torrent.partialSeed).toBe(true)
+      expect(torrent.done).toBe(false)
+      const tracker = (torrent.discovery as Discovery).tracker!
+      expect(tracker.getDefaultAnnounceOpts()).toMatchObject({
+        event: 'paused',
+        left: torrent.length - torrent.pieceLength,
+      })
+      const wire = source.wires[0]!
+      const withdrawn = new Promise<number>((resolve) =>
+        wire.lt_donthave!.once('donthave', resolve)
+      )
+      expect(() => torrent.invalidatePiece(-1)).toThrow(RangeError)
+      torrent.invalidatePiece(0)
+      torrent.invalidatePiece(0)
+      expect(torrent.partialSeed).toBe(false)
+      expect(tracker.getDefaultAnnounceOpts().event).toBeUndefined()
+      expect(torrent.bitfield!.get(0)).toBe(false)
+      expect(await withdrawn).toBe(0)
+      await vi.waitFor(() => {
+        expect(wire.peerPieces.get(0)).toBe(true)
+        expect(torrent.partialSeed).toBe(true)
+      })
+      torrent.select(1, torrent.pieces.length - 1)
+      expect(torrent.partialSeed).toBe(false)
+      await vi.waitFor(() => {
+        expect(wire.peerExtendedHandshake['upload_only']).toBe(0)
+        expect(torrent.done).toBe(true)
+      })
+      torrent.invalidatePiece(0)
+      expect(torrent.done).toBe(false)
+      expect(torrent.files[0]!.done).toBe(false)
+      await vi.waitFor(() => expect(torrent.done).toBe(true))
+
+      torrent.deselect(0, 0)
+      const legacyPeer = torrent.wires[0]!
+      legacyPeer.peerExtendedMapping['lt_donthave'] = 0
+      torrent.invalidatePiece(0)
+      await vi.waitFor(() => expect(legacyPeer.destroyed).toBe(true))
+      expect(torrent.partialSeed).toBe(true)
+      expect(torrent.isSeeder).toBe(false)
+    } finally {
+      seed.destroy()
+      client.destroy()
+    }
   }
 )

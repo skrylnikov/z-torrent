@@ -116,14 +116,7 @@ The example below uses a bundler that resolves npm imports. For plain HTML, copy
 
 ## Seed a file
 
-In the browser, pass a user-selected file to `seed`. Share the resulting magnet and keep the tab open.
-
-```js
-const input = document.querySelector('input[type=file]')
-input.onchange = () => {
-  if (input.files.length) client.seed(input.files[0], (torrent) => console.log(torrent.magnetURI))
-}
-```
+In a browser, open a trusted `.torrent` with `client.add()`. The tab can share downloaded pieces over WebRTC. To supply the corresponding bytes yourself, see [loading verified local data](../../browser/README.md#sharing-existing-data). Create new metainfo in Node.js or Rust.
 
 In Node.js, pass a local file path to `client.seed`. The native engine stages external files under the download root. To serve browsers with a native seed, [enable WebRTC](../../../native/SESSION.md#browser-peers) and configure a signaling tracker.
 

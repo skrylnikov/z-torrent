@@ -1,21 +1,125 @@
 import { sha1 } from '@noble/hashes/sha1'
 import { sha256 } from '@noble/hashes/sha256'
 import bencode from 'bencode'
-import { arr2hex, text2arr, arr2text } from 'uint8-util'
+import { arr2hex, hex2arr, text2arr, arr2text } from 'uint8-util'
 
 import { magnet } from '../magnet/index.js'
+import { parseFeed } from './feed.js'
 import {
   BEP52_BLOCK_SIZE,
   binaryPieceLayers,
   fileRootFromPieceLayer,
   pieceLayerRoot,
 } from '../merkle-tree/index.js'
-import type { Instance, FileTree, FileTreeEntry, V2FileLayoutEntry } from './types.js'
+import type { TorrentHints, Instance, FileTree, FileTreeEntry, V2FileLayoutEntry } from './types.js'
 
 type TorrentInput =
   | string
   | Uint8Array
   | (Omit<Instance, 'announce'> & { announce?: string | string[] | undefined })
+
+function fileProperties(
+  file: Record<string, unknown>
+): Pick<V2FileLayoutEntry, 'length' | 'attr' | 'attributes'> {
+  const raw = file['attr']
+  const attr = raw instanceof Uint8Array ? arr2text(raw) : typeof raw === 'string' ? raw : ''
+  const digest = file['sha1']
+  if (digest !== undefined && (!(digest instanceof Uint8Array) || digest.length !== 20))
+    throw new Error('Invalid file sha1')
+  let symlink: string | null = null
+  if (attr.includes('l')) {
+    if (attr.includes('p') || (file['length'] !== undefined && file['length'] !== 0))
+      throw new Error('Invalid symlink length')
+    const target = file['symlink path']
+    if (!Array.isArray(target) || !target.length) throw new Error('Missing symlink target')
+    symlink = target
+      .map((value: unknown) => {
+        const part = value instanceof Uint8Array ? arr2text(value) : value
+        if (
+          typeof part !== 'string' ||
+          !part ||
+          part === '.' ||
+          part === '..' ||
+          part.includes('\0') ||
+          /[\\/:]/.test(part)
+        )
+          throw new Error('Invalid symlink target')
+        return part
+      })
+      .join('/')
+  }
+  const length = symlink ? 0 : file['length']
+  if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0)
+    throw new Error('Invalid file length')
+  const hidden = attr.includes('h')
+  const executable = attr.includes('x')
+  const sha1 = digest ? arr2hex(digest) : null
+  const out: Pick<V2FileLayoutEntry, 'length' | 'attr' | 'attributes'> = { length }
+  if (attr) out.attr = attr
+  if (hidden || executable || sha1 || symlink)
+    out.attributes = { hidden, executable, sha1, symlink }
+  return out
+}
+
+const MAX_HINTS = 256
+
+function readHints(...dicts: Record<string, unknown>[]): TorrentHints {
+  const similar = new Set<string>()
+  const collections = new Set<string>()
+  const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+  for (const dict of dicts) {
+    for (const key of ['similar', 'collections']) {
+      const values = dict[key]
+      if (!Array.isArray(values)) continue
+      for (const value of values) {
+        if (similar.size + collections.size >= MAX_HINTS) break
+        if (!(value instanceof Uint8Array)) continue
+        if (key === 'similar') {
+          if (value.length === 20) similar.add(arr2hex(value))
+        } else if (value.length && value.length <= 256) {
+          try {
+            collections.add(utf8.decode(value))
+          } catch {
+            // Invalid optional hints do not invalidate the torrent.
+          }
+        }
+      }
+    }
+  }
+  const hints: TorrentHints = {}
+  if (similar.size) hints.similar = [...similar]
+  if (collections.size) hints.collections = [...collections]
+  return hints
+}
+
+/** Encode outer BEP 38 hints without modifying the hashed info dictionary. */
+export function encodeTorrentHints(
+  hints: TorrentHints,
+  info?: Record<string, unknown>
+): Record<string, unknown> {
+  const result: Record<string, unknown> = {}
+  if (!hints.similar?.length && !hints.collections?.length) return result
+  const inner = info ? readHints(info) : {}
+  const similar = [...new Set(hints.similar?.map((hash) => hash.toLowerCase()))].filter(
+    (hash) => !inner.similar?.includes(hash)
+  )
+  const collections = [...new Set(hints.collections)].filter(
+    (name) => !inner.collections?.includes(name)
+  )
+  if (
+    similar.length +
+      collections.length +
+      (inner.similar?.length ?? 0) +
+      (inner.collections?.length ?? 0) >
+      MAX_HINTS ||
+    similar.some((hash) => !/^[a-f0-9]{40}$/.test(hash)) ||
+    collections.some((name) => !name || text2arr(name).length > 256)
+  )
+    throw new Error('Invalid BEP 38 hints')
+  if (similar.length) result['similar'] = similar.map(hex2arr)
+  if (collections.length) result['collections'] = collections
+  return result
+}
 
 class TorrentIdParser {
   readonly toMagnetURI = magnet.encode
@@ -32,6 +136,7 @@ class TorrentIdParser {
   encode(parsed: Instance): Uint8Array {
     const torrent: Record<string, unknown> = {
       info: parsed.info,
+      ...encodeTorrentHints(parsed, parsed.info),
     }
 
     const urls = parsed.announce ?? []
@@ -44,6 +149,7 @@ class TorrentIdParser {
     if (tiers.length)
       torrent['announce-list'] = tiers.map((tier) => tier.map((url) => text2arr(url)))
 
+    if (parsed.httpSeeds?.length) torrent['httpseeds'] = parsed.httpSeeds
     torrent['url-list'] = parsed.urlList || []
 
     if (parsed.private !== undefined) {
@@ -62,6 +168,7 @@ class TorrentIdParser {
       torrent['comment'] = parsed.comment
     }
 
+    if (parsed.signatures) torrent['signatures'] = parsed.signatures
     if (parsed['piece layers']) {
       torrent['piece layers'] = binaryPieceLayers(parsed['piece layers'])
     }
@@ -251,26 +358,18 @@ class TorrentIdParser {
       }
     }
 
-    if (hasV1Structure) {
-      this.#ensure(info['pieces'], 'info.pieces')
-
-      if (info['files']) {
-        ;(info['files'] as Array<Record<string, unknown>>).forEach((file) => {
-          this.#ensure(typeof file['length'] === 'number', 'info.files[0].length')
-          this.#ensure(file['path.utf-8'] || file['path'], 'info.files[0].path')
-        })
-      } else {
-        this.#ensure(typeof info['length'] === 'number', 'info.length')
-      }
-    }
+    if (hasV1Structure) this.#ensure(info['pieces'], 'info.pieces')
 
     const result: Instance = {
       info: info as NonNullable<Instance['info']>,
       infoBuffer: bencode.encode(info),
+      ...readHints(info, torrentObj),
       name: arr2text((info['name.utf-8'] || info['name']) as Uint8Array),
       announce: [],
     }
 
+    if (torrentObj['signatures'])
+      result.signatures = torrentObj['signatures'] as NonNullable<Instance['signatures']>
     const infoBufferEncoded = result.infoBuffer!
 
     if (hasV1Structure) {
@@ -328,6 +427,15 @@ class TorrentIdParser {
     result.urlList = ((torrentObj['url-list'] || []) as Uint8Array[]).map((url) => arr2text(url))
 
     result.announce = Array.from(new Set(result.announce))
+    if (Array.isArray(torrentObj['httpseeds'])) {
+      result.httpSeeds = Array.from(
+        new Set(
+          torrentObj['httpseeds']
+            .filter((url): url is Uint8Array => url instanceof Uint8Array)
+            .map((url) => arr2text(url))
+        )
+      )
+    }
     result.urlList = Array.from(new Set(result.urlList))
 
     let sum = 0
@@ -342,36 +450,38 @@ class TorrentIdParser {
 
     if (result.version === 'v2') {
       const layout = result.v2FileLayout!
-      files = layout.map(({ path, length }) => ({
+      files = layout.map(({ path }) => ({
         path: layout.length === 1 && path.length === 1 && path[0] === result.name ? [] : path,
-        length,
       }))
     } else {
       files = (info['files'] || [info]) as Array<Record<string, unknown>>
     }
 
     result.files = files.map((file, index) => {
+      const properties =
+        result.version === 'v2' ? result.v2FileLayout![index]! : fileProperties(file)
+      const { length, attr, attributes } = properties
+      if (info['files'] && !attr?.includes('p'))
+        this.#ensure(file['path.utf-8'] || file['path'], 'info.files[0].path')
       const pathParts = ((file['path.utf-8'] || file['path'] || []) as (string | Uint8Array)[]).map(
         (p) => (ArrayBuffer.isView(p) ? arr2text(p as Uint8Array) : (p as string))
       )
       const parts = [result.name as string, ...pathParts]
-      sum += file['length'] as number
+      sum += length
+      if (!Number.isSafeInteger(sum)) throw new Error('Invalid torrent length')
       const name = parts[parts.length - 1]!
       const out: NonNullable<Instance['files']>[number] = {
         path: parts.join('/'),
         name,
-        length: file['length'] as number,
-        offset:
-          result.version === 'v2'
-            ? result.v2FileLayout![index]!.byteOffset
-            : sum - (file['length'] as number),
+        length,
+        offset: result.version === 'v2' ? result.v2FileLayout![index]!.byteOffset : sum - length,
       }
-      const attr = (file as Record<string, unknown>)['attr']
-      if (typeof attr === 'string') out.attr = attr
-      else if (attr instanceof Uint8Array) out.attr = arr2text(attr)
+      if (attr) out.attr = attr
+      if (attributes) out.attributes = attributes
       return out
     })
 
+    if (!result.files.some((f) => !f.attr?.includes('p'))) throw new Error('No payload files')
     result.length = sum
 
     const lastFile = result.files[result.files.length - 1]!
@@ -397,6 +507,18 @@ class TorrentIdParser {
           continue
         }
         const v2 = layout[index++]
+        const v1Attrs = file.attributes
+        const v2Attrs = v2?.attributes
+        if ((v1Attrs?.symlink ?? null) !== (v2Attrs?.symlink ?? null))
+          throw new Error('Conflicting hybrid symlink')
+        if (v2Attrs) {
+          file.attributes = {
+            hidden: v2Attrs.hidden || !!v1Attrs?.hidden,
+            executable: v2Attrs.executable || !!v1Attrs?.executable,
+            sha1: v2Attrs.sha1 ?? v1Attrs?.sha1 ?? null,
+            symlink: v2Attrs.symlink,
+          }
+        }
         const path = info['files'] ? result.name + '/' + v2?.displayPath : v2?.displayPath
         if (!v2 || file.length !== v2.length || file.offset !== v2.byteOffset || file.path !== path)
           throw new Error('Hybrid file layouts do not match')
@@ -404,6 +526,21 @@ class TorrentIdParser {
       if (index !== layout.length || result.pieces?.length !== Math.ceil(sum / result.pieceLength))
         throw new Error('Hybrid file layouts do not match')
     }
+
+    if (result.files.some((file) => file.attributes?.symlink)) {
+      const targets = new Set(
+        result.files
+          .filter((file) => !file.attributes?.symlink && !file.attr?.includes('p'))
+          .map((file) => file.path)
+      )
+      for (const file of result.files) {
+        const target = file.attributes?.symlink
+        if (target && !targets.has(result.name + '/' + target))
+          throw new Error('Symlink must target a regular torrent file')
+      }
+    }
+
+    if (info['bep49'] !== undefined) result.feed = parseFeed(info['bep49'], result)
 
     if (torrentObj['piece layers']) {
       result['piece layers'] = torrentObj['piece layers'] as Record<string, Uint8Array>
@@ -462,7 +599,9 @@ class TorrentIdParser {
       const node = tree[name] as FileTree | FileTreeEntry
       if (!node || typeof node !== 'object') continue
       const emptyMeta = (node as Record<string, unknown>)[''] as Record<string, unknown> | undefined
-      if (emptyMeta && typeof emptyMeta['length'] === 'number') {
+      if (emptyMeta) {
+        const properties = fileProperties(emptyMeta)
+        if (properties.attr?.includes('p')) throw new Error('Unexpected padding in v2 file tree')
         const pr = emptyMeta['pieces root'] as Uint8Array | undefined
         const root =
           pr && (pr instanceof Uint8Array || ArrayBuffer.isView(pr))
@@ -472,7 +611,7 @@ class TorrentIdParser {
         out.push({
           path,
           displayPath: path.join('/'),
-          length: emptyMeta['length'] as number,
+          ...properties,
           ...(root?.length === 32 ? { piecesRoot: root, piecesRootHex: arr2hex(root) } : {}),
         })
       } else {
@@ -553,4 +692,6 @@ const remote = (
 ) => parser.remote(torrentId, opts, cb)
 
 export { parse, parseTorrent, parseTorrentSync, toTorrentFile, toMagnetURI, remote, decode, encode }
+export { parseUpdateSource } from './update.js'
+export type { FileAttributes, TorrentFeed, TorrentHints } from './types.js'
 export type { Instance, V2FileLayoutEntry }

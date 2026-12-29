@@ -7,6 +7,10 @@ To use Z-Torrent in the browser, [WebRTC] support is required (Chrome, Firefox, 
 
 [webrtc]: https://en.wikipedia.org/wiki/WebRTC
 
+## Protocol support
+
+See the [BEP matrix](bep_support.md) for a feature-by-feature comparison. The Node package supports `createClient({ engine: 'js' })` and `createClient({ engine: 'rust' })`. The [engine settings table](../README.md#protocol-settings-by-engine) maps the options that differ. A browser client uses WebRTC and WebSocket signaling.
+
 ## Install
 
 **Node.js**
@@ -75,7 +79,8 @@ If `opts` is specified, then the default options (shown below) will be overridde
 
 ```js
 {
-  maxConns: Number,        // Max number of connections per torrent (default=55)
+  maxConns: Number,        // Set a fixed per-torrent peer limit (default adaptive)
+  sessionPeerLimit: Number, // Shared peer limit across torrents (default 256)
   nodeId: String|Uint8Array,   // DHT protocol node ID (default=randomly generated)
   peerId: String|Uint8Array,   // Wire protocol peer ID (default=randomly generated)
   tracker: Boolean|Object, // Enable trackers (default=true), or options object for Tracker
@@ -84,14 +89,15 @@ If `opts` is specified, then the default options (shown below) will be overridde
   utPex: Boolean,          // Enable BEP11 Peer Exchange (default=true)
   natUpnp: Boolean | String, // Enable NAT port mapping via NAT-UPnP (default=true). NodeJS only
   natPmp: Boolean,         // Enable NAT port mapping via NAT-PMP (default=true). NodeJS only.
-  webSeeds: Boolean,       // Enable BEP19 web seeds (default=true)
+  webSeeds: Boolean,       // Enable BEP 17 and BEP 19 web seeds (default=true)
   utp: Boolean,            // BEP29 uTP (enabled by default with the optional utp-native binding)
-  seedOutgoingConnections: Boolean // Enable outgoing connections when seeding (default=true)
   blocklist: Array|String, // List of IP's to block
   downloadLimit: Number,   // Max download speed (bytes/sec) over all torrents (default=-1)
   uploadLimit: Number,     // Max upload speed (bytes/sec) over all torrents (default=-1)
 }
 ```
+
+Set `tracker: { dnsPreferences: true }` in either Node engine to enable [BEP 34](tracker/README.md#dns-tracker-preferences). Leave this off to use the tracker URLs as supplied. The JavaScript tracker options also support `getAnnounceOpts` and proxy configuration. Use the [standalone discovery API](discovery/README.md) only if you manage peer discovery yourself.
 
 For possible values of `opts.dht` see [@z-torrent/node/dht](https://github.com/skrylnikov/z-torrent/tree/main/packages/node/docs/dht).
 
@@ -132,7 +138,9 @@ If `opts` is specified, then the default options (shown below) will be overridde
 {
   announce: [String],        // Torrent trackers to use (added to list in .torrent or magnet uri)
   getAnnounceOpts: Function, // Custom callback to allow sending extra parameters to the tracker
-  urlList: [String],         // Array of web seeds
+  urlList: [String],         // BEP 19 file URLs
+  httpSeeds: [String],       // BEP 17 piece endpoints
+  superSeed: Boolean,        // BEP 16, requires a fully verified store and uploads
   maxWebConns: Number,       // Max number of simultaneous connections per web seed [default=4]
   path: String,              // Folder to download files to (default=`/tmp/z-torrent/`)
   private: Boolean,          // If true, client will not share the hash with the DHT nor with PEX (default is the privacy of the parsed torrent)
@@ -144,7 +152,7 @@ If `opts` is specified, then the default options (shown below) will be overridde
   skipVerify: Boolean,       // If true, client will skip verification of pieces for existing store and assume it's correct
   bitfield: Uint8Array,      // Preloaded numerical array/buffer to use to know what pieces are already downloaded (any type accepted by UInt8Array constructor is valid)
   preloadedStore: Function,  // Custom, pre-loaded chunk store (must follow [abstract-chunk-store](https://www.npmjs.com/package/abstract-chunk-store) API)
-  strategy: String,          // Piece selection strategy, `rarest` or `sequential`(defaut=`sequential`)
+  strategy: String,          // Piece selection strategy, `rarest` or `sequential` (default=`sequential`)
   noPeersIntervalTime: Number, // The amount of time (in seconds) to wait between each check of the `noPeers` event (default=30)
   paused: Boolean,           // If true, create the torrent in a paused state (default=false)
   deselect: Boolean,         // If true, create the torrent with no pieces selected (default=false)
@@ -178,19 +186,11 @@ If you provide `opts.store`, it will be called as
 
 ## `client.seed(input, [opts], [function onseed (torrent) {}])`
 
-Start seeding a new torrent.
+Create and seed a torrent in **Node.js**. In the browser, [load an existing torrent](../../browser/README.md#sharing-existing-data) and share its available pieces.
 
-`input` can be any of the following:
+The JavaScript engine accepts a file or directory path, a named byte buffer, a File or Blob, a readable stream, or an array of supported inputs. See [creation options](create/README.md) for names, file layout and signing. For the Rust engine see [native input and storage rules](../README.md#native-behavior).
 
-- filesystem path to file or folder
-  (string) _(Node.js only)_
-- W3C [FileList](https://developer.mozilla.org/en-US/docs/Web/API/FileList) object (basically an array of `File` objects) _(browser only)_
-- W3C [File](https://developer.mozilla.org/en-US/docs/Web/API/File)/[Blob](https://developer.mozilla.org/en-US/docs/Web/API/Blob) object (from an `<input>` or drag and drop)
-- typed array or array of numbers
-- Node [Buffer](https://nodejs.org/api/buffer.html) object
-- Node [Readable stream](https://nodejs.org/api/stream.html#stream_class_stream_readable) object
-
-Or, an **array of of any of those values**.
+Use `protocolVersion: 'v1'` (default), `'v2'` or `'hybrid'`. For initial distribution, set `superSeed: true` on a JS seed or `native: { super_seed: true }` on the Rust client. This requires uploads and a complete verified store.
 
 If `opts` is specified, it should contain the following types of options:
 
@@ -375,7 +375,11 @@ Name of the torrent (string).
 
 ## `torrent.infoHash`
 
-Info hash of the torrent (string).
+The 40-digit hexadecimal swarm identifier. For pure v2, the swarm ID uses the first 20 bytes of the SHA-256 info hash.
+
+## `torrent.version` and `torrent.infoHashV2`
+
+The version is `'v1'`, `'v2'` or `'hybrid'` once identified. The full v2 hash has 64 hexadecimal digits. A hybrid magnet carrying only `btih` can operate in the v1 swarm alone. Include `btmh` to identify the v2 swarm too. See [magnet encoding](../../core/docs/magnet/README.md).
 
 ## `torrent.magnetURI`
 
@@ -395,8 +399,143 @@ Array of all tracker servers. Each announce is an URL (string).
 
 ## `torrent.files[...]`
 
-Array of all files in the torrent. See documentation for `File` below to learn what
-methods/properties files have.
+Padding entries are omitted. File offsets and piece hashes still include padding.
+In the JS engine, magnet `so` indices refer to the original file order including padding.
+
+## Swarm statistics
+
+Both Node clients expose `await client.dhtScrape(hash)` and `await client.dhtSample(addr, target)`. Use a public 40-digit hexadecimal swarm ID for a scrape. Its `seeds` and `peers` are estimates. Sampling queries one node and returns a set of info hashes, a count and a retry interval. Either call can return `null`. See [DHT methods and limits](dht/README.md).
+
+For tracker counters use the JS [standalone tracker client](tracker/README.md#scrape) or `await client.trackerScrape(announce, hashes)` on a native client. The native call accepts an HTTP(S) announce URL and 1–64 hex swarm IDs. Each returned entry has `complete`, `incomplete`, `downloaded` and optionally `downloaders`. Only subtract `downloaders` from `incomplete` when the tracker supplies both fields.
+
+## Signed torrent updates
+
+Both Node engines support [BEP 46](https://www.bittorrent.org/beps/bep_0046.html).
+Enable DHT and use the same Ed25519 public key and optional salt for each revision.
+
+```js
+import { sign } from 'node:crypto'
+
+// publicKey and privateKey are an existing Ed25519 KeyObject pair.
+const key = publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('hex')
+const publication = { key, seq: 1, sign: (bytes) => sign(null, bytes, privateKey) }
+const { magnet } = await client.publishUpdate(torrent.infoHash, publication)
+const revision = await reader.resolveUpdate(magnet)
+const copy = reader.add(magnet)
+```
+
+`publishUpdate` accepts a 40-digit hexadecimal swarm ID. It returns the DHT target
+`hash`, the number of successful writes `stored` and the stable publisher `magnet`.
+The signing callback may return a promise. Supply `salt` as up to 64 bytes in hex.
+Increase `seq` on each update. Optional `cas` specifies the expected previous sequence.
+
+`resolveUpdate` returns the verified torrent `hash`, sequence `seq` and a pinned
+`magnet` without starting a download. Use `reader.add(revision.magnet)` to download
+that exact revision. Adding the publisher magnet performs a fresh lookup and pins
+the result. Existing downloads never switch revisions automatically. The JS client
+remembers up to 1024 publisher and salt pairs per session to reject rollbacks and
+conflicts.
+
+### Hourly DHT republication
+
+Both Node engines support opt-in hourly refreshes following
+[BEP 44](https://www.bittorrent.org/beps/bep_0044.html). The default is a single write.
+
+```js
+const update = await client.publishUpdate(torrent.infoHash, { ...publication, republish: true })
+const item = await client.dhtPut(Buffer.from('5:hello'), { republish: true })
+
+// Later, call client.stopRepublishing(update.hash) or client.stopRepublishing(item.hash).
+```
+
+`dhtPut` accepts a complete bencoded value up to 1000 bytes. Use byte strings
+for portable immutable storage. For mutable values, pass the same signing options
+as `publishUpdate`. The JS engine accepts signed byte strings, integers, lists
+and dictionaries in canonical bencode. The standalone `dht.put` API does not
+schedule hourly refreshes.
+
+The client schedules up to 128 targets in memory after successful writes. It keeps
+a copy of the value and signature, without retaining the signing callback. Refreshes
+reuse the original sequence and omit CAS. A successful newer publication replaces
+the previous schedule, so set `republish: true` on each revision to keep refreshing.
+
+A newer or conflicting signed record found during refresh stops that schedule and
+emits `warning`. Temporary failures emit `warning` and retry on the next hourly tick.
+Use the returned DHT target `hash` to stop future writes. Stopping cannot retract
+records already sent. Timers do not keep Node alive and are cleared on client shutdown.
+
+### Signed data topics
+
+Use `topic: true` to publish an arbitrary signed [BEP 44](https://www.bittorrent.org/beps/bep_0044.html)
+value on its [BEP 50](https://www.bittorrent.org/beps/bep_0050.html) topic after
+a successful write. This advertises the publisher's DHT endpoint. BEP 46 pointers
+use topics automatically. For other values, omit the flag for ordinary storage.
+
+```js
+const salt = Buffer.from('news')
+const stop = reader.dht.subscribeItem(Buffer.from(key, 'hex'), salt, (value, seq, sig) => {
+  console.log(seq, value.toString('hex'), sig.toString('hex'))
+})
+await client.dhtPut(Buffer.from('d1:ni42ee'), {
+  ...publication,
+  salt: salt.toString('hex'),
+  topic: true,
+})
+// Call stop() to unsubscribe.
+```
+
+Use a writable DHT with either Node engine on both clients. Use `Buffer.alloc(0)` for an unsalted
+topic. The subscriber makes an initial lookup and listens for increasing signed
+revisions. Each callback receives independent copies of the complete bencoded
+value (up to 1000 bytes) and signature. Subscriptions advertise the reader's DHT
+endpoint. Choose a separate salt for each independent stream. You can subscribe
+before the first publication. Listeners for the same key and salt share a topic.
+Calling `stop()` removes only that listener. Closing the client stops all listeners.
+
+The native client needs a matching native library with `dht_subscribe` and
+`dht_unsubscribe`. It delivers changes through the session event journal even
+with no active torrents. Rapid changes may coalesce to the latest signed revision.
+These subscriptions are in memory only.
+
+### Watching a publisher or feed
+
+Both Node engines accept a publisher magnet or the BEP 46 source of a BEP 49 feed.
+
+```js
+const unsubscribe = reader.subscribeUpdate(magnet, (revision) => {
+  console.log(revision.seq, revision.hash, revision.magnet)
+})
+```
+
+The first lookup starts immediately. The callback receives the first verified
+revision and then only higher sequence numbers. No torrents are added or replaced.
+For a feed, pass `torrent.feed.source` if present and trusted.
+
+On a writable DHT, `subscribeUpdate` also joins the publisher's
+[BEP 50](https://www.bittorrent.org/beps/bep_0050.html) topic. This advertises the
+DHT endpoint under the topic target and lets peers push signed updates between
+lookups. A successful `publishUpdate` keeps the publisher on the topic for at least
+30 seconds. Each engine supports up to 256 active topics. At capacity, new torrent
+subscriptions emit a warning and continue polling. Read-only nodes use polling only.
+
+The optional third argument is the polling interval in milliseconds (default 900000,
+range 60000–2147483647). Polls do not overlap. If updates arrive while an async
+callback runs, only the newest pending revision is delivered after it finishes. Lookup and callback errors emit `warning` and polling continues.
+A failed callback is not repeated for the same revision. Calling `unsubscribe()` or destroying
+the client clears the timer and ignores pending lookup results. Subscriptions are
+in memory only, limited to 1024 per client, and timers do not keep Node running.
+
+## Distributed torrent feeds
+
+For a [BEP 49](https://www.bittorrent.org/beps/bep_0049.html) torrent, `torrent.feed.items`
+lists indices into `torrent.files`. Subdirectories contain metadata. The optional links
+`source` (BEP 46), `prev` (previous head) and `archive_next` (older archive) are
+reported as strings or `null`. Clients do not follow these links automatically.
+
+After the selected file finishes, `await torrent.feedItem(index)` checks its size
+(up to 64 MiB), SHA-1 and torrent metadata, then returns the original bytes.
+It rejects incomplete files, invalid indices and non-torrent items. Reading an item
+does not start its download or add a new torrent. Only add items from sources you trust.
 
 ## `torrent.pieces[...]`
 
@@ -421,7 +560,19 @@ Total bytes received from peers (_including_ invalid data).
 
 ## `torrent.downloaded`
 
-Total _verified_ bytes received from peers.
+Download progress in bytes, including locally verified data.
+
+## `torrent.reusedBytes`
+
+Payload bytes copied from related torrents during startup, excluding padding and
+previously verified destination data. Both engines expose this counter.
+
+The JS engine checks selected pieces against public torrents already open in the
+same client. Either torrent may list the other's hash in `similar`, or they may
+share a case-sensitive `collections` identifier. Matching file names and SHA-1
+hints are candidates only. Each piece must pass the destination torrent's hashes
+before it is copied. The Node file store skips nonempty destination files.
+No hard links are created. Private torrents are excluded in both directions.
 
 ## `torrent.uploaded`
 
@@ -468,7 +619,15 @@ connections or their wires.
 
 ## `torrent.done`
 
-True when all the torrent files have been downloaded.
+In JavaScript this means all files are complete. For selective downloads listen for `idle` when the requested ranges finish. The Rust adapter sets `done` from the native session's `finished` flag, so a completed selection can have both `done` and `partialSeed` set.
+
+## `torrent.partialSeed`
+
+True when the client has some verified data, all wanted pieces are present and the full torrent is incomplete. A BEP 21 partial seed advertises `upload_only` to peers. Its tracker event `paused` is independent of `torrent.pause()`.
+
+## `torrent.reusedBytes`
+
+Bytes reused from verified local data through BEP 38 hints. Related torrents can advertise `similar` hashes or shared `collections`. Reuse requires a successful check against the destination torrent.
 
 ## `torrent.length`
 
@@ -510,6 +669,14 @@ The `peer` argument must be an address string in the format `12.34.56.78:4444` (
 normal TCP/uTP peers), or a [`simple-peer`](https://github.com/feross/simple-peer)
 instance (for WebRTC peers).
 
+### HTTP seeds
+
+The JavaScript engine reads up to 16 [BEP 17](https://www.bittorrent.org/beps/bep_0017.html)
+endpoints from `httpseeds` and the `httpSeeds` option. Pass `httpSeeds` to `createTorrent`
+to include them in a torrent file. They are omitted from magnet links.
+Use trusted endpoints only. Set `webSeeds: false` on the client to disable automatic
+HTTP requests to both kinds of web seeds.
+
 ## `torrent.addWebSeed(urlOrConn)`
 
 Add a web seed to the torrent swarm. For more information on BitTorrent web seeds, see
@@ -540,7 +707,17 @@ selection is updated with new data.
 
 ## `torrent.deselect(start, end)`
 
-Deprioritizes a range of previously selected pieces.
+Remove the inclusive range from the ordinary selection. Independent streaming selections may still need those pieces. For file indices use `torrent.files[i].select()` or `.deselect()`. To start with no files selected pass `{ deselect: true }` to `add`.
+
+## `torrent.invalidatePiece(index)`
+
+Call this after a verified piece becomes unavailable. The index is zero-based. The client withdraws the piece from peers using BEP 54 and schedules it again if still selected. To keep it evicted, remove all selections covering that piece first. This operation does not erase the file.
+
+In JavaScript the torrent must be ready and the index must be valid. Repeating the operation on a missing piece has no effect. Native operations are queued and read-only seeds reject withdrawal. Use a concrete client type for this method and `partialSeed`.
+
+## `await torrent.load(streams)`
+
+JavaScript only. Load one stream of chunks per file in torrent order. The client trusts the supplied data and marks the pieces verified. Only use this with previously verified input. [Browser example](../../browser/README.md#sharing-existing-data).
 
 ## `torrent.critical(start, end)`
 
@@ -605,7 +782,7 @@ have been downloaded.
 
 ## `torrent.on('done', function () {})`
 
-Emitted when all the torrent files have been downloaded.
+In JavaScript this fires when all files are complete. The native adapter emits it when the current selection finishes. Check `partialSeed` before treating a native download as a complete seed.
 
 Here is a usage example:
 
@@ -676,6 +853,14 @@ File name, as specified by the torrent. _Example: 'some-filename.txt'_
 ## `file.path`
 
 File path, as specified by the torrent. _Example: 'some-folder/some-filename.txt'_
+
+## `file.attributes`
+
+Optional [BEP 47](https://www.bittorrent.org/beps/bep_0047.html) metadata shared by both engines.
+`hidden` and `executable` are flags. `sha1` is a hexadecimal hint or `null`.
+Only piece verification establishes integrity. `symlink` is a relative target path
+or `null`. Links are zero-length entries. The client never creates symlinks or
+applies executable permissions from torrent metadata.
 
 ## `file.length` or `file.size`
 

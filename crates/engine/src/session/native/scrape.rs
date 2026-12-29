@@ -80,14 +80,27 @@ impl Native {
     ) -> Result<HashMap<String, TrackerScrape>> {
         self.ensure_open()?;
         let (http, _) = self.trackers.as_ref().context("trackers disabled")?;
-        let url = scrape_url(Url::parse(announce)?, hashes)?;
+        let announce = Url::parse(announce)?;
+        let mut url = scrape_url(announce.clone(), hashes)?;
         ensure!(self.ip_tracker(&url), "tracker rejected by address policy");
         let request = async {
+            if let Some(resolver) = &http.preferences
+                && hashes
+                    .iter()
+                    .all(|hash| self.check_public_hash(*hash).is_ok())
+            {
+                let endpoint = announce::preferences::endpoint(Some(resolver), &announce, false)
+                    .await
+                    .context("no HTTP tracker permitted by BEP 34")?;
+                url.set_port(endpoint.port())
+                    .map_err(|_| anyhow::anyhow!("invalid tracker port"))?;
+            }
             ensure!(
                 self.tracker_retries.remaining(&url, None).is_zero(),
                 "scrape blocked by tracker retry policy"
             );
             let response = http
+                .default
                 .get(url.clone())
                 .timeout(Duration::from_secs(10))
                 .send()
@@ -119,7 +132,7 @@ impl Native {
     pub(super) async fn dht_scrape(&self, hash: Id20) -> Result<Option<z_torrent_dht::DhtScrape>> {
         self.ensure_open()?;
         self.check_public_hash(hash)?;
-        let dht = self.dht.as_ref().context("DHT disabled")?;
+        let dht = self.dht.first().context("DHT disabled")?;
         Ok(dht.scrape(hash).await)
     }
 }

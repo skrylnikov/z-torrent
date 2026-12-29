@@ -4,6 +4,31 @@ Parse a magnet URI and return an object of keys/values.
 
 Also works in the browser. This module is used by [Z-Torrent](https://github.com/skrylnikov/z-torrent).
 
+## Torrent identity and selection
+
+| Parameter           | Meaning                        | Decoded field          |
+| ------------------- | ------------------------------ | ---------------------- |
+| `xt=urn:btih:…`     | v1 swarm                       | `infoHash`             |
+| `xt=urn:btmh:1220…` | BEP 52 SHA-256 multihash       | `infoHashV2`           |
+| `so=0,2-4`          | BEP 53 zero-based file indices | `so` as `[0, 2, 3, 4]` |
+| `xs=urn:btpk:…`     | BEP 46 Ed25519 publisher key   | `publicKey`            |
+
+A hybrid URI can repeat `xt` for both hashes. A publisher key requires a [DHT lookup](../../../node/docs/api.md#signed-torrent-updates) in a capable client. The codec only parses the link.
+
+```js
+import { magnet } from '@z-torrent/core/magnet'
+
+const uri = magnet.encode({
+  infoHash: 'a'.repeat(40),
+  infoHashV2: 'b'.repeat(64),
+  so: [0, 2, 3, 4],
+})
+const { so } = magnet.decode(uri)
+console.log(so) // [0, 2, 3, 4]
+```
+
+Indices refer to the original file order, including padding entries in the JS engine. Invalid ranges are ignored. The decoder rejects more than one million expanded indices across all `so` parameters.
+
 ## install
 
 ```

@@ -12,6 +12,8 @@ import type { Torrent } from './torrent.js'
 
 export interface TorrentOpts {
   announce?: string[]
+  /** BEP 17 piece endpoints. */
+  httpSeeds?: string[]
   urlList?: string[]
   path?: string
   addUID?: boolean
@@ -23,6 +25,8 @@ export interface TorrentOpts {
   storeCacheSlots?: number
   destroyStoreOnDestroy?: boolean
   storeOpts?: Record<string, unknown>
+  /** BEP 16 initial distribution for a complete seed with cooperating downloaders. */
+  superSeed?: boolean
   alwaysChokeSeeders?: boolean
   getAnnounceOpts?: () => Record<string, unknown>
   private?: boolean
@@ -42,8 +46,11 @@ export interface ParsedTorrent extends Instance {
 }
 
 export interface ZTorrentClient {
+  torrents?: readonly Torrent[]
+  resolveUpdate?(uri: string): Promise<{ magnet: string }>
   platform: PlatformAdapter
   peerId: string
+  address?(): { address: string; port: number } | null
   torrentPort: number
   maxConns: number
   adaptivePeers?: boolean

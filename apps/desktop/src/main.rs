@@ -54,6 +54,7 @@ mod package_update;
 mod player;
 use ztorrent_app_core::ports;
 mod preferences;
+mod publisher;
 mod settings;
 mod statistics;
 mod system;
@@ -77,13 +78,14 @@ use tokio::sync::{mpsc, watch};
 use ztorrent_rust::Status;
 
 const MUTED: u32 = 0x596678;
-fn filters() -> [&'static str; 5] {
+fn filters() -> [&'static str; 6] {
     [
         tr!("Все торренты", "All torrents"),
         tr!("Загрузки", "Downloads"),
         tr!("Раздачи", "Seeding"),
         tr!("На паузе", "Paused"),
         tr!("Статистика", "Statistics"),
+        tr!("Поиск DHT", "DHT search"),
     ]
 }
 
@@ -121,6 +123,7 @@ struct Desktop {
     extension_page: (usize, bool),
     extension_tracks: Vec<(usize, String, &'static str)>,
     extension_view: Option<(String, engine::Panel)>,
+    publisher: Option<publisher::Editor>,
     search: Entity<InputState>,
     message: Option<String>,
 }
@@ -277,8 +280,12 @@ fn main() {
                     });
                     let search = cx
                         .new(|cx| InputState::new(_window, cx).placeholder(tr!("Поиск", "Search")));
-                    cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
+                    cx.subscribe(&search, |this, input, event: &InputEvent, cx| {
                         if matches!(event, InputEvent::Change) {
+                            let query = input.read(cx).value().trim().to_lowercase();
+                            let _ = this
+                                .tx
+                                .send(Command::SearchCatalog(query, this.filter == 5));
                             cx.notify();
                         }
                     })
@@ -338,6 +345,7 @@ fn main() {
                         feedback,
                         filter: 0,
                         collapsed: false,
+                        publisher: None,
                         search,
                         message: None,
                     }

@@ -181,7 +181,7 @@ test('`announce` and cache timeout', () => {
   })
 })
 
-test('`announce` twice and cache timeout for one announce', () => {
+test('`announce` refreshes the port for the same IP', () => {
   return new Promise<void>((resolve) => {
     const dht1 = new DHT({ bootstrap: false, maxAge: 50 })
     const infoHash = common.randomId()
@@ -204,7 +204,7 @@ test('`announce` twice and cache timeout for one announce', () => {
           })
 
           dht2.lookup(infoHash, () => {
-            expect(found).toEqual({ '127.0.0.1:1337': true, '127.0.0.1:1338': true })
+            expect(found).toEqual({ '127.0.0.1:1338': true })
             Object.keys(found).forEach((k) => delete found[k])
             setTimeout(() => {
               dht2.lookup(infoHash, () => {

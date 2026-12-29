@@ -39,6 +39,8 @@ pub struct Settings {
     pub download: u32,
     pub upload: u32,
     pub dht: bool,
+    #[serde(default)]
+    pub catalog_mib: u32,
     pub trackers: bool,
     pub utp: bool,
     pub webrtc: bool,
@@ -58,6 +60,7 @@ impl Default for Settings {
             download: 0,
             upload: 0,
             dht: true,
+            catalog_mib: 0,
             trackers: true,
             utp: true,
             webrtc: true,

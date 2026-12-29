@@ -153,7 +153,7 @@ export class Swarm {
     cb(null, {
       complete: this.complete,
       incomplete: this.incomplete,
-      peers: this._getPeers(params.numwant, params.peer_id, !!params.socket),
+      peers: this._getPeers(params),
     })
   }
 
@@ -251,7 +251,9 @@ export class Swarm {
     this._onAnnounceUpdate(params, peer, id)
   }
 
-  _getPeers(numwant: number, ownPeerId: string, isWebRTC: boolean): PeerData[] {
+  _getPeers(params: AnnounceParams): PeerData[] {
+    const { numwant, peer_id: ownPeerId } = params
+    const isWebRTC = !!params.socket
     const peers: PeerData[] = []
     for (const peerId of randomOrder(this.peers.keys)) {
       if (peers.length >= numwant) break
@@ -259,6 +261,7 @@ export class Swarm {
       if (!peer) continue
       if (isWebRTC && peer.peerId === ownPeerId) continue
       if ((isWebRTC && peer.type !== 'ws') || (!isWebRTC && peer.type === 'ws')) continue
+      if (params.type === 'udp' && peer.ip?.includes(':') !== params.ip?.includes(':')) continue
       peers.push(peer)
     }
     return peers

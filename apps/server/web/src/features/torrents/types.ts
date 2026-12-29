@@ -17,6 +17,8 @@ export type Row = {
 }
 export type Info = {
   reused_bytes: number
+  signatures?: string[] | null
+  update_host?: string | null
   feed_items?: number[] | null
   files: [string, number, number][]
   trackers: [string, string][]

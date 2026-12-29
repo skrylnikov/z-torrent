@@ -29,6 +29,24 @@ If the module is missing, the tracker emits `trackerError` and `warning` and ski
 the request. Direct UDP trackers work without the module. This setting does not
 route peer connections or DHT traffic through the proxy.
 
+### DNS tracker preferences
+
+Both Node.js engines support [BEP 34](https://www.bittorrent.org/beps/bep_0034.html) for direct HTTP, HTTPS and UDP trackers. DNS preferences are off by default because TXT records can change where announces and scrapes go.
+
+```js
+import { ZTorrent } from '@z-torrent/node'
+
+const client = new ZTorrent({ tracker: { dnsPreferences: true } })
+```
+
+Use `createClient({ engine: 'rust', tracker: { dnsPreferences: true } })` for the Rust engine. The equivalent native session option is `tracker_dns_preferences`. Rust tracker scrapes only use HTTP(S).
+
+For the standalone tracker `Client` or `Client.scrape()`, pass `dnsPreferences: true` directly. Only use this for public trackers. ZTorrent skips TXT lookups for known private torrents. A magnet may start discovery before the privacy flag is available. Proxy configurations, WebSockets and IP literals bypass TXT lookups.
+
+The client checks TXT records at tracker startup. It keeps a listed endpoint. If the endpoint is missing, it tries the first compatible entry on the same host. For example, `BITTORRENT UDP:1337 TCP:8080` changes `http://tracker.example/announce` to `udp://tracker.example:1337/announce`. A bare `BITTORRENT` or `BITTORRENT DENY ALL` disables the host. If no endpoint remains, the client reports a tracker error so a different tier can take over.
+
+HTTPS stays on HTTPS. Only URLs with the root or `/announce` path and no credentials, query or fragment can be rewritten. An unlisted URL outside these rules is skipped. Missing records, DNS errors, a two-second timeout or a full lookup pool (32 distinct hosts) leave the original URL unchanged.
+
 ## API
 
 Use named imports from the tracker entry point.
@@ -134,6 +152,14 @@ Client.scrape({ announce, infoHash: [hash1, hash2] }, (err, results) => {
 })
 ```
 
+### Partial seeds and counters
+
+The Node tracker server supports BEP 21. A peer with data left and `event=paused` counts as incomplete and is excluded from `downloaders`. On trackers returning both fields, `incomplete - downloaders` gives the partial seed count. A missing `downloaders` field means the count is unknown. HTTP(S) and WebSocket clients repeat the event while the selection is complete. UDP announces use a regular update.
+
+The native client exposes `await client.trackerScrape(announce, hashes)` for HTTP(S). It accepts 1–64 hex swarm IDs and returns counters keyed by hash. [DHT scrapes](../dht/README.md#dht-scrapes) use estimates from the public DHT.
+
+UDP announces include the path and query in BEP 41 URLData. The Node tracker server exposes them to its filter as `params.urlData`. Use HTTPS for tracker credentials.
+
 ## CLI
 
 The package exposes the `bittorrent-tracker` binary (see `package.json` `bin`).
@@ -144,4 +170,4 @@ npx bittorrent-tracker --help
 
 ## License
 
-MIT. See [LICENSE](./LICENSE).
+MIT. See [LICENSE](../../LICENSE).

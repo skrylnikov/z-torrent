@@ -171,7 +171,7 @@ pub(super) struct Layout {
     pub trackers: Vec<String>,
     pub tiers: Vec<std::ops::Range<usize>>,
     pub padding: Vec<std::ops::Range<usize>>,
-    pub web_seeds: Vec<url::Url>,
+    pub web_seeds: Vec<webseed::Seed>,
     pub files: Vec<Entry>,
     pub base: PathBuf,
     pub folder: PathBuf,
@@ -402,7 +402,10 @@ impl Layout {
         for url in &self.trackers {
             params.append_pair("tr", url);
         }
-        for url in &self.web_seeds {
+        for seed in &self.web_seeds {
+            let webseed::Seed::File(url) = seed else {
+                continue;
+            };
             params.append_pair("ws", url.as_str());
         }
         let params = params.finish();

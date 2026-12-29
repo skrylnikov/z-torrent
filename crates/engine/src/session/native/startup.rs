@@ -1,15 +1,61 @@
 use super::*;
 
-struct TrackerDns;
+struct TrackerDns {
+    public_only: bool,
+    ipv6: Option<bool>,
+}
 
 impl reqwest::dns::Resolve for TrackerDns {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let Self { public_only, ipv6 } = *self;
         Box::pin(async move {
             let addresses = tokio::net::lookup_host((name.as_str(), 0))
                 .await?
-                .filter(|addr| ports::external(addr.ip()))
+                .filter(|addr| ipv6.is_none_or(|v6| v6 == addr.is_ipv6()))
+                .filter(|addr| !public_only || ports::external(addr.ip()))
                 .collect::<Vec<_>>();
             Ok(Box::new(addresses.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
+impl announce::TrackerHttp {
+    pub(super) fn new(
+        public_only: bool,
+        bind: std::net::IpAddr,
+        preferences: bool,
+    ) -> Result<Self> {
+        let build = |ipv6: Option<bool>| {
+            let mut http = reqwest::Client::builder().user_agent("Z-Torrent/0.1");
+            if public_only {
+                http = http.redirect(reqwest::redirect::Policy::none()).no_proxy();
+            }
+            if public_only || ipv6.is_some() {
+                http = http.dns_resolver(Arc::new(TrackerDns { public_only, ipv6 }));
+            }
+            if bind.is_ipv4() || !bind.is_unspecified() {
+                http = http.local_address(bind);
+            }
+            http.build()
+        };
+        // A proxy chooses the destination family. Do not send duplicate announces through it.
+        let proxy = !public_only
+            && ["http_proxy", "https_proxy", "all_proxy"].iter().any(|k| {
+                std::env::var_os(k).is_some() || std::env::var_os(k.to_uppercase()).is_some()
+            });
+        let family = (bind.is_ipv4() || !bind.is_unspecified()).then_some(bind.is_ipv6());
+        Ok(Self {
+            preferences: if preferences && !proxy {
+                announce::preferences::system()
+            } else {
+                None
+            },
+            default: build(family)?,
+            families: if family.is_none() && !proxy {
+                Some([build(Some(false))?, build(Some(true))?])
+            } else {
+                None
+            },
         })
     }
 }
@@ -139,32 +185,60 @@ impl Native {
         } else {
             None
         };
-        let dht = if !ip || !cfg.dht.unwrap_or(true) {
-            None
-        } else {
-            Some(
-                Dht::bind(
-                    cfg.dht_port,
-                    v4,
-                    cfg.bootstrap,
-                    cfg.dht_read_only,
-                    state.as_ref().map(|dir| dir.join("dht.json")),
-                    cancel.child_token(),
-                )
-                .await?,
-            )
-        };
-        let trackers = if ip && cfg.trackers.unwrap_or(true) {
-            let mut http = reqwest::Client::builder().user_agent("Z-Torrent/0.1");
-            if cfg.public_trackers_only {
-                http = http
-                    .redirect(reqwest::redirect::Policy::none())
-                    .no_proxy()
-                    .dns_resolver(Arc::new(TrackerDns));
+        let mut dht = Vec::new();
+        if ip && cfg.dht.unwrap_or(true) {
+            if cfg.dht_bind.is_empty() {
+                dht.push(
+                    Dht::bind(
+                        cfg.dht_port,
+                        v4,
+                        cfg.bootstrap,
+                        cfg.dht_read_only,
+                        state.as_ref().map(|dir| dir.join("dht.json")),
+                        cancel.child_token(),
+                    )
+                    .await?,
+                );
+            } else {
+                let mut seen = HashSet::new();
+                for &addr in &cfg.dht_bind {
+                    ensure!(
+                        !addr.is_unspecified()
+                            && !addr.is_multicast()
+                            && addr.to_canonical() == addr
+                            && seen.insert(addr),
+                        "expected distinct local unicast IPs in dht_bind"
+                    );
+                    ensure!(!v4 || addr.is_ipv4(), "IPv4 address required in dht_bind");
+                }
+                let mut ids = HashSet::new();
+                for addr in cfg.dht_bind {
+                    let path = state.as_ref().map(|dir| {
+                        dir.join(format!("dht-{}.json", addr.to_string().replace(':', "_")))
+                    });
+                    let node = Dht::bind_on(
+                        addr,
+                        cfg.dht_port,
+                        cfg.bootstrap.clone(),
+                        cfg.dht_read_only,
+                        path,
+                        cancel.child_token(),
+                    )
+                    .await
+                    .with_context(|| format!("binding DHT to {addr}"))?;
+                    ensure!(ids.insert(node.stats().id), "duplicate DHT node ID");
+                    dht.push(node);
+                }
             }
+        }
+        let trackers = if ip && cfg.trackers.unwrap_or(true) {
             Some((
-                http.build()?,
-                UdpTrackerClient::new(cancel.child_token(), None).await?,
+                announce::TrackerHttp::new(
+                    cfg.public_trackers_only,
+                    bind.ip(),
+                    cfg.tracker_dns_preferences,
+                )?,
+                UdpTrackerClient::new(cancel.child_token(), bind.ip()).await?,
             ))
         } else {
             None
@@ -191,6 +265,16 @@ impl Native {
                 )?)
             } else {
                 None
+            },
+            #[cfg(feature = "sqlite")]
+            catalog: if cfg.catalog_mib == 0 {
+                None
+            } else {
+                ensure!(sqlite, "catalog requires a SQLite session");
+                Some(Arc::new(catalog::Catalog::open(
+                    state.as_deref().context("missing state directory")?,
+                    cfg.catalog_mib,
+                )?))
             },
             state,
             torrents: Mutex::default(),
@@ -236,6 +320,7 @@ impl Native {
             incoming: Arc::new(Semaphore::new(128)),
             id: Id20::new(id),
             dht,
+            item_watches: Mutex::default(),
             #[cfg(feature = "sqlite")]
             subscriptions: Mutex::default(),
             updates: Mutex::default(),
@@ -319,6 +404,7 @@ impl Native {
         #[cfg(feature = "sqlite")]
         if client.database.is_some() {
             client.start_subscriptions()?;
+            client.start_catalog();
         }
         client.monitor();
         guard.disarm();

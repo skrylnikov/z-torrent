@@ -210,6 +210,7 @@ pub(super) struct Peer {
 pub(super) struct State {
     pub tables: [Table; 2],
     pub peers: HashMap<String, Vec<Peer>>,
+    pub sample: (Option<Instant>, Vec<u8>),
 }
 
 impl State {
@@ -217,6 +218,7 @@ impl State {
         Self {
             tables: [Table::new(id), Table::new(id)],
             peers: HashMap::new(),
+            sample: Default::default(),
         }
     }
     pub fn table(&mut self, addr: SocketAddr) -> &mut Table {
@@ -224,10 +226,14 @@ impl State {
     }
     pub fn expire(&mut self) {
         let now = Utc::now();
+        let count = self.peers.len();
         self.peers.retain(|_, peers| {
             peers.retain(|p| (0..1800).contains(&(now - p.time).num_seconds()));
             !peers.is_empty()
         });
+        if count != self.peers.len() {
+            self.sample.0 = None;
+        }
     }
     pub fn announce(&mut self, hash: Id20, addr: SocketAddr, seed: bool) {
         let full = self.peers.values().map(Vec::len).sum::<usize>() >= 1000;

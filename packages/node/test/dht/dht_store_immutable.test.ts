@@ -19,7 +19,7 @@ test('local immutable put/get', () => {
         )
         dht.get(hash!, (err, res) => {
           if (err) throw err
-          expect(res!.v.toString('utf8')).toBe(value.toString('utf8'))
+          expect(res!.v).toEqual(value)
           cleanup()
           resolve()
         })
@@ -86,7 +86,7 @@ test('delegated put', () => {
 
             dht4.get(hash!, (err, res) => {
               if (err) throw err
-              expect(res!.v.toString('utf8')).toBe(opts.v.toString('utf8'))
+              expect(res!.v).toEqual(opts.v)
               cleanup()
               resolve()
             })
@@ -132,7 +132,7 @@ test('multi-party immutable put/get', () => {
 
         dht2.get(hash!, (err, res) => {
           if (err) throw err
-          expect(res!.v.toString('utf8')).toBe(value.toString('utf8'))
+          expect(res!.v).toEqual(value)
           cleanup()
           resolve()
         })

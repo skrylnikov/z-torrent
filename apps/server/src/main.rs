@@ -32,6 +32,7 @@ use ztorrent_rust::Client;
 
 use ztorrent_app_core::diagnostics;
 mod inspect;
+mod rss;
 use ztorrent_app_core::ports;
 mod settings;
 use settings::{Config, Settings};
@@ -65,6 +66,20 @@ fn app(client: Arc<Client>, password: String, config: Arc<Config>) -> Router {
             post(extension_api::extension_upload).layer(DefaultBodyLimit::max(10 << 20)),
         )
         .route("/api/media/duration", post(media::duration))
+        .route(
+            "/api/catalog",
+            post(torrents::catalog).layer(DefaultBodyLimit::max(1024)),
+        )
+        .route(
+            "/api/catalog/view",
+            post(torrents::catalog_view).layer(DefaultBodyLimit::max(1024)),
+        )
+        .route(
+            "/api/catalog.rss",
+            get(rss::feed)
+                .post(rss::feed)
+                .layer(DefaultBodyLimit::max(1024)),
+        )
         .route("/api/probe", post(settings::probe))
         .route(
             "/api/subscriptions/{id}/{action}",
@@ -148,6 +163,8 @@ async fn main() -> anyhow::Result<()> {
             .listen(([0, 0, 0, 0], p.port).into())
             .utp(p.utp)
             .dht(p.dht)
+            .catalog_mib(p.catalog_mib)
+            .dht_bind(ztorrent_app_core::dht_bind()?)
             .dht_contacts(contacts)
             .peer_exchange(p.pex)
             .web_seeds(p.web_seeds)

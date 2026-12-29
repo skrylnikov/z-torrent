@@ -1,14 +1,19 @@
+import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 
+import bencode from 'bencode'
 import { expect, onTestFinished, test } from 'vitest'
+
+import type Wire from '@z-torrent/core/protocol'
+import { MemoryChunkStore } from '@z-torrent/core/utils'
 
 import { createTorrent } from '../../dist/create.js'
 import { ZTorrent } from '../../dist/index.js'
 import FileStore from '../../src/lib/file-store.js'
-import { LOCAL_CLIENT_OPTIONS } from '../common.js'
+import { LOCAL_CLIENT_OPTIONS, waitForEvent } from '../common.js'
 
 async function tempDir(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'zt-store-'))
@@ -204,3 +209,59 @@ test.each(['v1', 'v2', 'hybrid'] as const)(
     }
   }
 )
+
+test('BEP 47 requests payload only, restores zeros and never creates links or padding', async () => {
+  const path = await tempDir()
+  const first = Buffer.alloc(16387, 42)
+  const second = Buffer.from('second')
+  const padded = Buffer.concat([first, Buffer.alloc(32768 - first.length)])
+  const pieces = Buffer.concat(
+    [padded, second].map((data) => createHash('sha1').update(data).digest())
+  )
+  const meta = bencode.encode({
+    info: {
+      name: 'bundle',
+      'piece length': 32768,
+      pieces,
+      files: [
+        { length: first.length, path: ['a'], attr: 'hx', sha1: Buffer.alloc(20) },
+        { length: padded.length - first.length, attr: 'p' },
+        { length: second.length, path: ['b'] },
+        { attr: 'l', path: ['alias'], 'symlink path': ['a'] },
+      ],
+    },
+  })
+  const opts = { ...LOCAL_CLIENT_OPTIONS, tcpHost: '127.0.0.1', utp: false }
+  const owner = new ZTorrent(opts)
+  const reader = new ZTorrent(opts)
+  onTestFinished(async () => {
+    await Promise.all([owner, reader].map((client) => promisify(client.destroy.bind(client))()))
+  })
+  const seed = owner.add(meta, { store: MemoryChunkStore })
+  await waitForEvent(seed, 'ready')
+  await seed.load([[first], [second]])
+  const requests: number[] = []
+  seed.on('wire', (wire: Wire) =>
+    wire.on('request', (_index: number, _offset: number, length: number) => {
+      requests.push(length)
+    })
+  )
+  const torrent = reader.add(meta, { path })
+  await waitForEvent(torrent, 'ready')
+  torrent.addPeer('127.0.0.1:' + owner.torrentPort)
+  await waitForEvent(torrent, 'done')
+  expect(requests.sort((a, b) => a - b)).toEqual([3, 6, 16384])
+  expect(torrent.files.map((f) => f.name)).toEqual(['a', 'b', 'alias'])
+  expect(torrent.files[0]!.attributes).toMatchObject({
+    hidden: true,
+    executable: true,
+    sha1: '00'.repeat(20),
+  })
+  expect(torrent.files[2]!.attributes?.symlink).toBe('a')
+  expect((await readdir(join(path, 'bundle'))).sort()).toEqual(['a', 'b'])
+  expect(await readFile(join(path, 'bundle', 'b'))).toEqual(second)
+  const chunk = await new Promise<Uint8Array>((resolve, reject) =>
+    torrent.store!.get(0, {}, (err, data) => (err ? reject(err) : resolve(data!)))
+  )
+  expect(Buffer.from(chunk).equals(padded)).toBe(true)
+})

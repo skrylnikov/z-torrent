@@ -104,6 +104,8 @@ export class Peer extends EventEmitter {
   sentPe4: boolean
   sentHandshake: boolean
   readonly secure: boolean
+  holepunch = false
+  simultaneous?: Peer
   useV2 = false
 
   constructor(id: string, type: PeerType, opts: PeerOptions = {}) {

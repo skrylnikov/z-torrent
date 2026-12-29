@@ -27,7 +27,10 @@ pub enum Command {
     File(PathBuf),
     FeedItem(usize, usize),
     Magnet(String),
-    Subscription(String, &'static str),
+    SearchCatalog(String, bool),
+    Subscription(String, String),
+    SubscribeRss(String),
+    Follow(usize),
     Pause(usize, bool),
     Remove(usize),
     Inspect(Option<usize>),
@@ -38,6 +41,7 @@ pub enum Command {
 
 #[derive(Clone, Default, PartialEq)]
 pub struct Snapshot {
+    pub catalog: (String, Arc<ztorrent_rust::CatalogView>),
     pub subscriptions: Vec<ztorrent_rust::Subscription>,
     pub extensions: ExtensionView,
     pub statistics: ([u64; 2], Vec<[u64; 2]>),
@@ -73,12 +77,15 @@ pub async fn run(
     })?;
     let downloads = settings::default_dir();
     fs::create_dir_all(&downloads)?;
+    let dht_bind = ztorrent_app_core::dht_bind()?;
     let build = |port| {
         ztorrent_app_core::client_builder(prefs.trackers, prefs.webrtc)
             .download_slots(extensions::download_slots())
             .listen(([0u16; 8], port).into())
             .utp(prefs.utp)
             .dht(prefs.dht)
+            .catalog_mib(prefs.catalog_mib)
+            .dht_bind(dht_bind.clone())
             .peer_exchange(prefs.pex)
             .web_seeds(prefs.web_seeds)
             .download_roots(prefs.roots.clone())
@@ -230,6 +237,10 @@ async fn serve(
     let mut checks = JoinSet::new();
     let mut network_restarts = client.network_restarts();
     let mut tasks: JoinSet<Result<(), Error>> = JoinSet::new();
+    let mut catalog = Snapshot::default().catalog;
+    let mut catalog_query = String::new();
+    let mut browsing = false;
+    let mut refresh_catalog = None;
     let mut error = None;
     match client.interrupted_magnets() {
         Ok(lookups) => {
@@ -243,7 +254,15 @@ async fn serve(
     let mut tick = tokio::time::interval(Duration::from_millis(500));
     loop {
         tokio::select! {
-            _ = tick.tick() => {}
+            _ = tick.tick() => {
+                if refresh_catalog.is_some_and(|at| tokio::time::Instant::now() >= at) {
+                    match client.catalog_view(catalog_query.clone()).await {
+                        Ok(view) => catalog = (catalog_query.clone(), Arc::new(view)),
+                        Err(e) => error = Some(e.to_string()),
+                    }
+                    refresh_catalog = browsing.then(|| tokio::time::Instant::now()+Duration::from_secs(30));
+                }
+            }
             Some(_) = changes.join_next(), if !changes.is_empty()=>{}
             Some(result)=checks.join_next(), if !checks.is_empty()=>probe=result.unwrap_or(Check{probe:Probe::Unavailable,..Default::default()}),
             Some(done) = tasks.join_next(), if !tasks.is_empty() => {
@@ -306,9 +325,23 @@ async fn serve(
                     let client=client.clone();
                     tasks.spawn(async move{add(client,cmd).await.map(drop)});
                 }
+                Some(Command::SearchCatalog(query,active))=>{
+                    browsing = active;
+                    refresh_catalog = ((active || !query.is_empty()) && query.len()<=1024).then(tokio::time::Instant::now);
+                    catalog_query = query;
+                    if refresh_catalog.is_none() { catalog=Default::default(); }
+                }
+                Some(Command::SubscribeRss(url))=>{
+                    let client=client.clone();
+                    tasks.spawn(async move{client.subscribe_rss(&url).await});
+                }
+                Some(Command::Follow(id))=>{
+                    let client=client.clone();
+                    tasks.spawn(async move{client.follow_updates(id).await});
+                }
                 Some(Command::Subscription(id,action))=>{
                     let client=client.clone();
-                    tasks.spawn(async move{client.subscription_action(&id,action).await});
+                    tasks.spawn(async move{client.subscription_action(&id,&action).await});
                 }
                 Some(Command::Pause(id, pause)) => if let Some(job) = client.torrent(id) {
                     let result = if pause { job.pause().await } else { job.resume().await };
@@ -355,6 +388,7 @@ async fn serve(
             probe = Check::default();
         }
         let next = Snapshot {
+            catalog: catalog.clone(),
             subscriptions: client.subscriptions(),
             extensions: extensions.clone(),
             statistics: client.statistics(),

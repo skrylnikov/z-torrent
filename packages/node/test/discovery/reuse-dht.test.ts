@@ -24,6 +24,12 @@ test('re-use dht, verify that peers are filtered', () => {
     dht.emit('peer', { host: '1.2.3.4', port: '8000' }, infoHash1)
 
     discovery.once('peer', (addr, source) => {
+      expect(addr).toBe('[2001:db8::1]:8000')
+      expect(source).toBe('dht')
+    })
+    dht.emit('peer', { host: '2001:db8::1', port: 8000 }, infoHash1)
+
+    discovery.once('peer', (addr, source) => {
       expect(addr).toBe('4.5.6.7:8000')
       expect(source).toBe('dht')
 

@@ -9,6 +9,7 @@ import { ratio } from '../../traffic.js'
 export function Inspector({
   row: r,
   info: d,
+  follow,
   addFeedItem,
   download,
   initialTab,
@@ -17,6 +18,7 @@ export function Inspector({
   row: Row
   info: Info
   initialTab: number
+  follow: () => void
   addFeedItem: (index: number) => void
   download: (index: number, name: string) => void
   close: () => void
@@ -82,6 +84,26 @@ export function Inspector({
               {v}
             </div>
           ))}
+        {tab === 0 && d.signatures?.length === 0 && (
+          <div role="alert">
+            {tr('Не удалось подтвердить подписи BEP 35', 'No BEP 35 signature could be verified')}
+          </div>
+        )}
+        {tab === 0 &&
+          d.signatures?.map((signature, i) => (
+            <div key={i}>
+              <span>{tr('Подпись BEP 35', 'BEP 35 signature')}</span>
+              <code style={{ overflowWrap: 'anywhere' }}>{signature}</code>
+            </div>
+          ))}
+        {tab === 0 && d.update_host && (
+          <div>
+            <span>BEP 39</span>
+            <button onClick={follow}>
+              {tr('Следить за обновлениями на', 'Follow updates at')} {d.update_host}
+            </button>
+          </div>
+        )}
         {tab === 1 &&
           d.files.map(([name, total, done], i) => (
             <div key={i}>

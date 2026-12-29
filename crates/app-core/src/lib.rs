@@ -23,6 +23,24 @@ fn ice_servers(config: Option<&str>) -> Vec<String> {
         .collect()
 }
 
+/// Optional comma-separated local DHT addresses shared by Desktop and Server.
+pub fn dht_bind() -> Result<Vec<std::net::IpAddr>, ztorrent_rust::Error> {
+    let Some(value) = std::env::var_os("ZT_DHT_BIND") else {
+        return Ok(Vec::new());
+    };
+    let text = value.to_string_lossy();
+    if text.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    text.split(',')
+        .map(|s| {
+            s.trim()
+                .parse()
+                .map_err(|_| ztorrent_rust::Error::msg(format!("Invalid ZT_DHT_BIND address: {s}")))
+        })
+        .collect()
+}
+
 /// Use only the torrent's tracker list. Keep TURN credentials out of saved preferences.
 pub fn client_builder(trackers: bool, webrtc: bool) -> ztorrent_rust::ClientBuilder {
     let builder = ztorrent_rust::Client::builder().trackers(trackers);

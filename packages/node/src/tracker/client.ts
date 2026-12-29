@@ -4,6 +4,7 @@ import WebSocket from 'ws'
 
 import { createTrackerClient, type PeerConstructor } from '@z-torrent/core/tracker'
 
+import { trackerPreferences } from './client/dns-preferences.js'
 import { HTTPTracker } from './client/http-tracker.js'
 import { UDPTracker } from './client/udp-tracker.js'
 
@@ -22,7 +23,8 @@ export const Client = createTrackerClient(
   HTTPTracker,
   UDPTracker,
   Peer,
-  (url, agent) => new WebSocket(url, { agent: agent as Agent | undefined })
+  (url, agent) => new WebSocket(url, { agent: agent as Agent | undefined }),
+  trackerPreferences
 )
 export type Client = InstanceType<typeof Client>
 

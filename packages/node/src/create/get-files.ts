@@ -1,4 +1,4 @@
-import { createReadStream, type ReadStream } from 'node:fs'
+import { createReadStream, type ReadStream, type Stats } from 'node:fs'
 import { readdir, stat } from 'node:fs/promises'
 import path from 'node:path'
 
@@ -39,22 +39,28 @@ interface CollectedFile {
   path: string
 }
 
-async function collect(filename: string): Promise<CollectedFile[]> {
+async function collect(filename: string, key?: Stats): Promise<CollectedFile[]> {
   const stats = await stat(filename)
+  if (key && stats.dev === key.dev && stats.ino === key.ino)
+    throw new Error('Signing key must be outside the torrent payload')
   if (stats.isFile()) return [{ length: stats.size, path: filename }]
   if (!stats.isDirectory()) throw new Error(`Unsupported file type: ${filename}`)
   const entries = await readdir(filename)
   const files = await Promise.all(
     entries
       .filter((entry) => !entry.startsWith('.') && !isJunk(entry))
-      .map((entry) => collect(path.join(filename, entry)))
+      .map((entry) => collect(path.join(filename, entry), key))
   )
   return files.flat()
 }
 
 /** Enumerate files in torrent order without opening their streams. */
-export async function getFiles(root: string, keepRoot: boolean): Promise<FileInfo[]> {
-  const files = await collect(root)
+export async function getFiles(
+  root: string,
+  keepRoot: boolean,
+  keyPath?: string
+): Promise<FileInfo[]> {
+  const files = await collect(root, keyPath ? await stat(keyPath) : undefined)
   files.sort((a, b) => a.path.localeCompare(b.path))
   const base = keepRoot ? path.dirname(root) : root
   return files.map((file) => ({

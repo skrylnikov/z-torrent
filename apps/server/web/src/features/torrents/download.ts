@@ -1,10 +1,6 @@
-import type { ApiRequest } from '../../api.js'
-
 export async function download(
-  request: ApiRequest,
-  selected: string,
+  fetchFile: () => Promise<Response>,
   setError: (message: string) => void,
-  index: number,
   path: string
 ): Promise<void> {
   const name = path.split(/[\\/]/).pop() || 'download'
@@ -15,7 +11,7 @@ export async function download(
       }
     ).showSaveFilePicker
     const handle = picker ? await picker.call(window, { suggestedName: name }) : null
-    const response = await request('torrents/' + selected + '/files/' + index)
+    const response = await fetchFile()
     if (handle && response.body) {
       await response.body.pipeTo(await handle.createWritable())
     } else {

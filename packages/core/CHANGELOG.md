@@ -1,5 +1,11 @@
 # @z-torrent/core
 
+## 0.5.0
+
+### Minor Changes
+
+- Add super-seeding, partial seeding, verified piece reuse, peer priority, holepunch messages and feed metadata.
+
 ## 0.4.0
 
 ### Minor Changes

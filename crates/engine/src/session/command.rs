@@ -62,7 +62,17 @@ pub(super) enum Command {
         hash: Id20Hex,
         salt: Option<String>,
     },
+    DhtSubscribe {
+        subscription: u64,
+        key: String,
+        salt: String,
+    },
+    DhtUnsubscribe {
+        subscription: u64,
+    },
     DhtPut {
+        #[serde(default)]
+        topic: bool,
         key: Option<String>,
         salt: Option<String>,
         seq: Option<u64>,
@@ -71,6 +81,10 @@ pub(super) enum Command {
     },
     ResolveUpdate {
         magnet: String,
+    },
+    DhtSample {
+        addr: SocketAddr,
+        target: Option<Id20Hex>,
     },
     DhtScrape {
         hash: Id20Hex,

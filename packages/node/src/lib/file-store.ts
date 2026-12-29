@@ -5,7 +5,13 @@ import path from 'node:path'
 import type { ChunkStore, FileMetadata } from '@z-torrent/core'
 
 const MAX_HANDLES = 32
-type Entry = { path: string; source?: string | undefined; offset: number; length: number }
+type Entry = {
+  reusable?: boolean
+  path: string
+  source?: string | undefined
+  offset: number
+  length: number
+}
 type Handle = { file: Promise<FileHandle>; users: number }
 type Done = (err?: Error) => void
 type Read = Parameters<ChunkStore['get']>[2]
@@ -72,7 +78,7 @@ export default class FileStore implements ChunkStore {
       )
         throw new Error('Invalid torrent file range')
       end = offset + length
-      if (file.attr?.includes('p')) continue
+      if (file.attr?.includes('p') || file.attributes?.symlink) continue
       const parts = file.path.split('/')
       // Preserve basename normalization for downloads made by fs-chunk-store.
       const base = parts.pop()!
@@ -222,6 +228,38 @@ export default class FileStore implements ChunkStore {
     }
   }
 
+  #firstFile(start: number): number {
+    let low = 0
+    let high = this.#files.length
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2)
+      const file = this.#files[mid]!
+      if (file.offset + file.length <= start) low = mid + 1
+      else high = mid
+    }
+    return low
+  }
+
+  async canReuse(index: number): Promise<boolean> {
+    const start = index * this.chunkLength
+    const end = start + this.chunkLength
+    for (let i = this.#firstFile(start); i < this.#files.length; i++) {
+      const file = this.#files[i]!
+      if (file.offset >= end) break
+      if (!file.length) continue
+      if (file.reusable === undefined) {
+        try {
+          const stat = await lstat(await this.#target(file.path, false))
+          file.reusable = stat.isFile() && stat.size === 0
+        } catch (error) {
+          file.reusable = missing(error)
+        }
+      }
+      if (!file.reusable) return false
+    }
+    return true
+  }
+
   async #piece(
     index: number,
     opts: Parameters<ChunkStore['get']>[1],
@@ -248,14 +286,7 @@ export default class FileStore implements ChunkStore {
     const data = input ?? new Uint8Array(length)
     const start = base + offset
     const end = start + length
-    let low = 0
-    let high = this.#files.length
-    while (low < high) {
-      const mid = Math.floor((low + high) / 2)
-      const file = this.#files[mid]!
-      if (file.offset + file.length <= start) low = mid + 1
-      else high = mid
-    }
+    const low = this.#firstFile(start)
     const first = this.#files[low]
     if (first && first.offset <= start && first.offset + first.length >= end) {
       await this.#transfer(first, start, data, !!input)

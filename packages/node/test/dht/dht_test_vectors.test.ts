@@ -57,7 +57,7 @@ test('dht store test vectors - test 1 (mutable)', () => {
 
         dht2.get(hash!, (err, res) => {
           if (err) throw err
-          expect(res!.v.toString('utf8')).toBe(opts.v as string)
+          expect(res!.v).toEqual(Buffer.from(opts.v as string))
           expect(res!.seq).toBe(1)
           cleanup()
           resolve()
@@ -118,7 +118,7 @@ test('dht store test vectors - test 2 (mutable with salt)', () => {
 
         dht2.get(hash!, (err, res) => {
           if (err) throw err
-          expect(res!.v.toString('utf8')).toBe(String(opts.v))
+          expect(res!.v).toEqual(Buffer.from(String(opts.v)))
           expect(res!.seq).toBe(1)
           cleanup()
           resolve()

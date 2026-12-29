@@ -1,6 +1,7 @@
 import { addrToIPPort } from '../utils/addr-ip-port.js'
 
 import { Peer, type PeerSource } from './peer.js'
+import { NEUTRAL_PRIORITY, PeerPriority } from './peer-priority.js'
 import { TransportRoute, HEAD_START, type Transport } from './transport-route.js'
 import type { ZTorrentClient } from './torrent-types.js'
 
@@ -11,7 +12,9 @@ const ROUTE_TTL = 600_000
 const histories = new WeakMap<ZTorrentClient, Map<string, TransportRoute>>()
 
 export class PeerConnector {
-  #queue: Peer[] = []
+  readonly priority = new PeerPriority()
+  #queue: { peer: Peer; batch: number; rank: number }[] = []
+  #dirty = false
   #pending = new Map<Peer, () => void>()
   #routes: Map<string, TransportRoute>
   #active = new Map<Peer, { at: number; bytes: number; slow: boolean; cancel?: () => void }>()
@@ -27,14 +30,17 @@ export class PeerConnector {
       retries: number
     ) => Peer | null,
     private readonly debug: (...args: unknown[]) => void,
-    private readonly register: (peer: Peer) => void
+    private readonly register: (peer: Peer) => void,
+    private readonly rendezvous?: (addr: string, v2: boolean) => void
   ) {
     this.#routes = histories.get(client) ?? new Map<string, TransportRoute>()
     histories.set(client, this.#routes)
   }
 
   enqueue(peer: Peer): void {
-    this.#queue.push(peer)
+    const rank = this.priority.rank(...addrToIPPort(peer.addr!)) ?? NEUTRAL_PRIORITY
+    this.#queue.push({ peer, batch: Math.floor(performance.now() / 250), rank })
+    this.#dirty = true
   }
 
   remove(peer: Peer): void {
@@ -59,8 +65,13 @@ export class PeerConnector {
 
   drain(capacity: number): void {
     if (!this.client.platform.connectPeer) return
+    if (this.#dirty && this.#pending.size < capacity) {
+      // Keep older batches ahead of new arrivals to avoid starvation.
+      this.#queue.sort((a, b) => a.batch - b.batch || b.rank - a.rank)
+      this.#dirty = false
+    }
     while (this.#queue.length && this.#pending.size < capacity) {
-      const peer = this.#queue.shift()!
+      const { peer } = this.#queue.shift()!
       if (!peer.destroyed) this.#dial(peer)
     }
   }
@@ -72,12 +83,12 @@ export class PeerConnector {
     const dual = this.client.utp && (probe != null || peer.type === Peer.TYPE_UTP_OUTGOING)
     const route = this.#routes.get(addr)
     const known = dual && route && performance.now() - route.learned < ROUTE_TTL ? route : undefined
-    const first = probe ?? known?.preference() ?? 'tcp'
+    const first = probe ?? (peer.holepunch ? 'utp' : (known?.preference() ?? 'tcp'))
     const attempts = new Set<Peer>()
     const previous = this.#active.get(peer)
     const bytes = peer.wire?.downloaded
     let fallback: Transport | undefined =
-      dual && !probe ? (first === 'tcp' ? 'utp' : 'tcp') : undefined
+      dual && !probe && !peer.holepunch ? (first === 'tcp' ? 'utp' : 'tcp') : undefined
     let timer: ReturnType<typeof setTimeout> | undefined
 
     const cancel = (): void => {
@@ -98,7 +109,9 @@ export class PeerConnector {
       } else if (!attempts.size) {
         cancel()
         if (probe) return
-        peer.destroy()
+        peer.destroy(undefined, !!peer.simultaneous)
+        if (peer.holepunch) return
+        if (dual && !peer.retries && epoch === this.#epoch) this.rendezvous?.(addr, peer.useV2)
         this.#retry(peer, dual, epoch)
       }
     }
@@ -128,6 +141,15 @@ export class PeerConnector {
         }
         this.#active.delete(peer)
         peer.destroy(undefined, true)
+        const incoming = peer.simultaneous
+        if (incoming?.connected) {
+          // Both ends keep the connection initiated by the smaller peer ID.
+          if (this.client.peerId > candidate.wire!.peerId!) {
+            candidate.destroy(undefined, true)
+            return
+          }
+          incoming.destroy(undefined, true)
+        }
         this.register(candidate)
         if (dual) {
           const history = known ?? new TransportRoute()

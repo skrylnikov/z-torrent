@@ -7,3 +7,5 @@ export {
   type GetOptions,
   type GetValue,
 } from './client.js'
+export type { DhtSample } from './sample.js'
+export type { DhtScrape } from './scrape.js'

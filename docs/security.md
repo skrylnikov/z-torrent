@@ -103,8 +103,12 @@ This requires generating a nonce per-request and injecting it into HTML response
 
 ## Content Integrity
 
-Torrent content is verified by its info hash (SHA-1 for v1, SHA-256 for v2). The BEP 52 Merkle tree extension (used in `@z-torrent/core/merkle-tree`) provides per-piece integrity verification. This means:
+A trusted info hash anchors verification of the info dictionary. For v1, the client checks downloaded pieces against SHA-1 hashes in that dictionary. For v2, it verifies data against per-file SHA-256 Merkle roots. A manifest stored as a torrent file receives the same checks as other files. Outer metadata such as announce URLs is outside the info hash.
 
-- A malicious peer cannot serve tampered content without the client detecting the hash mismatch
-- The info hash uniquely identifies the exact content of the torrent
-- The manifest file (`zt-manifest.json`) is included in the torrent and is thus also content-verified
+Verification of downloaded bytes does not establish a publisher's identity. Review the [native signature and subscription rules](../native/SESSION.md) before enabling updates. JavaScript `skipVerify` and `torrent.load()` trust local input. Use them only when the content has already been checked.
+
+## Discovery and tracker privacy
+
+Known private torrents use their declared trackers. With magnets, discovery can start before metadata supplies the private flag. Use trusted metainfo when a hash must remain private. Read-only DHT mode still sends queries. BEP 50 topics advertise participating DHT endpoints.
+
+[BEP 34](../packages/node/docs/tracker/README.md#dns-tracker-preferences) is opt-in. TXT queries reveal the tracker hostname to the resolver and can change the port or transport used for a public tracker. HTTPS stays on HTTPS. Credential-bearing URLs are excluded from repair. BEP 41 UDP URLData carries the path and query in cleartext.

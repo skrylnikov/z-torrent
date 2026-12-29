@@ -1,14 +1,18 @@
-import type { Torrent } from '@z-torrent/core'
-import fs from 'fs'
-import { DHT } from '@z-torrent/node/dht'
-import { fixtures } from '@z-torrent/fixtures'
-import { MemoryChunkStore } from '@z-torrent/core/utils'
-import networkAddress from 'network-address'
-import { series } from './series.js'
-import { test, expect } from 'vitest'
-import { ZTorrent } from '../../dist/index.js'
+import fs from 'node:fs'
 
-test('Download using DHT (via magnet uri)', async () => {
+import networkAddress from 'network-address'
+import { test, expect } from 'vitest'
+
+import type { Torrent } from '@z-torrent/core'
+import { MemoryChunkStore } from '@z-torrent/core/utils'
+import { fixtures } from '@z-torrent/fixtures'
+import { DHT } from '@z-torrent/node/dht'
+
+import { ZTorrent } from '../../dist/index.js'
+import { series } from './series.js'
+
+test.each(['127.0.0.1', '::1'])('Download using DHT (via magnet uri) on %s', async (host) => {
+  const endpoint = host === '::1' ? '[::1]' : host
   const dhtServer = new DHT({ bootstrap: false })
 
   dhtServer.on('error', (err) => {
@@ -18,6 +22,19 @@ test('Download using DHT (via magnet uri)', async () => {
     throw err
   })
 
+  const createClient = (): ZTorrent =>
+    new ZTorrent({
+      ...(host === '::1' ? { tcpHost: host } : {}),
+      natUpnp: false,
+      natPmp: false,
+      tracker: false,
+      lsd: false,
+      dht: {
+        bootstrap: `${endpoint}:${dhtServer.address().port}`,
+        host: host === '::1' ? host : networkAddress.ipv4(),
+      },
+    })
+
   let client1: ZTorrent
   let client2: ZTorrent
 
@@ -25,21 +42,14 @@ test('Download using DHT (via magnet uri)', async () => {
     series(
       [
         (cb) => {
-          dhtServer.listen(() => cb(null))
+          dhtServer.listen(0, host, () => cb(null))
         },
 
         (cb) => {
           let announced = false
           let loaded = false
 
-          client1 = new ZTorrent({
-            tracker: false,
-            lsd: false,
-            dht: {
-              bootstrap: `127.0.0.1:${dhtServer.address().port}`,
-              host: networkAddress.ipv4(),
-            },
-          })
+          client1 = createClient()
 
           client1.dht!.once('listening', () => {
             expect(client1.dhtPort).toBe(client1.dht?.address()?.port)
@@ -85,14 +95,7 @@ test('Download using DHT (via magnet uri)', async () => {
           let gotBuffer = false
           let gotDone = false
 
-          client2 = new ZTorrent({
-            tracker: false,
-            lsd: false,
-            dht: {
-              bootstrap: `127.0.0.1:${dhtServer.address().port}`,
-              host: networkAddress.ipv4(),
-            },
-          })
+          client2 = createClient()
 
           client2.on('error', (err) => {
             throw err

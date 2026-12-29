@@ -121,13 +121,14 @@ export class Server extends EventEmitter {
   ws: WebSocketServer | null
 
   static Swarm = Swarm
+  #pendingListeners = 0
 
   constructor(opts: ServerOptions = {}) {
     super()
 
     const onListening = (): void => {
-      num -= 1
-      if (num === 0) {
+      this.#pendingListeners -= 1
+      if (this.#pendingListeners === 0) {
         this.listening = true
         debug('listening')
         this.emit('listening')
@@ -155,10 +156,7 @@ export class Server extends EventEmitter {
     this.udp = null
     this.ws = null
 
-    let num = 0
-
     if (opts.http !== false) {
-      num++
       this.http = http.createServer(isObject(opts.http) ? opts.http : {})
       this.http.on('error', (err) => {
         this._onError(err)
@@ -174,7 +172,6 @@ export class Server extends EventEmitter {
     }
 
     if (opts.udp !== false) {
-      num += 2
       this.udp4 = this.udp = dgram.createSocket({
         type: 'udp4',
         reuseAddr: true,
@@ -190,6 +187,7 @@ export class Server extends EventEmitter {
 
       this.udp6 = dgram.createSocket({
         type: 'udp6',
+        ipv6Only: true,
         reuseAddr: true,
         ...(isObject(opts.udp) ? opts.udp : {}),
       })
@@ -205,7 +203,6 @@ export class Server extends EventEmitter {
     if (opts.ws !== false) {
       const noServer = isObject(opts.ws) && opts.ws['noServer']
       if (!this.http && !noServer) {
-        num++
         this.http = http.createServer()
         this.http.on('error', (err) => {
           this._onError(err)
@@ -244,7 +241,6 @@ export class Server extends EventEmitter {
 
     if (opts.stats !== false) {
       if (!this.http) {
-        num++
         this.http = http.createServer()
         this.http.on('error', (err) => {
           this._onError(err)
@@ -398,6 +394,11 @@ export class Server extends EventEmitter {
     const udp4Hostname = typeof hostname === 'object' ? hostname.udp : hostname
     const udp6Hostname = typeof hostname === 'object' ? hostname.udp6 : hostname
 
+    if (typeof hostname === 'string') {
+      if (isIP(hostname) === 6) this.udp4 = this.udp = null
+      if (isIP(hostname) === 4) this.udp6 = null
+    }
+    this.#pendingListeners = [this.http, this.udp4, this.udp6].filter(Boolean).length
     if (this.http) this.http.listen(httpPort, httpHostname)
     if (this.udp4) this.udp4.bind(udpPort, udp4Hostname)
     if (this.udp6) this.udp6.bind(udpPort, udp6Hostname)
@@ -541,7 +542,8 @@ export class Server extends EventEmitter {
                 'failure reason': err?.message ?? 'Empty tracker response',
                 transactionId,
                 connectionId,
-              }
+              },
+          rinfo.family === 'IPv6'
         )
         const udp = rinfo.family === 'IPv4' ? this.udp4 : this.udp6
         udp!.send(buf, 0, buf.length, rinfo.port, rinfo.address)
@@ -929,7 +931,7 @@ export class Server extends EventEmitter {
   }
 }
 
-function makeUdpPacket(params: UdpResponse): Buffer {
+function makeUdpPacket(params: UdpResponse, ipv6: boolean): Buffer {
   let packet
   switch (params.action) {
     case common.ACTIONS.CONNECT: {
@@ -941,14 +943,15 @@ function makeUdpPacket(params: UdpResponse): Buffer {
       break
     }
     case common.ACTIONS.ANNOUNCE: {
-      if (!(params.peers instanceof Uint8Array)) throw new Error('UDP requires compact peers')
+      const peers = ipv6 ? params.peers6 : params.peers
+      if (!(peers instanceof Uint8Array)) throw new Error('UDP requires compact peers')
       packet = Buffer.concat([
         common.toUInt32(common.ACTIONS.ANNOUNCE),
         common.toUInt32(params.transactionId),
         common.toUInt32(params.interval),
         common.toUInt32(params.incomplete),
         common.toUInt32(params.complete),
-        params.peers,
+        peers,
       ])
       break
     }

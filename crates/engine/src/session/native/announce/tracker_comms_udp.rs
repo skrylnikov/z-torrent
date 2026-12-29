@@ -9,7 +9,7 @@ use std::{
 
 use anyhow::{Context, bail};
 use librqbit_core::{hash_id::Id20, spawn_utils::spawn_with_cancel};
-use librqbit_dualstack_sockets::{BindDevice, UdpSocket};
+use librqbit_dualstack_sockets::UdpSocket;
 use parking_lot::RwLock;
 use rand::Rng;
 use tokio_util::sync::CancellationToken;
@@ -270,19 +270,10 @@ impl Drop for TransactionIdGuard<'_> {
 }
 
 impl UdpTrackerClient {
-    pub async fn new(
-        cancel_token: CancellationToken,
-        bind_device: Option<&BindDevice>,
-    ) -> anyhow::Result<Self> {
-        let addr = SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 0);
-        let sock = UdpSocket::bind_udp(
-            addr,
-            librqbit_dualstack_sockets::BindOpts {
-                device: bind_device,
-                ..Default::default()
-            },
-        )
-        .with_context(|| format!("error creating UDP socket at {addr}"))?;
+    pub async fn new(cancel_token: CancellationToken, bind: IpAddr) -> anyhow::Result<Self> {
+        let addr = SocketAddr::new(bind, 0);
+        let sock = UdpSocket::bind_udp(addr, Default::default())
+            .with_context(|| format!("error creating UDP socket at {addr}"))?;
 
         let client = Self {
             state: Arc::new(ClientShared {
@@ -297,6 +288,10 @@ impl UdpTrackerClient {
         });
 
         Ok(client)
+    }
+
+    pub(super) fn supports(&self, addr: SocketAddr) -> bool {
+        self.state.sock.is_dualstack() || self.state.sock.bind_addr().is_ipv6() == addr.is_ipv6()
     }
 
     async fn run(self) -> anyhow::Result<()> {
@@ -425,6 +420,54 @@ impl UdpTrackerClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn ipv6_only_announce() -> anyhow::Result<()> {
+        let socket = tokio::net::UdpSocket::bind("[::1]:0").await?;
+        let addr = socket.local_addr()?;
+        let cancel = CancellationToken::new();
+        let client = UdpTrackerClient::new(cancel.clone(), addr.ip()).await?;
+        assert!(client.supports(addr));
+        assert!(!client.supports(([127, 0, 0, 1], 6881).into()));
+        let serve = async {
+            let mut buf = [0; 128];
+            let (_, from) = socket.recv_from(&mut buf).await?;
+            assert_eq!(from.ip(), addr.ip());
+            let mut reply = buf[8..16].to_vec();
+            reply.extend_from_slice(&42u64.to_be_bytes());
+            socket.send_to(&reply, from).await?;
+            let (_, peer) = socket.recv_from(&mut buf).await?;
+            assert_eq!(peer, from);
+            assert_eq!(&buf[84..88], &[0; 4]);
+            let mut reply = buf[8..16].to_vec();
+            reply.extend_from_slice(&[0; 12]);
+            reply.extend_from_slice(&Ipv6Addr::LOCALHOST.octets());
+            reply.extend_from_slice(&6881u16.to_be_bytes());
+            socket.send_to(&reply, from).await
+        };
+        let request = client.announce(
+            addr,
+            AnnounceFields {
+                info_hash: Id20::new([1; 20]),
+                peer_id: Id20::new([2; 20]),
+                downloaded: 0,
+                left: 1,
+                uploaded: 0,
+                event: EVENT_STARTED,
+                key: 42,
+                port: 6881,
+                url_data: String::new(),
+            },
+        );
+        let (sent, response) = tokio::time::timeout(Duration::from_secs(3), async {
+            tokio::join!(serve, request)
+        })
+        .await?;
+        cancel.cancel();
+        sent?;
+        assert_eq!(response?.addrs, [SocketAddr::new(addr.ip(), 6881)]);
+        Ok(())
+    }
+
     #[test]
     fn announce_url_data() {
         let request = Request::Announce(

@@ -2,13 +2,9 @@
 
 ### BitTorrent Extension for Peer Discovery (PEX) (BEP11)
 
-Node.js implementation of the [ut_pex protocol (BEP11)](http://bittorrent.org/beps/bep_0011.html), which is the most popular PEX (peer exchange) protocol used by bittorrent clients.
+[BEP 11](https://www.bittorrent.org/beps/bep_0011.html) lets connected peers exchange compact IPv4 and IPv6 endpoints. Z-Torrent disables PEX for known private torrents. Dropping a PEX hint does not invalidate a peer learned independently from another source.
 
-The purpose of this extension is to allow peers to exchange known peers directly with each other, thereby facilitating more efficient peer discovery and healthier swarms.
-
-The best description of the (nonstandardized) ut_pex protocol I could find is in section 2.1.4.3 of this [paper](http://www.di.unipi.it/~ricci/XR-EE-LCN_2010_010.pdf).
-
-Works in the browser. This module is used by [Z-Torrent](https://z-torrent.xyz).
+For public IP peers, the Node JS client can use PEX with µTP for IPv4 holepunching (BEP 55). Browser WebRTC sessions need tracker signaling. Loading this extension in a browser does not add TCP or µTP sockets.
 
 ## install
 

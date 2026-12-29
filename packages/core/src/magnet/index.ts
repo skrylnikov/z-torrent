@@ -53,7 +53,7 @@ function decode(uri: string): MagnetURI {
 
     if (key === 'dn') {
       val = decodeURIComponent(rawVal).replace(/\+/g, ' ')
-    } else if (key === 'tr' || key === 'xs' || key === 'as' || key === 'ws') {
+    } else if (key === 'tr' || key === 'xs' || key === 'as' || key === 'ws' || key === 'x.pe') {
       val = decodeURIComponent(rawVal)
     } else if (key === 'kt') {
       val = decodeURIComponent(rawVal).split('+')

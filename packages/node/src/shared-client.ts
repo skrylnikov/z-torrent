@@ -51,6 +51,7 @@ export interface ClientFile
       | 'path'
       | 'length'
       | 'offset'
+      | 'attributes'
       | 'size'
       | 'downloaded'
       | 'progress'
@@ -74,12 +75,16 @@ export interface ClientTorrent
       | 'infoHashV2'
       | 'length'
       | 'pieceLength'
+      | 'superSeed'
       | 'version'
       | 'torrentFile'
       | 'magnetURI'
       | 'downloaded'
       | 'uploaded'
       | 'received'
+      | 'reusedBytes'
+      | 'feed'
+      | 'feedItem'
       | 'progress'
       | 'timeRemaining'
       | 'downloadSpeed'
@@ -106,7 +111,7 @@ type Ready = (torrent: ClientTorrent) => void
 type AddOptions = Pick<TorrentOpts, 'path' | 'strategy' | 'paused' | 'deselect' | 'urlList'>
 type SeedOptions = Pick<
   SeedOpts,
-  'name' | 'protocolVersion' | 'announce' | 'pieceLength' | 'urlList'
+  'name' | 'protocolVersion' | 'announce' | 'pieceLength' | 'urlList' | 'feed'
 >
 
 /** Portable surface when the engine is selected at runtime. */
@@ -119,6 +124,13 @@ export interface TorrentClient
       | 'destroyed'
       | 'listening'
       | 'torrentPort'
+      | 'dhtPut'
+      | 'stopRepublishing'
+      | 'publishUpdate'
+      | 'resolveUpdate'
+      | 'subscribeUpdate'
+      | 'dhtSample'
+      | 'dhtScrape'
       | 'address'
       | 'downloadSpeed'
       | 'uploadSpeed'
@@ -128,6 +140,10 @@ export interface TorrentClient
       | 'throttleUpload'
       | 'destroy'
     > {
+  readonly dht: Pick<
+    NonNullable<ZTorrent['dht']>,
+    'readOnly' | 'subscribeItem' | 'subscribeTopic'
+  > | null
   readonly engine: 'js' | 'rust'
   readonly torrents: ClientTorrent[]
   add(input: string | Uint8Array, opts?: AddOptions | Ready, callback?: Ready): ClientTorrent

@@ -20,6 +20,13 @@ pub struct Client(Arc<Native>);
 pub struct ClientBuilder(Config);
 
 impl ClientBuilder {
+    /// Enable local BEP 51 indexing for a SQLite session. Zero (default) disables it.
+    #[cfg(feature = "sqlite")]
+    pub fn catalog_mib(mut self, mib: u32) -> Self {
+        self.0.catalog_mib = mib;
+        self
+    }
+
     /// Open newly created seeds for reading only. Allows hard links and prevents payload deletion.
     pub fn read_only_seeds(mut self) -> Self {
         self.0.read_only_seeds = true;
@@ -87,6 +94,12 @@ impl ClientBuilder {
         self
     }
 
+    /// Bind independent BEP 45 nodes to the given local IPs. An empty list keeps the default socket.
+    pub fn dht_bind(mut self, addresses: Vec<std::net::IpAddr>) -> Self {
+        self.0.dht_bind = addresses;
+        self
+    }
+
     /// Use BEP 43 for discovery without announcing or answering incoming DHT queries.
     pub fn dht_read_only(mut self, enabled: bool) -> Self {
         self.0.dht_read_only = enabled;
@@ -109,6 +122,12 @@ impl ClientBuilder {
     /// Enable or disable tracker announcements.
     pub fn trackers(mut self, enabled: bool) -> Self {
         self.0.trackers = Some(enabled);
+        self
+    }
+
+    /// Honor BEP 34 DNS TXT preferences on direct, public tracker requests.
+    pub fn tracker_dns_preferences(mut self, enabled: bool) -> Self {
+        self.0.tracker_dns_preferences = enabled;
         self
     }
 
@@ -261,8 +280,12 @@ pub struct AddOptions {
     pub only_files: Option<Vec<usize>>,
 }
 
+#[cfg(feature = "sqlite")]
+pub use super::catalog::{CatalogEntry, CatalogView};
 pub use super::ports::PortMapping;
 pub use super::scrape::TrackerScrape;
+#[cfg(feature = "sqlite")]
+pub use super::signing::Publisher;
 #[cfg(feature = "sqlite")]
 pub use super::subscriptions::Subscription;
 pub use super::update::{TorrentUpdate, update_value};
@@ -270,10 +293,10 @@ pub use super::{
     feed::{Feed, FeedOptions},
     storage::FileAttributes,
 };
-pub use z_torrent_dht::DhtScrape;
 pub use z_torrent_dht::item::{
     Item as DhtItem, Signature as DhtSignature, mutable_target, signing_bytes,
 };
+pub use z_torrent_dht::{DhtSample, DhtScrape, SampleNode};
 
 impl Client {
     #[cfg(feature = "sqlite")]
@@ -356,7 +379,7 @@ impl Client {
 
     /// Publish a BEP 44 item. Returns the number of storage acknowledgements.
     pub async fn dht_put(&self, item: &DhtItem, cas: Option<u64>) -> Result<usize> {
-        self.0.publish(item, cas).await
+        self.0.publish(item, cas, false).await
     }
 
     /// Follow signed BEP 50 updates until the last receiver is dropped.
@@ -367,7 +390,7 @@ impl Client {
         self.0.ensure_open()?;
         self.0
             .dht
-            .as_ref()
+            .first()
             .context("DHT disabled")?
             .subscribe_topic(initial)
     }
@@ -375,6 +398,15 @@ impl Client {
     /// Check a BEP 46 link without registering or replacing any torrent.
     pub async fn resolve_update(&self, uri: &str) -> Result<TorrentUpdate> {
         self.0.resolve_update(uri).await
+    }
+
+    /// Request a BEP 51 sample from one DHT endpoint. The target selects nearby nodes.
+    pub async fn dht_sample(
+        &self,
+        addr: SocketAddr,
+        target: Option<[u8; 20]>,
+    ) -> Result<Option<DhtSample>> {
+        self.0.dht_sample(addr, target).await
     }
 
     /// Estimate seed and peer counts via BEP 33. None means no usable filters.
@@ -394,8 +426,22 @@ impl Client {
 
     /// Number of IPv4 and IPv6 contacts in the DHT routing tables.
     pub fn dht_nodes(&self) -> Option<usize> {
-        let stats = self.0.dht.as_ref()?.stats();
-        Some(stats.routing_table_size + stats.routing_table_size_v6)
+        self.0.dht.first()?;
+        Some(
+            self.0
+                .dht
+                .iter()
+                .map(|d| {
+                    let stats = d.stats();
+                    stats.routing_table_size + stats.routing_table_size_v6
+                })
+                .sum(),
+        )
+    }
+
+    /// Local DHT endpoints in configuration order.
+    pub fn dht_addresses(&self) -> Vec<SocketAddr> {
+        self.0.dht.iter().map(|d| d.listen_addr()).collect()
     }
 
     /// Set global rates in bytes per second. None removes a limit. Minimum 16 KiB/s.
@@ -766,6 +812,11 @@ pub struct Status {
 #[derive(Debug, PartialEq, Eq)]
 pub struct TorrentInfo {
     pub feed: Option<Feed>,
+    #[cfg(feature = "sqlite")]
+    pub update_host: Option<String>,
+    /// Verified BEP 35 signatures, with digest algorithm and SHA-256 certificate fingerprint.
+    #[cfg(feature = "sqlite")]
+    pub signatures: Option<Vec<String>>,
     pub version: Version,
     pub hash: String,
     pub private: bool,
@@ -913,8 +964,15 @@ impl Torrent {
     pub fn info(&self) -> Result<TorrentInfo> {
         let job = self.job()?;
         let l = &job.store.layout;
+        #[cfg(feature = "sqlite")]
+        let report = super::signing::inspect(&job.raw, None);
         Ok(TorrentInfo {
             feed: l.feed.clone(),
+            #[cfg(feature = "sqlite")]
+            update_host: super::subscriptions::web::update_url(&job.raw, &report)
+                .and_then(|u| u.host_str().map(str::to_owned)),
+            #[cfg(feature = "sqlite")]
+            signatures: crate::meta::field(&job.raw, b"signatures").map(|_| report.verified),
             version: match (&l.v2, l.hashes.is_empty()) {
                 (None, _) => Version::V1,
                 (Some(_), true) => Version::V2,
@@ -1304,6 +1362,48 @@ impl ResolvedMagnet {
 
 impl Client {
     #[cfg(feature = "sqlite")]
+    /// Search verified local entries without sending the query to peers.
+    pub async fn search_catalog(&self, query: String) -> Result<Vec<CatalogEntry>> {
+        let Some(db) = self.0.catalog.clone() else {
+            return Ok(Vec::new());
+        };
+        ensure!(query.len() <= 1024, "catalog query too long");
+        tokio::task::spawn_blocking(move || db.search(&query)).await?
+    }
+
+    #[cfg(feature = "sqlite")]
+    /// Local catalog statistics and up to 50 matching entries, newest first.
+    pub async fn catalog_view(&self, query: String) -> Result<CatalogView> {
+        let Some(db) = self.0.catalog.clone() else {
+            return Ok(CatalogView::default());
+        };
+        ensure!(query.len() <= 1024, "catalog query too long");
+        tokio::task::spawn_blocking(move || db.view(&query)).await?
+    }
+
+    #[cfg(feature = "sqlite")]
+    /// Subscribe to a public RSS feed. Each transfer needs explicit selection.
+    pub async fn subscribe_rss(&self, url: &str) -> Result<()> {
+        self.0.subscribe_web(url, None, None).await
+    }
+
+    /// Opt in to BEP 39 polling for one torrent.
+    #[cfg(feature = "sqlite")]
+    pub async fn follow_updates(&self, id: usize) -> Result<()> {
+        let job = self.0.torrent(id)?;
+        let report = super::signing::inspect(&job.raw, None);
+        let url = super::subscriptions::web::update_url(&job.raw, &report)
+            .context("no supported update URL")?;
+        self.0
+            .subscribe_web(
+                url.as_str(),
+                Some(job.store.layout.hash.as_string()),
+                report.publisher.filter(|_| report.strong),
+            )
+            .await
+    }
+
+    #[cfg(feature = "sqlite")]
     pub fn subscriptions(&self) -> Vec<Subscription> {
         self.0.subscriptions.lock().list()
     }
@@ -1390,7 +1490,7 @@ impl Client {
         out.into()
     }
 
-    fn magnet_envelope(raw: &[u8], trackers: &[String]) -> Result<Vec<u8>> {
+    pub(super) fn magnet_envelope(raw: &[u8], trackers: &[String]) -> Result<Vec<u8>> {
         use crate::meta::field;
         let info = field(raw, b"info").context("missing info")?;
         let mut clean = super::storage::envelope(info, trackers);
@@ -1845,6 +1945,51 @@ async fn tcp_keeps_transferring_while_utp_is_unresponsive() -> Result<()> {
 
 #[cfg(all(test, feature = "sqlite"))]
 #[tokio::test]
+async fn catalog_reads_metadata_without_adding_a_job() -> Result<()> {
+    use std::{fs, time::Duration};
+    let root =
+        std::env::temp_dir().join(format!("zt-catalog-peer-{:032x}", rand::random::<u128>()));
+    let build = |dir| {
+        Client::builder()
+            .listen(([127, 0, 0, 1], 0).into())
+            .dht(false)
+            .trackers(false)
+            .download_dir(root.join(dir))
+    };
+    let source = build("source").build().await?;
+    fs::write(root.join("source/example"), b"sample")?;
+    let seed = source.seed("example").await?;
+    seed.wait().await?;
+    let open = || {
+        build("sink")
+            .state_dir(root.join("state"))
+            .catalog_mib(4)
+            .build_sqlite()
+    };
+    let client = open().await?;
+    let hash = seed.info_hash()?.parse()?;
+    let magnet = super::Magnet::new(Some(hash), None, vec![], None)?;
+    let entry = tokio::time::timeout(
+        Duration::from_secs(5),
+        client.0.catalog_peer(source.local_addr(), hash, &magnet),
+    )
+    .await??;
+    assert_eq!((entry.size, entry.files), (6, 1));
+    client.0.catalog.as_ref().unwrap().insert(entry.clone())?;
+    client.shutdown().await?;
+    drop(client);
+    let restored = open().await?;
+    assert_eq!(restored.search_catalog("EXAMPLE".into()).await?, [entry]);
+    assert!(restored.torrents().is_empty());
+    assert!(!root.join("sink/example").exists());
+    restored.shutdown().await?;
+    source.shutdown().await?;
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[cfg(all(test, feature = "sqlite"))]
+#[tokio::test]
 async fn signed_subscriptions() -> Result<()> {
     use super::{CancellationToken, Dht, Id20, update::Source};
     use sha1::{Digest, Sha1};
@@ -1929,7 +2074,7 @@ async fn signed_subscriptions() -> Result<()> {
                     client
                         .0
                         .dht
-                        .as_ref()
+                        .first()
                         .unwrap()
                         .get_peers(Id20::new(hash), None)
                         .next(),

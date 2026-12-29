@@ -1,6 +1,6 @@
 import { EventEmitter } from 'eventemitter3'
 import debugFactory from 'debug'
-import { arr2hex } from 'uint8-util'
+import { arr2hex, hash } from 'uint8-util'
 
 import { throughput } from './bandwidth.js'
 import { BitField } from '../protocol/bitfield.js'
@@ -11,6 +11,8 @@ import { addrToIPPort } from '../utils/addr-ip-port.js'
 import { Piece } from '../utils/piece.js'
 import {
   parseTorrentMetadata,
+  parseTorrentSync,
+  parseUpdateSource,
   parseTorrent,
   toMagnetURI,
   toTorrentFile,
@@ -27,17 +29,21 @@ import { WebConn } from './webconn.js'
 import { Selections, type SelectionItem } from '../selections.js'
 import type { ChunkStore, ChunkStoreConstructor, Discovery } from '../interfaces.js'
 import type { TorrentDestroyOpts } from '../client-types.js'
-import type { V2FileLayoutEntry } from '../parse/index.js'
+import type { TorrentFeed, V2FileLayoutEntry } from '../parse/index.js'
 import type Wire from '../protocol/index.js'
 import type { HashWirePayload } from '../protocol/index.js'
 import { fetchPieceLayers, hashResponse } from './hash-exchange.js'
 import { buildV2ExpectedPieceRoots } from './v2-piece-roots.js'
 import type { TorrentWire, TorrentForFile } from './types.js'
+import { related, reuseCandidates } from './reuse.js'
 import { verifyPiece } from './piece-verification.js'
 import { PeerBudget, type PeerDemand } from './peer-budget.js'
+import { Holepunch } from './holepunch.js'
+import { NEUTRAL_PRIORITY } from './peer-priority.js'
 import { PeerConnector } from './peer-connector.js'
 import { RequestScheduler } from './request-scheduler.js'
 import { TorrentDiscovery } from './torrent-discovery.js'
+import { SuperSeed } from './super-seed.js'
 import { UploadSlots } from './upload-slots.js'
 import type { ParsedTorrent, TorrentOpts, ZTorrentClient } from './torrent-types.js'
 
@@ -94,12 +100,19 @@ const DEFAULT_NO_PEERS_INTERVAL = 30_000
 
 export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile, PeerSwarm {
   declare private?: boolean
+  declare feed?: TorrentFeed | undefined
+  #updateSource?: string
+  declare similar?: string[]
+  declare collections?: string[]
+  /** Verified payload copied locally via BEP 38 during startup. */
+  reusedBytes = 0
   declare so?: number[]
   declare peerAddresses?: string[]
   #instanceDebugId: string
   client: ZTorrentClient
   declare announceList?: string[][]
   announce?: string[] | undefined
+  httpSeeds?: string[] | undefined
   urlList?: string[] | undefined
   path: string | null
   addUID: boolean
@@ -113,6 +126,9 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
   private _getAnnounceOpts: (() => Record<string, unknown>) | undefined
   strategy: 'rarest' | 'sequential'
   maxWebConns: number
+  readonly #superSeedRequested: boolean
+  #superSeed: SuperSeed | undefined
+  #partialSeed = false
   #uploadSlots: UploadSlots
   #rechokeIntervalId: ReturnType<typeof setInterval> | null
   private _noPeersIntervalId: ReturnType<typeof setInterval> | null
@@ -131,6 +147,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
   #updateQueued = false
   private _critical: number[]
   wires: PeerWire[]
+  #holepunch?: Holepunch
   #connector: PeerConnector
   private _peers: Map<string, Peer>
   #xsController?: AbortController
@@ -178,6 +195,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
   #demand: PeerDemand
   #pendingBlocks = new Set<BlockRequest>()
   #backups = 0
+  readonly #padding = new Map<number, number>()
   #v2Roots?: Uint8Array[]
   private _hashes: (string | Uint8Array)[] = []
   private _idleEmitted: boolean = false
@@ -213,6 +231,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     }
 
     this.announce = opts.announce
+    this.httpSeeds = opts.httpSeeds
     this.urlList = opts.urlList
 
     this.path = opts.path || platform.tmpDir
@@ -236,6 +255,9 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
 
     this.maxWebConns = opts.maxWebConns || 4
 
+    this.#superSeedRequested = opts.superSeed === true
+    if (this.#superSeedRequested && (opts.uploads === false || (opts.uploads ?? 1) <= 0))
+      throw new Error('superSeed requires uploads')
     this.#uploadSlots = new UploadSlots(
       opts.uploads === false || opts.uploads === 0 ? 0 : +opts.uploads! || 10
     )
@@ -261,11 +283,23 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
 
     this.wires = []
 
+    if (client.utp && client.utPex) {
+      this.#holepunch = new Holepunch(this, (addr, v2) => {
+        if (
+          (!client.seedOutgoingConnections && this.done) ||
+          this.#numConns + this.#connector.pending >= this.peerLimit ||
+          (client.peerPool?.free ?? 1) <= 0
+        )
+          return
+        this.#addPeer(addr, 'utp', Peer.SOURCE_UT_PEX, v2, 0, true)
+      })
+    }
     this.#connector = new PeerConnector(
       client,
       this.#addPeer.bind(this),
       this.#debug.bind(this),
-      this.#registerPeer.bind(this)
+      this.#registerPeer.bind(this),
+      (addr, v2) => this.#holepunch?.rendezvous(addr, v2)
     )
 
     this._peers = new Map()
@@ -319,6 +353,21 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     return this.uploaded / (this.received || this.length)
   }
 
+  /** Whether BEP 16 initial seeding is active for this torrent. */
+  get superSeed(): boolean {
+    return !!this.#superSeed
+  }
+
+  /** Whether every piece is verified, including files outside the current selection. */
+  get isSeeder(): boolean {
+    return this.pieces.length > 0 && this.#verified === this.pieces.length
+  }
+
+  /** BEP 21 — all selected pieces are verified, but the torrent is incomplete. */
+  get partialSeed(): boolean {
+    return this.#partialSeed
+  }
+
   get numPeers(): number {
     return this.wires.length
   }
@@ -335,6 +384,12 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
   async applyTorrentInput(torrentId: string | ArrayBufferView | ParsedTorrent): Promise<void> {
     if (this.destroyed) return
 
+    if (typeof torrentId === 'string' && parseUpdateSource(torrentId)) {
+      if (!this.client.resolveUpdate) throw new Error('BEP 46 requires a DHT client')
+      this.#updateSource = torrentId
+      torrentId = (await this.client.resolveUpdate(torrentId)).magnet
+      if (this.destroyed) return
+    }
     const input = ArrayBuffer.isView(torrentId)
       ? new Uint8Array(torrentId.buffer, torrentId.byteOffset, torrentId.byteLength)
       : torrentId
@@ -438,6 +493,11 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
       parsedTorrent.announce = parsedTorrent.announce.concat(WEBTORRENT_ANNOUNCE)
     }
 
+    if (parsedTorrent.httpSeeds || this.httpSeeds) {
+      parsedTorrent.httpSeeds = [
+        ...new Set([...(parsedTorrent.httpSeeds ?? []), ...(this.httpSeeds ?? [])]),
+      ]
+    }
     if (this.urlList) {
       parsedTorrent.urlList = parsedTorrent.urlList.concat(this.urlList)
     }
@@ -449,6 +509,8 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     const { pieces, ...fields } = parsedTorrent
     if (pieces) this._hashes = pieces
     Object.assign(this, fields)
+    if (this.#updateSource && this.feed && !this.feed.archive)
+      this.feed = { ...this.feed, source: this.#updateSource }
 
     this.#applyV2PeerProtocolInfoHash()
 
@@ -470,6 +532,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
 
   #onListening(): void {
     if (this.destroyed) return
+    this.#connector.priority.bind(this.client.address?.()?.address, this.client.torrentPort)
 
     if (!this.private && this.client.platform.connectPeer && this.peerAddresses) {
       for (const address of this.peerAddresses) {
@@ -553,8 +616,9 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     }, this._noPeersIntervalTime)
     this._noPeersIntervalId.unref?.()
 
-    this.discovery.on('trackerAnnounce', () => {
+    this.discovery.on('trackerAnnounce', (externalIp: unknown) => {
       if (this.discovery !== discovery) return
+      this.#connector.priority.observe(externalIp)
       this.#discoveryPlan.announced()
       this.emit('trackerAnnounce')
       sources.add(Peer.SOURCE_TRACKER)
@@ -677,6 +741,14 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     if (this.destroyed) return peer.destroy(new Error('torrent is destroyed'))
     if (this.paused) return peer.destroy(new Error('torrent is paused'))
 
+    const existing = this._peers.get(peer.id)
+    if (existing && peer.type === Peer.TYPE_UTP_INCOMING) {
+      if (existing.connected) return peer.destroy(undefined, true)
+      // Let both µTP handshakes finish before closing the duplicate.
+      if (existing.holepunch) existing.simultaneous = peer
+      else this.removePeer(existing)
+    }
+
     this.#debug('add incoming peer %s', peer.id)
 
     this.#registerPeer(peer)
@@ -687,7 +759,8 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     type: string,
     source: PeerSource,
     useV2 = false,
-    retries = 0
+    retries = 0,
+    holepunch = false
   ): Peer | null {
     if (this.destroyed) return null
     if (typeof addr === 'string' && !this.#validAddr(addr)) {
@@ -714,6 +787,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
         : Peer.createTCPOutgoingPeer(addr, this, this.client.throttleGroups, source)
 
     newPeer.useV2 = useV2
+    newPeer.holepunch = holepunch
     newPeer.retries = retries
     this.#registerPeer(newPeer)
 
@@ -751,12 +825,54 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     this.#registerPeer(newPeer)
   }
 
+  #makeRoom(wire: PeerWire): boolean {
+    if (wire.type !== 'tcpIncoming' && wire.type !== 'utpIncoming') return false
+    if (this.wires.length !== this.peerLimit || this.#retiring.size || !this.metadata) return false
+    // The incoming connection already occupies one session slot.
+    if ((this.client.peerPool?.excess ?? 0) > 1) return false
+    if (wire.remoteAddress && this.client.blocked?.contains(wire.remoteAddress)) return false
+    const priority = this.#connector.priority
+    let lowest = priority.rank(wire.remoteAddress, wire.remotePort)
+    if (lowest === undefined) return false
+    let victim: Peer | undefined
+    for (const peer of this._peers.values()) {
+      const other = peer.wire
+      if (
+        !peer.connected ||
+        !other ||
+        other === wire ||
+        other.v2Swarm !== wire.v2Swarm ||
+        other.type === 'webSeed' ||
+        other.type === 'webrtc' ||
+        other.requests.length ||
+        other.peerRequests.length ||
+        other.downloadSpeed() ||
+        other.uploadSpeed()
+      )
+        continue
+      const rank = priority.rank(other.remoteAddress, other.remotePort)
+      if (rank !== undefined && rank < lowest) {
+        victim = peer
+        lowest = rank
+      }
+    }
+    if (!victim) return false
+    victim.destroy()
+    return true
+  }
+
   handleWire(wire: PeerWire, addr?: string): void {
     this.#debug('got wire %s (%s)', wire._debugId, addr || 'Unknown')
 
+    if (addr) {
+      const parts = addrToIPPort(addr)
+      wire.remoteAddress = parts[0]
+      wire.remotePort = parts[1]
+    }
+
     if (
-      this.wires.length >= this.peerLimit ||
-      (this.client.peerPool && this.client.peerPool.overCapacity)
+      (this.wires.length >= this.peerLimit && !this.#makeRoom(wire)) ||
+      this.client.peerPool?.overCapacity
     ) {
       wire.destroy()
       return
@@ -766,18 +882,13 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
       this.#retiring.delete(wire)
     })
 
-    if (addr) {
-      const parts = addrToIPPort(addr)
-      wire.remoteAddress = parts[0]
-      wire.remotePort = parts[1]
-    }
-
     const dht = this.client.dht
     if (!this.private && dht?.listening) {
       wire.on('port', (port: number) => {
         if (this.destroyed || dht.destroyed) return
         if (!wire.remoteAddress) return this.#debug('ignoring PORT from peer with no address')
-        if (port === 0 || port > 65536) return this.#debug('ignoring invalid PORT from peer')
+        if (dht.supports?.(wire.remoteAddress) === false) return
+        if (port === 0 || port > 65535) return this.#debug('ignoring invalid PORT from peer')
         this.#debug('port: %s (from %s)', port, addr)
         dht.addNode?.({ host: wire.remoteAddress, port })
       })
@@ -849,7 +960,15 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
 
     if (this.client.utPex && !this.private) {
       wire.use(UtPex)
+      if (
+        wire.remoteAddress &&
+        this.#isIPv4(wire.remoteAddress.replace(/^::ffff:/i, '')) &&
+        (wire.type?.startsWith('tcp') || wire.type?.startsWith('utp'))
+      ) {
+        this.#holepunch?.attach(wire)
+      }
       wire.ut_pex!.on('peer', (peer: string) => {
+        if (this.private) return
         if (!this.client.seedOutgoingConnections && this.done) {
           this.#debug(
             'ut_pex ignoring peer %s: torrent is done and seedOutgoingConnections is false',
@@ -858,9 +977,10 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
           return
         }
         this.#debug('ut_pex: got peer: %s (from %s)', peer, addr)
-        this.addPeer(peer, Peer.SOURCE_UT_PEX)
+        this.addPeer(peer, Peer.SOURCE_UT_PEX, wire.v2Swarm)
       })
       wire.ut_pex!.on('dropped', (peer: string) => {
+        if (this.private) return
         const peerObj = this._peers.get(peer)
         if (peerObj && !peerObj.connected) {
           this.#debug('ut_pex: dropped peer: %s (from %s)', peer, addr)
@@ -873,6 +993,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     }
 
     wire.use(LtDontHave)
+    if (this.partialSeed) wire.extendedHandshake['upload_only'] = 1
 
     this.emit('wire', wire, addr)
 
@@ -925,13 +1046,17 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
       this.#update()
       this.#updateWireInterest(wire)
     })
-    wire.lt_donthave?.on('donthave', () => {
+    wire.lt_donthave?.on('donthave', (index) => {
+      this.rarityMap?.withdraw(index)
+      const wasSeeder = wire.isSeeder
       updateSeedStatus()
+      if (wasSeeder && wire.amChoking) this.#uploadSlots.update(this.wires)
       this.#update()
       this.#updateWireInterest(wire)
     })
 
     wire.on('have-all', () => {
+      this.rarityMap?.recalculate()
       wire.isSeeder = true
       if (this.alwaysChokeSeeders) wire.choke()
       this.#update()
@@ -957,6 +1082,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     })
 
     wire.on('choke', () => {
+      if (wire.type === 'webSeed') return
       if (timeoutId) clearTimeout(timeoutId)
       timeoutId = setTimeout(onChokeTimeout, CHOKE_TIMEOUT)
       timeoutId?.unref?.()
@@ -983,7 +1109,8 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
         offset < 0 ||
         length <= 0 ||
         offset + length >
-          (index === this.pieces.length - 1 ? this.lastPieceLength : this.pieceLength)
+          (index === this.pieces.length - 1 ? this.lastPieceLength : this.pieceLength) ||
+        (this.#superSeed && !this.#superSeed.request(wire, index))
       ) {
         return cb(new Error('Requested block unavailable'), null)
       }
@@ -1004,7 +1131,8 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
       this.store!.get(index, { offset, length }, (err, chunk) => cb(err, chunk ?? null))
     })
 
-    if (wire.hasFast && this.#hasAllPieces()) wire.haveAll()
+    if (this.#superSeed && wire.type !== 'webSeed') this.#superSeed.attach(wire)
+    else if (wire.hasFast && this.#hasAllPieces()) wire.haveAll()
     else if (wire.hasFast && this.#hasNoPieces()) wire.haveNone()
     else wire.bitfield(this.bitfield!)
 
@@ -1013,7 +1141,8 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     const dht = this.client.dht
     if (!this.private && wire.peerExtensions?.dht && dht?.listening) {
       const address = dht.address()
-      if (address) wire.port(address.port)
+      if (address && (!wire.remoteAddress || dht.supports?.(wire.remoteAddress) !== false))
+        wire.port(address.port)
     }
 
     if (wire.type !== 'webSeed' && wire.peerChoking) {
@@ -1028,7 +1157,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
   }
 
   #updateWireInterest(wire: PeerWire): void {
-    if (this.done) {
+    if (this.done || this.partialSeed) {
       wire.uninterested()
       return
     }
@@ -1174,7 +1303,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     const ok = await verifyPiece(this, this._hashes, this.#v2Roots, index, buf)
     if (this.destroyed) return
     if (!ok) {
-      this.pieces[index] = new Piece(buf.length)
+      this.#markUnverified(index)
       this.#scheduler.reset()
       this.emit('warning', new Error(`Piece ${index} failed verification`))
       return this.#deferUpdate()
@@ -1226,19 +1355,41 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
 
     this.metadata = this.torrentFile
 
-    if (this.client.enableWebSeeds && this.urlList) {
-      this.urlList.forEach((url) => {
-        this.addWebSeed(url)
-      })
+    if (this.client.enableWebSeeds) {
+      for (const url of this.urlList ?? []) this.addWebSeed(url)
+      let count = 0
+      for (const endpoint of this.httpSeeds ?? []) {
+        if (typeof endpoint !== 'string' || endpoint.length > 4096) continue
+        const url = URL.parse(endpoint)
+        if (
+          !url ||
+          !['https:', 'http:'].includes(url.protocol) ||
+          url.username ||
+          url.password ||
+          ['info_hash', 'piece', 'ranges'].some((key) => url.searchParams.has(key))
+        )
+          continue
+        url.hash = ''
+        if (this._peers.has('bep17:' + url.href)) continue
+        this.addWebSeed(new WebConn(url.href, this, this.infoHash))
+        if (++count === 16) break
+      }
     }
 
-    this.pieces = this._hashes.map(
-      (_, index) =>
-        new Piece(index === this._hashes.length - 1 ? this.lastPieceLength : this.pieceLength)
-    )
+    const indexedFiles = (this.files || []).map((file) => {
+      if (!file.attr?.includes('p')) return new File(this, file)
+      const offset = file.offset % this.pieceLength
+      if (
+        offset &&
+        offset + file.length <= this.pieceLength &&
+        (offset + file.length === this.pieceLength || file.offset + file.length === this.length)
+      )
+        this.#padding.set(Math.floor(file.offset / this.pieceLength), file.length)
+      return null
+    })
+    this.files = indexedFiles.filter((file) => file !== null)
+    this.pieces = this._hashes.map((_, index) => this.#newPiece(index))
     this.rarityMap = new RarityMap(this)
-
-    this.files = (this.files || []).map((file) => new File(this, file))
 
     let rawStore = this._preloadedStore
     if (!rawStore) {
@@ -1281,7 +1432,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
       this.#verified = this.pieces.reduce((n, _, i) => n + Number(this.bitfield!.get(i)), 0)
     if (this.pieces.length !== 0 && !this._startAsDeselected) {
       if (this.so?.length) {
-        for (const index of this.so) this.files[index]?.select()
+        for (const index of this.so) indexedFiles[index]?.select()
       } else {
         this.select(0, this.pieces.length - 1)
       }
@@ -1300,8 +1451,46 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     if (store.prepareEmptyFiles) await store.prepareEmptyFiles()
     if (this.destroyed) return
     if (this.skipVerify) this.#markAllVerified()
-    else await this.#verifyPieces()
+    else {
+      await this.#verifyPieces()
+      if (!this.destroyed && !this.private && !this.isSeeder && this.#selections.length)
+        await this.#reuseLocalPieces(store)
+    }
     this.#onStore()
+  }
+
+  async #reuseLocalPieces(store: ChunkStore): Promise<void> {
+    for (const source of this.client.torrents ?? []) {
+      if (this.destroyed || this.isSeeder) break
+      if (
+        source === this ||
+        !source.ready ||
+        source.destroyed ||
+        source.private ||
+        !source.#verified ||
+        !related(this, source)
+      )
+        continue
+      const v2 = this.#v2Roots && source.#v2Roots
+      const candidates = reuseCandidates(
+        source,
+        this,
+        v2 ?? source._hashes,
+        v2 ? this.#v2Roots! : this._hashes
+      )
+      for await (const { index, data, payload } of candidates) {
+        if (this.destroyed || source.destroyed) break
+        if (!(await verifyPiece(this, this._hashes, this.#v2Roots, index, data))) continue
+        if (store.canReuse && !(await store.canReuse(index))) continue
+        if (this.destroyed) return
+        await new Promise<void>((resolve, reject) =>
+          this.store!.put(index, data, (err) => (err ? reject(err) : resolve()))
+        )
+        if (this.destroyed) return
+        this.reusedBytes += payload
+        this.#markVerified(index)
+      }
+    }
   }
 
   async #verifyPieces(): Promise<void> {
@@ -1329,9 +1518,38 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     await Promise.all(Array.from({ length: limit }, worker))
   }
 
+  #newPiece(index: number): Piece {
+    const len = index === this._hashes.length - 1 ? this.lastPieceLength : this.pieceLength
+    return new Piece(len, this.#padding.get(index))
+  }
+
+  /** Withdraw a verified piece after storage eviction. Selected pieces are requested again. */
+  invalidatePiece(index: number): void {
+    if (!this.ready || this.destroyed) throw new Error('Torrent is not ready')
+    if (!Number.isInteger(index) || index < 0 || index >= this.pieces.length)
+      throw new RangeError('Invalid piece index')
+    if (!this.bitfield!.get(index)) return
+
+    this.#markUnverified(index)
+    this.done = false
+    this.#verifiedCursors = new WeakMap()
+    this.#scheduler.reset()
+    const superSeed = this.superSeed
+    this.#superSeed = undefined
+    for (const wire of this.wires.slice()) {
+      if (wire.destroyed || wire.type === 'webSeed') continue
+      if (superSeed || !wire.peerExtendedMapping['lt_donthave']) wire.destroy()
+      else {
+        wire.lt_donthave!.donthave(index)
+        this.#updateWireInterest(wire)
+      }
+    }
+    this.#checkIdle()
+    this.#deferUpdate()
+  }
+
   #markUnverified(index: number): void {
-    const len = index === this.pieces.length - 1 ? this.lastPieceLength : this.pieceLength
-    this.pieces[index] = new Piece(len)
+    this.pieces[index] = this.#newPiece(index)
     if (this.bitfield!.get(index)) this.#verified--
     this.bitfield!.set(index, false)
     for (const file of this.files) {
@@ -1362,6 +1580,9 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
 
   #onStore(): void {
     if (this.destroyed) return
+    if (this.#superSeedRequested && this.isSeeder)
+      this.#superSeed = new SuperSeed(this.rarityMap!, this.pieces.length)
+    this.#syncPartialSeed(this.#hasWork())
     this.#debug('on store')
     this.#startDiscovery()
     this.ready = true
@@ -1373,7 +1594,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     this.#checkDone()
   }
 
-  // Once ready, verified pieces stay verified. Each range can skip its completed prefix.
+  // Invalidation resets the cursors for all overlapping files and selections.
   #rangeVerified(range: File | SelectionItem, from: number, to: number): boolean {
     const start = this.#verifiedCursors.get(range) ?? from
     let index = start
@@ -1394,6 +1615,7 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     const done = this.files.every((file) => file.done)
     if (!this.done && done) {
       this.done = true
+      this.#syncPartialSeed(false)
       this.#debug(`torrent done: ${this.infoHash}`)
       this.emit('done')
       if (!this.destroyed && this.discovery) this.discovery.complete()
@@ -1402,25 +1624,58 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     return done
   }
 
+  #hasWork(): boolean {
+    for (let i = 0; i < this.#selections.length; i++) {
+      const next = this.#selections.get(i)
+      if (next && !this.#rangeVerified(next, next.from, next.to)) return true
+    }
+    return false
+  }
+
+  #syncPartialSeed(hasWork: boolean): void {
+    const partial = !hasWork && this.#verified > 0 && !this.isSeeder && !this.done
+    if (partial === this.#partialSeed) return
+    this.#partialSeed = partial
+    for (const wire of this.wires) {
+      if (wire.destroyed || wire.type === 'webSeed') continue
+      wire.extendedHandshake['upload_only'] = Number(partial)
+      if (wire._extendedHandshakeSent) wire._sendExtendedHandshake()
+      this.#updateWireInterest(wire)
+    }
+  }
+
   #checkIdle(): void {
     if (this.destroyed || !this.ready) return
-    let hasWork = false
-    if (this.#selections && this.#selections.length > 0) {
-      for (let i = 0; i < this.#selections.length; i++) {
-        const next = this.#selections.get(i)
-        if (!next) continue
-        if (!this.#rangeVerified(next, next.from, next.to)) {
-          hasWork = true
-          break
-        }
-      }
-    }
+    const hasWork = this.#hasWork()
+    this.#syncPartialSeed(hasWork)
     if (hasWork) {
       this._idleEmitted = false
     } else if (!this._idleEmitted) {
       this._idleEmitted = true
       this.emit('idle')
     }
+  }
+
+  /** Return one complete BEP 49 item as validated metainfo without adding it. */
+  async feedItem(index: number): Promise<Uint8Array> {
+    if (!this.ready || this.destroyed) throw new Error('Torrent is not ready')
+    const file = this.files[index]
+    if (!file || !this.feed?.items.includes(index)) throw new Error('Not a feed item')
+    if (file.length > 64 << 20) throw new Error('Feed item too large')
+    if (!file.done) throw new Error('Feed item is incomplete')
+    const data = new Uint8Array(await file.arrayBuffer())
+    if ((await hash(data, 'hex')) !== file.attributes?.sha1)
+      throw new Error('Feed item SHA-1 mismatch')
+    const meta = parseTorrentSync(data)
+    if (
+      !meta.info ||
+      !Number.isSafeInteger(meta.pieceLength) ||
+      meta.pieceLength! <= 0 ||
+      (meta.info.pieces &&
+        meta.info.pieces.length !== 20 * Math.ceil(meta.length! / meta.pieceLength!))
+    )
+      throw new Error('Invalid feed item metainfo')
+    return data
   }
 
   async load(
@@ -1441,18 +1696,22 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
       }
       if (this.destroyed) throw new Error('torrent is destroyed')
       let streams: ByteStream[] = Array.isArray(input) ? input : [input]
-      const layout = this.v2FileLayout
-      if (layout && streams.length === layout.length) {
+      const sources =
+        streams.length === this.files.length
+          ? this.files
+          : this.files.filter((file) => !file.attributes?.symlink)
+      if ((this.v2FileLayout || this.#padding.size) && streams.length === sources.length) {
         const aligned: ByteStream[] = []
         let offset = 0
-        for (const [index, file] of layout.entries()) {
-          if (file.byteOffset > offset) aligned.push([new Uint8Array(file.byteOffset - offset)])
+        for (const [index, file] of sources.entries()) {
+          const gap = file.offset - offset
+          if (gap > 0) aligned.push(() => [new Uint8Array(gap)])
           if (file.length > 0) {
             const stream = streams[index]
             if (!stream) throw new Error('Missing file stream')
             aligned.push(stream)
           }
-          offset = file.byteOffset + file.length
+          offset = file.offset + file.length
         }
         if (this.length > offset) aligned.push([new Uint8Array(this.length - offset)])
         streams = aligned
@@ -1560,10 +1819,17 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
   #retire(wires: PeerWire[], count: number): void {
     const candidates = wires
       .filter((w) => !this.#retiring.has(w) && w.type !== 'webSeed')
+      .map((wire) => ({
+        wire,
+        speed: wire.downloadSpeed(),
+        rank:
+          this.#connector.priority.rank(wire.remoteAddress, wire.remotePort) ?? NEUTRAL_PRIORITY,
+      }))
       .sort(
-        (a, b) => Number(b.isSeeder) - Number(a.isSeeder) || a.downloadSpeed() - b.downloadSpeed()
+        (a, b) =>
+          Number(b.wire.isSeeder) - Number(a.wire.isSeeder) || a.speed - b.speed || a.rank - b.rank
       )
-    for (const w of candidates.slice(0, count)) this.#retiring.set(w, performance.now())
+    for (const { wire } of candidates.slice(0, count)) this.#retiring.set(wire, performance.now())
   }
 
   #applyGrant(grant: number): void {
@@ -1821,11 +2087,16 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
       ...(notify != null ? { notify } : stream ? { notify: () => {} } : {}),
       isStreamSelection: stream,
     })
+    if (this.partialSeed) this.#syncPartialSeed(this.#hasWork())
     this.#update()
   }
 
   #deselect(start: number, end: number, isStreamSelection?: boolean): void {
     if (this.destroyed) return
     this.#selections.remove({ from: start, to: end, isStreamSelection: isStreamSelection ?? false })
+    if (this.ready) {
+      this.#syncPartialSeed(this.#hasWork())
+      this.#deferUpdate()
+    }
   }
 }

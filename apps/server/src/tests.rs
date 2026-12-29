@@ -107,6 +107,61 @@ async fn queue_survives_restart_and_removal_keeps_data() {
     );
     let req = Request::get("/api/torrents").body(Body::empty()).unwrap();
     assert_eq!(router.clone().oneshot(req).await.unwrap().status(), 401);
+    let req = Request::post("/api/catalog/view")
+        .header("authorization", "Bearer test")
+        .body(Body::empty())
+        .unwrap();
+    let response = router.clone().oneshot(req).await.unwrap();
+    assert_eq!(response.status(), 200);
+    let view: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 1024).await.unwrap()).unwrap();
+    assert_eq!(
+        view,
+        json!({"total":0,"last_hour":0,"bytes":0,"limit":0,"entries":[]})
+    );
+    for url in ["file:///tmp/rss", "http://127.0.0.1/feed", "http://[::1]/"] {
+        assert_eq!(call(&router, "/rss", url.as_bytes()).await.status(), 422);
+    }
+    assert!(client.subscriptions().is_empty());
+    let rss = "/api/catalog.rss";
+    let req = Request::get(rss).body(Body::empty()).unwrap();
+    assert_eq!(router.clone().oneshot(req).await.unwrap().status(), 401);
+    for (builder, body, status) in [
+        (Request::get(rss), String::new(), 200),
+        (Request::post(rss), "пример".into(), 200),
+        (Request::post(rss), "a".repeat(1025), 413),
+    ] {
+        let req = builder
+            .header("authorization", "Bearer test")
+            .body(Body::from(body))
+            .unwrap();
+        let response = router.clone().oneshot(req).await.unwrap();
+        assert_eq!(response.status(), status);
+        if status == 200 {
+            assert_eq!(
+                response.headers()["content-type"],
+                "application/rss+xml; charset=utf-8"
+            );
+            assert_eq!(response.headers()["cache-control"], "no-store");
+            let body =
+                String::from_utf8(to_bytes(response.into_body(), 1024).await.unwrap().to_vec())
+                    .unwrap();
+            assert!(body.ends_with("</channel></rss>"));
+            assert!(!body.contains("<item>"));
+        }
+    }
+    assert!(!dir.path().join("state/catalog.db").exists());
+    for (token, length, status) in [("wrong", 1, 401), ("test", 1025, 413), ("test", 10, 200)] {
+        let req = Request::post("/api/catalog")
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::from("a".repeat(length)))
+            .unwrap();
+        let response = router.clone().oneshot(req).await.unwrap();
+        assert_eq!(response.status(), status);
+        if status == 200 {
+            assert_eq!(to_bytes(response.into_body(), 1024).await.unwrap(), "[]");
+        }
+    }
     for (locale, expected) in [
         ("ru-RU", "Нужна magnet-ссылка"),
         ("en", "Magnet link required"),
@@ -128,6 +183,10 @@ async fn queue_survives_restart_and_removal_keeps_data() {
     let file = include_bytes!("../../../tests/fixtures/data/numbers.torrent");
     assert_eq!(call(&router, "/file", file).await.status(), 201);
     let id = rows(&router).await[0]["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        call(&router, &format!("/{id}/follow"), &[]).await.status(),
+        409
+    );
     assert_eq!(
         call(&router, &format!("/{id}/pause"), &[]).await.status(),
         204

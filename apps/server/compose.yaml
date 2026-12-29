@@ -3,6 +3,7 @@ services:
     image: ghcr.io/skrylnikov/z-torrent-server:${ZT_VERSION:-latest}
     environment:
       ZT_PASSWORD: ${ZT_PASSWORD:?Set ZT_PASSWORD in apps/server/.env}
+      ZT_DHT_BIND: ${ZT_DHT_BIND:-}
       ZT_DHT_CONTACTS: ${ZT_DHT_CONTACTS:-}
     ports:
       - "127.0.0.1:8080:8080"

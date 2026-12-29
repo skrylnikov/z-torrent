@@ -278,6 +278,40 @@ impl Native {
             }
     }
 
+    pub(super) fn dht_peers(
+        &self,
+        hash: Id20,
+        torrent: Option<&Arc<Torrent>>,
+    ) -> BoxStream<'static, SocketAddr> {
+        let mut streams = stream::SelectAll::new();
+        for (index, dht) in self.dht.iter().enumerate() {
+            let source = dht.listen_addr().ip();
+            let listen = self.listen.ip();
+            let reachable = source.is_unspecified()
+                || source == listen
+                || (listen.is_unspecified() && (listen.is_ipv6() || source.is_ipv4()));
+            let announce =
+                (reachable && torrent.is_some() && self.upload_slots > 0).then_some(self.announce);
+            let job = torrent.map(Arc::downgrade);
+            let dht = dht.clone();
+            streams.push(
+                stream::once(async move {
+                    if index != 0 {
+                        tokio::time::sleep(Duration::from_millis(250 * index as u64)).await;
+                    }
+                    dht.get_peers_with_seed(hash, announce, move || {
+                        job.as_ref()
+                            .and_then(|w| w.upgrade())
+                            .is_some_and(|t| t.progress.lock().bytes == t.store.layout.size)
+                    })
+                })
+                .flatten()
+                .boxed(),
+            );
+        }
+        streams.boxed()
+    }
+
     fn sources(
         &self,
         hash: Id20,
@@ -286,17 +320,8 @@ impl Native {
     ) -> BoxStream<'static, SocketAddr> {
         let mut sources = stream::SelectAll::<BoxStream<'static, SocketAddr>>::new();
         let private = torrent.as_ref().is_some_and(|t| t.store.layout.private);
-        if !private && let Some(dht) = &self.dht {
-            let job = torrent.as_ref().map(Arc::downgrade);
-            sources.push(dht.get_peers_with_seed(
-                hash,
-                (torrent.is_some() && self.upload_slots > 0).then_some(self.announce),
-                move || {
-                    job.as_ref()
-                        .and_then(|w| w.upgrade())
-                        .is_some_and(|t| t.progress.lock().bytes == t.store.layout.size)
-                },
-            ));
+        if !private && !self.dht.is_empty() {
+            sources.push(self.dht_peers(hash, torrent.as_ref()));
         }
         if !private && let Some(lsd) = &self.lsd {
             sources.push(
@@ -315,6 +340,10 @@ impl Native {
                 .filter_map(|s| Url::parse(s).ok())
                 .filter(|url| self.ip_tracker(url))
                 .collect();
+            let mut http = http.clone();
+            if private {
+                http.preferences = None;
+            }
             if let Some(s) = TrackerComms::start(
                 hash,
                 self.id,
@@ -322,7 +351,7 @@ impl Native {
                 stats,
                 None,
                 self.announce,
-                http.clone(),
+                http,
                 udp.clone(),
                 self.public_trackers_only,
                 self.tracker_retries.clone(),
@@ -466,7 +495,7 @@ impl Native {
         bail!("no peer supplied valid metadata")
     }
 
-    async fn lookup_metadata(
+    pub(super) async fn lookup_metadata(
         &self,
         addr: SocketAddr,
         hash: Id20,

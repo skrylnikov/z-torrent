@@ -44,7 +44,7 @@ test('local mutable put/get', () => {
         expect(hash!.toString('hex')).toBe(expectedHash.toString('hex'))
         dht2.get(hash!, (err, res) => {
           if (err) throw err
-          expect(res!.v.toString('utf8')).toBe(opts.v.toString('utf8'))
+          expect(res!.v).toEqual(opts.v)
           expect(res!.seq).toBe(0)
           cleanup()
           resolve()
@@ -97,7 +97,7 @@ test('multiparty mutable put/get', () => {
         expect(hash).toEqual(expectedHash)
         dht2.get(hash!, (err, res) => {
           if (err) throw err
-          expect(res!.v.toString('utf8')).toBe(opts.v.toString('utf8'))
+          expect(res!.v).toEqual(opts.v)
           cleanup()
           resolve()
         })
@@ -168,7 +168,7 @@ test('delegated put', () => {
 
             dht4.get(hash!, (err, res) => {
               if (err) throw err
-              expect(res!.v.toString('utf8')).toBe(opts.v.toString('utf8'))
+              expect(res!.v).toEqual(opts.v)
               cleanup()
               resolve()
             })
@@ -221,7 +221,7 @@ test('multiparty mutable put/get sequence', () => {
         expect(hash).toEqual(expectedHash)
         dht2.get(hash!, (err, res) => {
           if (err) throw err
-          expect(res!.v.toString('utf8')).toBe(opts.v.toString('utf8'))
+          expect(res!.v).toEqual(opts.v)
           putSomethingElse()
         })
       })
@@ -236,7 +236,7 @@ test('multiparty mutable put/get sequence', () => {
           expect(hash).toEqual(expectedHash)
           dht2.get(hash!, (err, res) => {
             if (err) throw err
-            expect(res!.v.toString('utf8')).toBe(opts.v.toString('utf8'))
+            expect(res!.v).toEqual(opts.v)
             yetStillMore()
           })
         })
@@ -252,7 +252,7 @@ test('multiparty mutable put/get sequence', () => {
           expect(hash).toEqual(expectedHash)
           dht2.get(hash!, (err, res) => {
             if (err) throw err
-            expect(res!.v.toString('utf8')).toBe(opts.v.toString('utf8'))
+            expect(res!.v).toEqual(opts.v)
             cleanup()
             resolve()
           })
@@ -315,7 +315,7 @@ test('salted multikey multiparty mutable put/get sequence', () => {
         expect(hash).toEqual(first)
         dht2.get(hash!, (err, res) => {
           if (err) throw err
-          expect(res!.v.toString('utf8')).toBe(fopts.v.toString('utf8'))
+          expect(res!.v).toEqual(fopts.v)
           putSecondKey()
         })
       })
@@ -327,7 +327,7 @@ test('salted multikey multiparty mutable put/get sequence', () => {
           expect(hash).toEqual(second)
           dht2.get(hash!, (err, res) => {
             if (err) throw err
-            expect(res!.v.toString('utf8')).toBe(sopts.v.toString('utf8'))
+            expect(res!.v).toEqual(sopts.v)
             yetStillMore()
           })
         })
@@ -343,7 +343,7 @@ test('salted multikey multiparty mutable put/get sequence', () => {
           expect(hash).toEqual(first)
           dht2.get(hash!, (err, res) => {
             if (err) throw err
-            expect(res!.v.toString('utf8')).toBe(fopts.v.toString('utf8'))
+            expect(res!.v).toEqual(fopts.v)
             cleanup()
             resolve()
           })
@@ -401,7 +401,7 @@ test('transitive mutable update', () => {
 
         dht3.get(expectedHash, (err, res) => {
           if (err) throw err
-          expect(res!.v.toString('utf8')).toBe(opts.v.toString('utf8'))
+          expect(res!.v).toEqual(opts.v)
           cleanup()
           resolve()
         })
@@ -503,7 +503,7 @@ test('mutable update mesh', () => {
 
         dst.get(xhash, (err, res) => {
           if (err) throw err
-          expect(res!.v.toString('utf8')).toBe(opts.v.toString('utf8'))
+          expect(res!.v).toEqual(opts.v)
           done()
         })
       })
@@ -557,7 +557,7 @@ test('invalid sequence', () => {
       function check() {
         dht1.get(hash0!, (err, res) => {
           if (err) throw err
-          expect(res!.v.toString('utf8')).toBe(common.fill(500, '5').toString('utf8'))
+          expect(res!.v).toEqual(common.fill(500, '5'))
           expect(res!.seq).toBe(5)
           cleanup()
           resolve()
@@ -616,7 +616,7 @@ test('valid sequence', () => {
       function check() {
         dht1.get(hash0!, (err, res) => {
           if (err) throw err
-          expect(res!.v.toString('utf8')).toBe(common.fill(500, '5').toString('utf8'))
+          expect(res!.v).toEqual(common.fill(500, '5'))
           expect(res!.seq).toBe(5)
           cleanup()
           resolve()

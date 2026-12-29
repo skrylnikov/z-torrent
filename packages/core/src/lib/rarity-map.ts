@@ -42,17 +42,20 @@ export class RarityMap {
     this.recalculate()
   }
 
-  getRarestPiece(pieceFilterFunc?: (index: number) => boolean): number {
+  /** A starting cursor selects the first rarest match instead of randomizing ties. */
+  getRarestPiece(pieceFilterFunc?: (index: number) => boolean, start?: number): number {
     if (!this.#pieces) return -1
 
     let candidates: number[] = []
     let min = Infinity
 
-    for (let i = 0; i < this.#numPieces; ++i) {
+    for (let offset = 0; offset < this.#numPieces; ++offset) {
+      const i = start === undefined ? offset : (start + offset) % this.#numPieces
       if (pieceFilterFunc && !pieceFilterFunc(i)) continue
 
       const availability = this.#pieces[i] ?? 0
-      if (availability === min) {
+      if (start !== undefined && availability === 0) return i
+      if (availability === min && start === undefined) {
         candidates.push(i)
       } else if (availability < min) {
         candidates = [i]
@@ -64,6 +67,13 @@ export class RarityMap {
       return candidates[(Math.random() * candidates.length) | 0] ?? -1
     }
     return -1
+  }
+
+  /** Remove one copy on a BEP 54 withdrawal or disconnect. */
+  withdraw(index: number): void {
+    if (this.#pieces && index >= 0 && index < this.#numPieces && this.#pieces[index]! > 0) {
+      this.#pieces[index]!--
+    }
   }
 
   destroy(): void {
@@ -85,8 +95,7 @@ export class RarityMap {
       this.#cleanupWireEvents(wire)
       if (this.#pieces) {
         for (let i = 0; i < this.#numPieces; ++i) {
-          const has = wire.peerPieces?.get(i) ? 1 : 0
-          this.#pieces[i] = Math.max(0, (this.#pieces[i] ?? 0) - has)
+          if (wire.peerPieces?.get(i)) this.withdraw(i)
         }
       }
     }

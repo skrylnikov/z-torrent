@@ -1,6 +1,6 @@
 [package]
 name = "ztorrent-rust"
-version = "0.4.0"
+version = "0.5.0"
 authors = ["Dmitriy Skrylnikov <skrylnikovd@ya.ru>"]
 edition = "2024"
 license = "MIT"
@@ -14,12 +14,14 @@ crate-type = ["rlib", "cdylib"]
 
 [features]
 default = []
-sqlite = ["dep:rusqlite"]
+sqlite = ["dep:rusqlite", "dep:ring", "dep:x509-parser", "dep:pem", "dep:same-file"]
 webrtc = ["dep:rustls", "dep:rtc-stack", "dep:tokio-tungstenite"]
 webrtc-rtc = ["webrtc"]
 bench = ["dep:memmap2", "dep:nix"]
 
 [dependencies]
+ring = { version = "0.17", optional = true }
+x509-parser = { version = "0.18", optional = true }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs"], optional = true }
 tokio-tungstenite = { version = "0.28", features = ["rustls-tls-native-roots"], optional = true }
 rtc-stack = { package = "rtc", version = "=0.22.0-alpha.2", optional = true }
@@ -28,6 +30,7 @@ hex = "0.4"
 aws-lc-sys = "0.48"
 bytes = "1"
 futures = "0.3"
+hickory-resolver = { version = "0.25.2", default-features = false, features = ["system-config", "tokio"] }
 http-body-util = "0.1"
 hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
@@ -60,6 +63,8 @@ tokio = { version = "1", features = ["rt-multi-thread", "io-util", "time", "net"
 tokio-util = "0.7"
 url = "2"
 walkdir = "2"
+same-file = { version = "1", optional = true }
+pem = { version = "4", optional = true }
 zeroize = "1"
 
 [profile.release]

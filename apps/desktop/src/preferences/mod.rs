@@ -415,6 +415,19 @@ impl Desktop {
                 .child(note(tr!("По кнопке ipify определяет внешний IPv4, а Transmission проверяет TCP-порт со своей стороны. При VPN адреса могут различаться.", "During the test, ipify detects your external IPv4 and Transmission checks the TCP port remotely. Addresses may differ with a VPN.")))
             })
             .child(self.toggle(tr!("Поиск пиров в DHT", "DHT peer discovery"), p.dht, |p, v| p.dht = v, cx))
+            .child(setting(tr!("Каталог DHT", "DHT catalog")).child(
+                Button::new("catalog-size").small()
+                .label(match p.catalog_mib {
+                    0 => tr!("Выкл.", "Off").to_string(),
+                    n => format!("{} {}", n, tr!("МиБ", "MiB")),
+                })
+                .on_click(cx.listener(|this,_,_,cx| {
+                    let mut next = this.prefs.clone();
+                    next.catalog_mib = match next.catalog_mib { 0 => 4, 4 => 16, 16 => 64, _ => 0 };
+                    this.save_prefs(next,cx)
+                }))
+            ))
+            .child(note(tr!("При включённом DHT каталог запрашивает метаданные у пиров в фоне. Поиск локальный.", "With DHT enabled, the catalog requests metadata from peers in the background. Searches stay local.")))
             .child(self.toggle(tr!("Обмен пирами (PEX)", "Peer exchange (PEX)"), p.pex, |p, v| p.pex = v, cx))
             .child(self.toggle(
                 tr!("Трекеры", "Trackers"),

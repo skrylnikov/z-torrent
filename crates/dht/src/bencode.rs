@@ -21,7 +21,7 @@ pub fn item<'a>(input: &mut &'a [u8], depth: usize) -> Option<&'a [u8]> {
     parse_item(input, depth, false)
 }
 
-pub(super) fn canonical(value: &[u8]) -> bool {
+pub fn canonical(value: &[u8]) -> bool {
     let mut rest = value;
     parse_item(&mut rest, 2, true).is_some() && rest.is_empty()
 }

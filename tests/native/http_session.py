@@ -1,4 +1,4 @@
-"""Loopback HTTP playback and BEP 19 tests using the public C ABI."""
+"""Loopback HTTP playback and BEP 17/19 tests using the public C ABI."""
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -194,6 +194,71 @@ def progressive(root):
     print("Progressive playback and seek before completion passed", flush=True)
 
 
+def http_seed(root, version):
+    base = root / ("httpseed-" + version)
+    a, b = os.urandom(17), os.urandom(PIECE + 5)
+    pieces = [a, b[:PIECE], b[PIECE:]] if version != "v1" else [(a + b)[:PIECE], (a + b)[PIECE:]]
+    requests = []
+
+    class Seed(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            path = urlsplit(self.path)
+            params = parse_qs(path.query, encoding="latin-1")
+            index = int(params["piece"][0])
+            requests.append((time.monotonic(), path, params, self.headers.get("Range")))
+            data = pieces[index]
+            if version == "v1" and len(requests) == 1:
+                code, data = 503, b"2"
+            elif version == "v1" and len(requests) == 2:
+                code, data = 200, bytes(len(data))
+            else:
+                code = 200
+            self.send_response(code)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Seed) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{server.server_port}/seed?key=a%2Bb".encode()
+        with Session(base / "src", **LOCAL) as up, Session(base / "copy", **WEB) as down:
+            folder = base / "src/files"
+            folder.mkdir()
+            (folder / "a").write_bytes(a)
+            (folder / "b").write_bytes(b)
+            seed = up.call("seed", path="files", version=version, piece_length=PIECE)
+            raw = up.call("metainfo", id=seed["id"])
+            entry = str(len(url)).encode() + b":" + url
+            raw = b"d9:httpseedsl" + entry * 2 + b"e" + raw[1:]
+            with Session(base / "mixed", **WEB) as mixed:
+                added = mixed.call("add", raw, paused=True, url_list=["https://example.org/files/"])
+                assert added["web_seed_count"] == 2
+                exported = mixed.call("metainfo", id=added["id"])
+                assert exported.count(entry) == 2 and b"8:url-listl" in exported
+                magnet = mixed.call("status", id=added["id"])["magnet"]
+                assert magnet.count("ws=") == 1 and "seed%3F" not in magnet
+            job = down.call("add", raw)
+            assert job["hash"] == seed["hash"] and job["web_seed_count"] == 1
+            magnet = down.call("status", id=job["id"])["magnet"]
+            assert "ws=" not in magnet and "key=" not in magnet
+            down.call("wait", id=job["id"], timeout_ms=10000)
+            assert (base / "copy/files/a").read_bytes() == a
+            assert (base / "copy/files/b").read_bytes() == b
+            assert len(requests) == len(pieces) + (2 if version == "v1" else 0)
+            if version == "v1":
+                assert requests[1][0] - requests[0][0] >= 1.95
+            for _, path, params, header in requests:
+                assert path.path == "/seed" and params["key"] == ["a+b"] and header is None
+                assert params["info_hash"] == [bytes.fromhex(seed["hash"]).decode("latin-1")]
+                if version == "hybrid" and params["piece"] == ["0"]:
+                    assert params["ranges"] == ["0-16"]
+        server.shutdown()
+    print(version, "BEP 17 piece download passed", flush=True)
+
+
 def retry(root):
     data = os.urandom(5000)
     requests = []
@@ -247,6 +312,7 @@ if __name__ == "__main__":
         playback(root)
         for version in ("v1", "v2", "hybrid"):
             directory(root, version)
+            http_seed(root, version)
         mixed(root)
         progressive(root)
         retry(root)

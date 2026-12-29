@@ -430,6 +430,37 @@ impl Desktop {
                     bytes(s.reused_bytes as u64),
                 ))
                 .child(fact("Info hash", info.hash.clone()))
+                .when(
+                    info.signatures.as_ref().is_some_and(Vec::is_empty),
+                    |pane| {
+                        pane.child(div().text_color(rgb(0xb22d29)).child(tr!(
+                            "Не удалось подтвердить подписи BEP 35",
+                            "No BEP 35 signature could be verified"
+                        )))
+                    },
+                )
+                .children(
+                    info.signatures
+                        .iter()
+                        .flatten()
+                        .enumerate()
+                        .map(|(i, signature)| {
+                            line()
+                                .child(tr!("Подпись BEP 35", "BEP 35 signature"))
+                                .child(text(("signature", i), signature.clone()))
+                        }),
+                )
+                .children(info.update_host.as_ref().map(|host| {
+                    Button::new("follow-updates")
+                        .small()
+                        .label(tf!(
+                            "Следить за обновлениями на {host}",
+                            "Follow updates at {host}"
+                        ))
+                        .on_click(cx.listener(move |this, _, _, _| {
+                            let _ = this.tx.send(Command::Follow(id));
+                        }))
+                }))
                 .into_any_element(),
         };
         div()

@@ -8,7 +8,7 @@ Use Rust 2024 (tested with Rust 1.95). For a local checkout replace the crate ve
 
 ```toml
 [dependencies]
-ztorrent-rust = "0.4.0"
+ztorrent-rust = "0.5.0"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "net"] }
 ```
 
@@ -36,6 +36,8 @@ async fn main() -> Result<(), Error> {
 
 Use `client.add(uri.as_str())` for a magnet and `client.add(bytes.as_slice())` for metainfo. Use `add_with` and `AddOptions` to set initial peers, select files or reuse existing data. The default client enables DHT and trackers. For local transfers, disable both and bind to loopback as in the integration tests. Bound magnet resolution and completion with `tokio::time::timeout` when needed.
 
+Use `client.dht_sample(addr, None).await?` to request a BEP 51 infohash sample from one DHT endpoint.
+
 Use `client.dht_scrape(hash).await?` to estimate seed and non-seed counts from BEP 33 Bloom filters. A missing result means no usable filters were returned. Use `client.tracker_scrape(announce_url, &[hash]).await?` for BEP 48 HTTP(S) tracker counters. Both accept 20-byte swarm IDs and run only on request. The native Node.js client exposes `dhtScrape(hash)` and `trackerScrape(announceUrl, hashes)` with hexadecimal IDs.
 
 For BEP 44, pass one bencoded value to `DhtItem::immutable` or sign the result of `signing_bytes(&value, &salt, seq)` externally and use `DhtItem::signed`. Publish with `client.dht_put(&item, cas).await?` and read with `client.dht_get(item.target(), &salt).await?`. Use an empty salt for immutable values.
@@ -61,6 +63,8 @@ Call `client.seed_feed("head", FeedOptions { items: vec!["a.torrent".into()], ..
 Use `torrent.info()?.feed` for file indices and archive links. Read the original metainfo with `torrent.feed_item(index).await?` or queue it with `client.add_feed_item(torrent.session_id(), index).await?`. Desktop and Server expose this action in the Feed tab. Server accepts authenticated `POST /api/torrents/{hash}/feed/{index}`. Automatic subscription downloads only fetch the feed itself.
 
 For mobile discovery, `Client::builder().dht_read_only(true)` enables BEP 43. The default full DHT uses the `z-torrent-dht` crate and persists IPv4 and IPv6 contacts in `dht.json` when a state directory is configured. The read-only mode sends lookup queries only and ignores inbound DHT queries. Use `.dht(false)` to disable both modes.
+
+For BEP 45, pass distinct local IP addresses to `ClientBuilder::dht_bind`. Each address gets an independent DHT node and a separate checkpoint. See [session settings](../../native/SESSION.md) and the [BEP support matrix](../../packages/node/docs/bep_support.md).
 
 `torrent.status()?.partial_seed` indicates a completed selection with some missing data. Use `torrent.invalidate_piece(index).await?` to withdraw a verified piece from peers without deleting the stored bytes. Wanted pieces become eligible for download again.
 
@@ -90,6 +94,7 @@ Applications with their own database can save the bytes from `torrent.seed_check
 - `download_only()` disables file uploads and DHT announcements. Peer discovery and tracker announcements remain active.
 - With `webrtc`, `low_latency()` races WebRTC with TCP and retries one unanswered download offer after three seconds when no peers are connected. Use `rtc_port_range(first, last)` for inclusive UDP ports above 1024 and `rtc_relay_only(true)` to advertise only TURN candidates.
 - `tcp(false)` disables TCP. Choose `prefer_tcp_encryption()` for MSE with plaintext fallback or `require_tcp_encryption()` for MSE only. This affects TCP peers only.
+- `tracker_dns_preferences(true)` enables [BEP 34](https://www.bittorrent.org/beps/bep_0034.html) for direct HTTP(S) and UDP trackers. It is off by default. DNS can change a public tracker's port or transport. HTTPS stays on HTTPS and known private torrents bypass the lookup.
 - `public_trackers_only()` filters tracker IP addresses and DNS results and disables HTTP tracker redirects and proxies. It does not filter peers, web seeds or ICE servers.
 
 ## Connection recovery and diagnostics

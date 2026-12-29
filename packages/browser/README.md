@@ -4,6 +4,28 @@ Stream verified torrent data in a browser using WebRTC. Peers must support WebRT
 
 Use this package for browser/SPA projects. For Node.js, use [`@z-torrent/node`](https://www.npmjs.com/package/@z-torrent/node).
 
+## Torrent formats and discovery
+
+The browser accepts v1, v2 and hybrid magnets and metainfo bytes. For a hybrid magnet, include both `btih` and `btmh`. Use a reachable `wss://` tracker on HTTPS pages. Browser discovery skips HTTP and UDP trackers, DHT, LSD and DNS TXT preferences. HTTP(S) web seeds can supply content when the server permits cross-origin access.
+
+Use `so=0,2-4` in a magnet for selective downloads. Once the selection is complete, `torrent.partialSeed` distinguishes a partial seed from a complete download. See [protocol support](../node/docs/bep_support.md) and [WebRTC test coverage](../../docs/interop.md).
+
+## Sharing existing data
+
+A browser client shares available pieces automatically. To create new metainfo use [Node.js](../node/docs/create/README.md) or [Rust](../../crates/engine/README.md). The browser client has no `client.seed()` method.
+
+For a single-file torrent, supply the matching bytes as follows. Here `client` is a browser client and both arguments are `Uint8Array` values.
+
+```js
+async function shareVerifiedFile(client, metainfo, bytes) {
+  const torrent = client.add(metainfo, { deselect: true })
+  await torrent.load([[bytes]])
+  return torrent.magnetURI
+}
+```
+
+Only call `load()` with data you have already verified against the metainfo. It marks the supplied pieces as verified. Keep the tab open to serve peers.
+
 ## Install
 
 ```bash

@@ -24,6 +24,59 @@ def local_port():
         return sock.getsockname()[1]
 
 
+def multiple_addresses(root):
+    addresses = ["127.0.0.1", "::1"]
+    cfg = dict(trackers=False, dht_bind=addresses, listen="[::]:0")
+    state = root / "multi-state"
+
+    def sockets(client):
+        dht = client.call("info")["dht"]
+        nodes = dht["sockets"]
+        assert dht["addr"] == nodes[0]["addr"] and dht["stats"] == nodes[0]["stats"]
+        assert len(nodes) == 2 and nodes[0]["stats"]["id"] != nodes[1]["stats"]["id"]
+        return {node["addr"]: node["stats"]["id"] for node in nodes}
+
+    with Session(root / "multi-router", bootstrap=["127.0.0.1:1", "[::1]:1"], **cfg) as router:
+        cfg["bootstrap"] = list(sockets(router))
+        with Session(root / "multi-source", state_dir=str(state), **cfg) as seed, \
+                Session(root / "multi-reader", dht_read_only=True, **cfg) as reader:
+            before = sockets(seed)
+            port = seed.call("info")["listen"].rsplit(":", 1)[1]
+            (root / "multi-source/data").write_bytes(b"multi")
+            job = seed.call("seed", path="data")
+            expected = {f"127.0.0.1:{port}", f"[::1]:{port}"}
+            for _ in range(5):
+                try:
+                    peers = reader.call("discover", hash=job["hash"], timeout_ms=1500)["peers"]
+                    if set(peers) == expected:
+                        break
+                except SessionError as e:
+                    if e.code != -5:
+                        raise
+            else:
+                raise AssertionError("missing IPv4 or IPv6 announcement")
+        assert not (state / "dht.json").exists()
+        with Session(root / "multi-source", state_dir=str(state),
+                     **dict(cfg, dht_bind=addresses[::-1])) as restored:
+            assert sockets(restored) == before
+    with Session(root / "v4-router", **dict(cfg, bootstrap=["127.0.0.1:1", "[::1]:1"])) as router:
+        cfg["bootstrap"] = list(sockets(router))
+        with Session(root / "multi-v4", **dict(cfg, listen="127.0.0.1:0")) as seed, \
+                Session(root / "multi-check", dht_read_only=True, **cfg) as reader:
+            (root / "multi-v4/v4").write_bytes(b"v4")
+            job = seed.call("seed", path="v4")
+            time.sleep(0.6)
+            peers = reader.call("discover", hash=job["hash"], timeout_ms=3000)["peers"]
+            assert peers == [seed.call("info")["listen"]], peers
+    for invalid in (["127.0.0.1"] * 2, ["::"], ["0.0.0.0"], ["224.0.0.1"]):
+        try:
+            with Session(root / "invalid-dht", **dict(cfg, dht_bind=invalid)):
+                raise AssertionError(f"invalid DHT addresses accepted: {invalid}")
+        except SessionError as e:
+            assert "dht_bind" in str(e)
+    print("BEP 45 dual-address announcements, discovery and restart passed")
+
+
 def run(root, info_hash, port):
     source = (root / "seed/test.bin").read_bytes()
     meta = (root / "test.torrent").read_bytes()
@@ -484,7 +537,8 @@ if __name__ == "__main__":
     _, folder, info_hash, port, node_port, *trackers = sys.argv
     root = Path(folder)
     with ThreadPoolExecutor(11) as pool:
-        tests = [pool.submit(mobile, root),
+        tests = [pool.submit(multiple_addresses, root),
+                 pool.submit(mobile, root),
                  pool.submit(run, root, info_hash, int(port)),
                  pool.submit(lifecycle, root, info_hash, node_port),
                  pool.submit(select_files, root),

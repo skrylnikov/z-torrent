@@ -17,13 +17,15 @@ export class Piece {
   private _reservations: number
   private _flushed: boolean
 
-  constructor(length: number) {
+  constructor(length: number, padding = 0) {
     this.length = length
     this.missing = length
     this.sources = null
 
-    this._chunks = Math.ceil(length / BLOCK_LENGTH)
-    this._remainder = length % BLOCK_LENGTH || BLOCK_LENGTH
+    // Only reserve payload. flush() concatenates into a zero-filled full-length piece.
+    const payload = length - padding
+    this._chunks = Math.ceil(payload / BLOCK_LENGTH)
+    this._remainder = payload % BLOCK_LENGTH || BLOCK_LENGTH
     this._buffered = 0
     this._buffer = null
     this._cancellations = null
@@ -36,7 +38,7 @@ export class Piece {
   }
 
   chunkLengthRemaining(i: number): number {
-    return this.length - i * BLOCK_LENGTH
+    return (this._chunks - i - 1) * BLOCK_LENGTH + this._remainder
   }
 
   chunkOffset(i: number): number {
@@ -94,6 +96,7 @@ export class Piece {
         }
       }
     }
+    if (this._buffered === this._chunks) this.missing = 0
     return this._buffered === this._chunks
   }
 

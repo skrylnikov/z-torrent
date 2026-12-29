@@ -1,6 +1,7 @@
 import { EventEmitter } from 'eventemitter3'
 import { resolveTorrentFileMime } from '../utils/streaming-mime.js'
 import mime from 'mime/lite.js'
+import type { FileAttributes } from '../parse/types.js'
 import { encodeFilePath } from './file-url.js'
 import { readChunks } from './store-iterator.js'
 import { FileIterator } from './file-iterator.js'
@@ -15,6 +16,7 @@ export interface FileMetadata {
   name: string
   path: string
   attr?: string
+  attributes?: FileAttributes | undefined
   length: number
   offset: number
 }
@@ -29,6 +31,8 @@ export class File extends EventEmitter implements FileWire {
   name: string
   path: string
   attr?: string
+  /** BEP 47 hints only. Permissions and symlinks are never applied. */
+  readonly attributes: FileAttributes | undefined
   length: number
   size: number
   type: string
@@ -42,6 +46,7 @@ export class File extends EventEmitter implements FileWire {
     this._destroyed = false
     this._iterators = new Set()
 
+    this.attributes = file.attributes
     this.name = file.name
     this.path = file.path
     if (file.attr !== undefined) this.attr = file.attr

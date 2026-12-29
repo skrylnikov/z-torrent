@@ -168,6 +168,14 @@ wire.extended(code, buffer)
 
 **@z-torrent/core/protocol** exposes an extension API (`wire.use()`) for BEP 10 extensions such as [BEP 9 (ut_metadata)](http://www.bittorrent.org/beps/bep_0009.html).
 
+### Hash exchange and piece availability
+
+For v2 and hybrid swarms, BEP 9 supplies metadata and BEP 52 supplies hash data. When both sides advertise v2 support the wire exposes `hashRequest()`, `hashes()` and `hashReject()` (messages 21–23). The torrent client uses these to obtain missing piece layers and serve proofs.
+
+A BEP 21 partial seed sends `upload_only: 1` in the extended handshake. The client updates the flag as selections change. This flag describes download interest. The bitfield still describes available pieces.
+
+On receipt of BEP 54 `lt_donthave`, the peer loses that piece in the local availability map. Without Fast, pending requests for its blocks are cancelled. With Fast, the sender explicitly rejects those requests. Other pieces remain available. Applications should use [torrent-level withdrawal](../../../node/docs/bep_support.md#partial-downloads-and-piece-eviction) to keep the store, scheduler and peer inventory consistent.
+
 ### Transfer stats
 
 ```js

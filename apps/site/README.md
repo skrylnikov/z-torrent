@@ -17,6 +17,8 @@ The demo starts with WebRTC alone. The HTTP seed joins after five seconds withou
 
 The builder reads [benchmark reports](../../benchmarks/native/README.md#release-comparison), checks the expected file size, piece size and round count, and computes medians and ranges from individual samples. It copies each report into the output for download. Register new reports in `runs` in [build.mjs](build.mjs).
 
+The Docs link opens the [documentation index](../../packages/node/docs/README.md). Browser quick-start text lives in both languages in `app.js`. It opens existing metainfo using `client.add()`.
+
 The current release chart shows throughput, combined sender and receiver CPU cost, seed preparation plus transfer time and peak receiver RSS. Older series remain in the repository. Switch runtimes under **Quick start** to get the matching install command and sample.
 
 ## Production

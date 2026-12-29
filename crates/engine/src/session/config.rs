@@ -45,11 +45,18 @@ pub(super) struct Config {
     pub(super) dht: Option<bool>,
     #[serde(default)]
     pub(super) dht_read_only: bool,
+    #[serde(default)]
+    pub(super) dht_bind: Vec<std::net::IpAddr>,
+    #[cfg(feature = "sqlite")]
+    #[serde(skip)]
+    pub(super) catalog_mib: u32,
     pub(super) dht_port: Option<u16>,
     pub(super) bootstrap: Option<Vec<String>>,
     #[serde(default)]
     pub(super) public_trackers_only: bool,
     pub(super) trackers: Option<bool>,
+    #[serde(default)]
+    pub(super) tracker_dns_preferences: bool,
     pub(super) local_discovery: Option<bool>,
     pub(super) upnp: Option<bool>,
     pub(super) fast_resume: Option<bool>,

@@ -57,3 +57,22 @@ test('initialize without lsd', () => {
     discovery.destroy(() => resolve())
   })
 })
+
+test('tracker address hint reaches discovery for BEP 40', () => {
+  const discovery = new Discovery({
+    infoHash: randomBytes(20),
+    peerId: randomBytes(20),
+    port: 6000,
+    dht: false,
+    lsd: false,
+    announce: [],
+  })
+  try {
+    const hints: unknown[] = []
+    discovery.on('trackerAnnounce', (hint: unknown) => hints.push(hint))
+    discovery.tracker!.emit('update', { externalIp: '123.213.32.10' })
+    expect(hints).toEqual(['123.213.32.10'])
+  } finally {
+    discovery.destroy()
+  }
+})

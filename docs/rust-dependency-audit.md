@@ -4,6 +4,10 @@ Dependency cleanup in [ztorrent-rust 0.3.0](../crates/engine/Cargo.toml) relativ
 macOS arm64 with Rust 1.101.0. The engine uses its own lockfile. Desktop,
 Server and extensions can select additional features through their workspaces.
 
+## Changes after this snapshot
+
+The counts below refer to the 0.3.0 audit. The current [engine manifest](../crates/engine/Cargo.toml) uses the workspace [Z-Torrent DHT](../crates/dht) for peer and item discovery. It also includes Hickory for BEP 34 TXT lookups. DNS preferences are disabled by default at runtime. Inspect the current graph with `cargo tree --locked --manifest-path crates/engine/Cargo.toml`.
+
 ## Feature costs
 
 Each count includes distinct external package name/version pairs in the
@@ -11,14 +15,14 @@ selected graph, excluding the engine. Normal edges include proc macros.
 The last column also includes build dependencies. Development dependencies
 and dependencies for other targets are excluded.
 
-| Features | Direct normal | All normal before | All normal now | Normal + build now |
-| --- | ---: | ---: | ---: | ---: |
-| Default | 33 | 197 | 187 | 196 |
-| sqlite | 34 | 204 | 194 | 204 |
-| bench | 35 | 199 | 189 | 199 |
-| webrtc | 35 | 283 | 273 | 286 |
-| webrtc,sqlite | 36 | 290 | 280 | 294 |
-| bench,webrtc | 37 | 285 | 275 | 288 |
+| Features      | Direct normal | All normal before | All normal now | Normal + build now |
+| ------------- | ------------: | ----------------: | -------------: | -----------------: |
+| Default       |            33 |               197 |            187 |                196 |
+| sqlite        |            34 |               204 |            194 |                204 |
+| bench         |            35 |               199 |            189 |                199 |
+| webrtc        |            35 |               283 |            273 |                286 |
+| webrtc,sqlite |            36 |               290 |            280 |                294 |
+| bench,webrtc  |            37 |               285 |            275 |                288 |
 
 ## Which rqbit components remain?
 
@@ -29,19 +33,19 @@ packages compared with 273 now. The [Node packer](../bindings/node/pack.py)
 already selected the native variant. Existing `session.json` directories
 require [manual migration](../native/SESSION.md#migrating-old-sessions).
 
-The native engine uses seven standalone rqbit crates directly. The default
+The audited version used seven standalone rqbit crates directly. The default
 graph also includes `librqbit-buffers`, `librqbit-clone-to-owned` and `librqbit-sha1-wrapper`
 transitively. Runtime switches leave these dependencies compiled in.
 
-| Direct crate under the `librqbit-` prefix | Native use | Other consumers in the default graph |
-| --- | --- | --- |
-| core | [Magnets and identifiers](../crates/engine/src/session/native/mod.rs), compact tracker peers | dht, lsd |
-| bencode | [HTTP tracker responses](../crates/engine/src/session/native/announce/tracker_comms_http.rs) | core, dht |
-| dualstack-sockets | [UDP tracker sockets](../crates/engine/src/session/native/announce/tracker_comms_udp.rs) | dht, lsd, upnp, utp |
-| dht | [Peer discovery and persistent routing state](../crates/engine/src/session/native/startup.rs), shared Id20 imports | Engine only |
-| utp | [uTP sockets and streams](../crates/engine/src/session/native/network.rs) | Engine only |
-| lsd | [Local peer discovery](../crates/engine/src/session/native/startup.rs) | Engine only |
-| upnp | [SSDP discovery](../crates/engine/src/session/native/ports.rs) and port forwarding | Engine only |
+| Direct crate under the `librqbit-` prefix | Native use                                                                                                         | Other consumers in the default graph |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------ |
+| core                                      | [Magnets and identifiers](../crates/engine/src/session/native/mod.rs), compact tracker peers                       | dht, lsd                             |
+| bencode                                   | [HTTP tracker responses](../crates/engine/src/session/native/announce/tracker_comms_http.rs)                       | core, dht                            |
+| dualstack-sockets                         | [UDP tracker sockets](../crates/engine/src/session/native/announce/tracker_comms_udp.rs)                           | dht, lsd, upnp, utp                  |
+| dht                                       | [Peer discovery and persistent routing state](../crates/engine/src/session/native/startup.rs), shared Id20 imports | Engine only                          |
+| utp                                       | [uTP sockets and streams](../crates/engine/src/session/native/network.rs)                                          | Engine only                          |
+| lsd                                       | [Local peer discovery](../crates/engine/src/session/native/startup.rs)                                             | Engine only                          |
+| upnp                                      | [SSDP discovery](../crates/engine/src/session/native/ports.rs) and port forwarding                                 | Engine only                          |
 
 DHT, uTP, UPnP and local discovery remain part of the default build.
 Replacing the tracker parser alone would leave bencode and buffers in
@@ -53,12 +57,12 @@ Bytes for the macOS dynamic library, excluding the Node adapter. The
 release profile uses thin LTO and one codegen unit. The last column
 measures a separate copy with local symbols removed.
 
-| Build | Release | After `strip -x` |
-| --- | ---: | ---: |
-| Previous standard library (webrtc,rqbit) | 18,206,472 | 14,149,336 |
-| Previous native library (webrtc) | 13,638,392 | 10,690,272 |
-| After removing the compatibility backend (webrtc) | 13,620,440 | 10,673,728 |
-| Current standard and native library (webrtc) | 13,619,528 | 10,673,728 |
+| Build                                             |    Release | After `strip -x` |
+| ------------------------------------------------- | ---------: | ---------------: |
+| Previous standard library (webrtc,rqbit)          | 18,206,472 |       14,149,336 |
+| Previous native library (webrtc)                  | 13,638,392 |       10,690,272 |
+| After removing the compatibility backend (webrtc) | 13,620,440 |       10,673,728 |
+| Current standard and native library (webrtc)      | 13,619,528 |       10,673,728 |
 
 ## Applied cleanup
 

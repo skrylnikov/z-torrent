@@ -4,7 +4,7 @@ Node.js entry for [Z-Torrent](https://github.com/skrylnikov/z-torrent): streamin
 
 ## Install
 
-[Run a JS ↔ Rust transfer](docs/get-started.md) · [API](docs/api.md) · [FAQ](docs/faq.md)
+[Run a JS ↔ Rust transfer](docs/get-started.md) · [API](docs/api.md) · [BEP matrix](docs/bep_support.md) · [Documentation](docs/README.md) · [FAQ](docs/faq.md)
 
 ```bash
 npm install @z-torrent/node
@@ -22,6 +22,11 @@ npm install @z-torrent/node utp-native@^2.5.3
 With the binding available, µTP is enabled by default. Set `utp: false` for TCP only.
 Without the binding, `ZTorrent.UTP_SUPPORT` is `false` and explicitly setting `utp: true`
 emits a `warning` event. The Rust engine handles µTP independently.
+
+With µTP and PEX enabled, public torrents support [BEP 55](https://www.bittorrent.org/beps/bep_0055.html)
+over IPv4. After TCP and µTP both fail, the client can ask a connected peer that advertised
+the destination via PEX to coordinate simultaneous µTP connections. The intermediary
+exchanges public peer addresses only. It does not forward torrent data.
 
 ### WebRTC for the JavaScript engine
 
@@ -49,6 +54,12 @@ With the peer installed, both protocols default to enabled. Set `natUpnp: false`
 `natPmp: false` independently. Setting both to `false` skips loading the peer.
 Without the peer the client runs without port mapping. Explicitly enabling a protocol
 in that case emits a `warning` event.
+
+### IPv6 trackers
+
+The JavaScript engine supports [BEP 7](https://www.bittorrent.org/beps/bep_0007.html) and IPv6 UDP trackers. With a dual-stack listener, direct HTTP(S) and UDP announces use one address per available family, sharing a random key for the torrent. The OS selects the source within each family. Set `tcpHost` to a specific local IP to restrict the source, or `localAddress` when using the standalone tracker client. Configured proxies handle destination selection. The Node native adapter defaults to IPv4. Set `tcpHost: '::'` for dual stack.
+
+The tracker server accepts IPv6 literals such as `server.listen(6969, '::1')`. For separate UDP bind addresses pass `{ udp: '127.0.0.1', udp6: '::1' }` as the second argument.
 
 ### SOCKS5 for UDP trackers
 
@@ -107,7 +118,17 @@ Static fields on the class:
 - `ZTorrent.WEBRTC_SUPPORT` — whether WebRTC data channels are available
 - `ZTorrent.UTP_SUPPORT` — whether µTP listener support is available (native `utp-native`)
 
+## Initial seeding
+
+For [BEP 16](https://www.bittorrent.org/beps/bep_0016.html) initial seeding, pass `{ superSeed: true }` to JavaScript `client.seed()` or `client.add()`. For Rust, set `native: { super_seed: true }` on the client. Check `torrent.superSeed` on either engine. The mode requires uploads and a complete copy at startup. Each downloader gets one piece at a time. The seed waits for another peer to report that piece before offering the next. Leave this off for a single recipient or peers that cannot connect to each other.
+
 ## Adaptive peer connections
+
+[Canonical peer priority (BEP 40)](https://www.bittorrent.org/beps/bep_0040.html) uses the public
+listener address or the external IP reported by an HTTP tracker for that torrent. It orders
+queued peers within 250 ms batches and breaks ties when reducing connections. At the torrent
+limit, a higher-priority incoming peer can replace an idle peer with no outstanding requests.
+Without a public address for the matching IP family, peers keep a neutral priority.
 
 With µTP enabled, the JS engine starts with TCP for a new IPv4 peer. If the BitTorrent handshake is still pending after 250 ms, it also tries µTP. An error starts the alternate immediately. The first valid handshake wins one peer slot.
 
@@ -158,12 +179,35 @@ make -C native test-node
 
 Rust selection resolves `native.addonPath`, then `ZTORRENT_NODE_ADDON`, then a local workspace build when running from this repository, then `@z-torrent/native`. Use trusted absolute paths for manual overrides and distribute the matching shared libraries alongside the addon. A missing or incompatible binary raises an error when Rust is selected.
 
+### Protocol settings by engine
+
+| Task                                                                         | JavaScript                           | Rust through Node.js                                 |
+| ---------------------------------------------------------------------------- | ------------------------------------ | ---------------------------------------------------- |
+| [BEP 34 tracker preferences](docs/tracker/README.md#dns-tracker-preferences) | `tracker: { dnsPreferences: true }`  | `tracker: { dnsPreferences: true }`                  |
+| [Read-only DHT](docs/dht/README.md)                                          | `dht: { readOnly: true }`            | `native: { dht_read_only: true }`                    |
+| Bind DHT to local IPs                                                        | `dht: { bindAddress: ip }`           | `native: { dht_bind: [ip1, ip2] }`                   |
+| Initial super-seeding                                                        | `superSeed: true` on add or seed     | `native: { super_seed: true }` on the client         |
+| [Tracker scrape](docs/tracker/README.md)                                     | Standalone tracker `Client.scrape()` | `client.trackerScrape(announce, hashes)` for HTTP(S) |
+| [DHT scrape](docs/dht/README.md#dht-scrapes)                                 | `client.dhtScrape(hash)`             | `client.dhtScrape(hash)`                             |
+
+Use a concrete engine type for `torrent.partialSeed` and `torrent.invalidatePiece(index)`. The shared TypeScript interface for a runtime-selected engine exposes a smaller set of methods. The Rust adapter accepts only `dnsPreferences` in a tracker options object. Other JS tracker settings such as proxy agents are unsupported.
+
+### DHT sampling in both engines
+
+Use `await client.dhtSample(addr, target)` to request a [BEP 51](https://www.bittorrent.org/beps/bep_0051.html) sample from one DHT node. Pass a numeric IP and port in `addr`. The optional 40-digit hex target selects nearby contacts. A reply includes `samples` (hex strings), `num`, `interval` (seconds), `id` and `nodes`. Wait at least `interval` seconds before asking that address again. A timeout or unsupported query returns `null`.
+
+### Distributed feeds in both engines
+
+Publish a [BEP 49](https://www.bittorrent.org/beps/bep_0049.html) feed with
+`client.seed(dir, { announce: [], feed: { items: ['a.torrent', 'b.torrent'] } })`.
+Rust requires a directory under `native.root`. After the seed event, `torrent.feed.items`
+lists the file indices. Use `client.add(await torrent.feedItem(index))` to queue a
+chosen torrent. See the [feed API](docs/api.md#distributed-torrent-feeds).
+
 ### Native behavior
 
-- Use `native: { super_seed: true }` for BEP 16 initial seeding with multiple cooperating downloaders. Check `torrent.superSeed` on a native torrent. This applies only to fully verified seeds at registration. Leave it off for single recipients because the seed waits for evidence that peers are sharing pieces.
 - Use one `native.root` per download directory. An explicit `add` path must match it. Without a root, Rust uses a private temporary directory and deletes its contents on client shutdown. For persistence configure both `native.root` and a separate `native.state_dir`. Use `overwrite: true` on native add to verify and reuse existing files.
 - Native add accepts metainfo bytes, a torrent file path, a v1 hex ID or a magnet. For a magnet with discovery disabled, supply `peers` on native add or call `addPeer` in the `infoHash` listener. Once resolution starts, new addresses are applied after metadata arrives. Peer controls accept IP endpoints and localhost.
-- To publish a BEP 49 feed, use `client.seed(dir, { feed: { items: ['a.torrent', 'b.torrent'] } })` with a directory under the native root. After the seed event, `torrent.feed.items` lists file indices. Use `client.add(await torrent.feedItem(index))` to queue a chosen torrent. Other files may be present and will fail metainfo validation.
 - Native seed accepts a buffer, a file or a directory under the root. Buffers and external files are staged in a unique directory under the root. With an explicit root these copies remain there. Directories must already be under the root. File-path seeding requires disk storage. JS chunk store constructors and private torrent creation are unsupported by the native adapter.
 - Use `native.ram_bytes` for bounded in-memory downloads. To enable HTTP playback set `native.http_listen` to `127.0.0.1:0`. WebRTC is opt-in via `native.webrtc`. Native `secure: true` selects preferred TCP encryption with plaintext fallback. Use `native.tcp_encryption: 'required'` for mandatory TCP encryption.
 - Native control methods enqueue changes. Rust signals state changes through Node-API. Traffic updates are batched over 100 ms, with a final refresh when speed samples expire. Call `destroy()` to release the subscription and session. Subscribe to `nativeEvent` for the underlying session events. JS-specific wire objects, plugins and server construction remain on the JS engine.

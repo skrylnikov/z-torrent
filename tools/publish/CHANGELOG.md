@@ -1,5 +1,11 @@
 # @z-torrent/publish
 
+## 0.2.4
+
+### Patch Changes
+
+- Update the Node and Core dependencies to 0.5.0.
+
 ## 0.2.3
 
 ### Patch Changes

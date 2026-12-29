@@ -136,6 +136,9 @@ impl Render for Desktop {
             }
             frame
         };
+        if let Some(editor) = &self.publisher {
+            return wrap(editor.view(cx));
+        }
         let frame = div()
             .size_full()
             .flex()
@@ -175,7 +178,12 @@ impl Render for Desktop {
             up += s.upload_bps;
             fixed_height &= s.error.is_none();
         }
-        let empty = indices.is_empty();
+        let browsing = self.filter == 5;
+        let catalog = &state.catalog.1;
+        let show_catalog = (browsing || (self.filter == 0 && !query.is_empty()))
+            && query == state.catalog.0
+            && !catalog.entries.is_empty();
+        let empty = indices.is_empty() && !show_catalog;
         let inspector = state.inspector.as_ref().and_then(|(id, info, activity)| {
             let index = indices.iter().find(|&&i| rows[i].0 == *id)?;
             Some(self.inspector(*id, &rows[*index].1, info, activity, cx))
@@ -233,6 +241,31 @@ impl Render for Desktop {
                         "Add magnet link from clipboard"
                     ))
                     .on_click(cx.listener(|this, _, _, cx| this.paste(cx))),
+            )
+            .child(
+                Button::new("rss")
+                    .ghost()
+                    .label("RSS")
+                    .tooltip(tr!(
+                        "Подписаться на RSS по ссылке из буфера",
+                        "Subscribe to RSS from clipboard"
+                    ))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let url = cx
+                            .read_from_clipboard()
+                            .and_then(|v| v.text())
+                            .unwrap_or_default();
+                        let _ = this.tx.send(Command::SubscribeRss(url.trim().to_owned()));
+                    })),
+            )
+            .child(
+                Button::new("create")
+                    .ghost()
+                    .label(tr!("Создать", "Create"))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.publisher = Some(publisher::Editor::new(window, cx));
+                        cx.notify();
+                    })),
             )
             .child(
                 Button::new("add")
@@ -355,7 +388,60 @@ impl Render for Desktop {
             .bg(rgb(0xffffff))
             .shadow_sm()
             .child(header)
-            .when(!state.subscriptions.is_empty(), |pane| {
+            .when(browsing, |pane| {
+                let info = if query.len() > 1024 {
+                    tr!("Слишком длинный запрос","Search query too long").to_string()
+                } else if query != state.catalog.0 {
+                    tr!("Поиск…","Searching…").to_string()
+                } else if catalog.limit == 0 {
+                    tr!("Включите каталог DHT в настройках и перезапустите приложение.","Enable the DHT catalog in settings and restart the app.").to_string()
+                } else {
+                    format!("{} {}   ·   {} +{}   ·   {} / {}   ·   {} {} / 50",
+                        tr!("В каталоге","Indexed"),catalog.total,tr!("За последний час","Last hour"),catalog.last_hour,
+                        bytes(catalog.bytes),bytes(catalog.limit),tr!("Показано","Shown"),catalog.entries.len())
+                };
+                pane.child(div().py_2().text_color(rgb(MUTED)).child(info))
+                    .when(!show_catalog && catalog.limit>0 && query == state.catalog.0, |p| p.child(div().py_5().child(if catalog.total==0 {
+                        tr!("Каталог пока пуст","Catalog is empty")
+                    } else { tr!("Ничего не найдено","No matches") })))
+            })
+            .when(show_catalog, |pane| {
+                pane.child(
+                    div()
+                        .id("catalog")
+                        .when(browsing,|d| d.flex_1().min_h_0())
+                        .when(!browsing, |d| d.max_h(px(180.)))
+                        .overflow_y_scroll()
+                        .children(catalog.entries.iter().take(if browsing {50} else {10}).enumerate().map(|(i, item)| {
+                            let uri = format!("magnet:?xt=urn:btih:{}", item.hash);
+                            line().py_1()
+                                .child(div().flex_1().min_w_0()
+                                    .child(div().truncate().child(format!("DHT · {}",item.name)))
+                                    .when(browsing,|d|d.child(div().text_size(px(12.)).text_color(rgb(MUTED)).child(
+                                        match (item.seeds,item.peers) {
+                                            (Some(seeds),Some(peers))=>tf!("Сиды ≈{seeds} · Пиры ≈{peers}","Seeds ≈{seeds} · Peers ≈{peers}"),
+                                            _=>tr!("Нет данных о пирах","Peers unknown").to_string(),
+                                        }
+                                    ))))
+                                .child(format!(
+                                    "{} · {} {}",
+                                    bytes(item.size as u64),
+                                    tr!("Файлов", "Files"),
+                                    item.files
+                                ))
+                                .child(
+                                    Button::new(("catalog-add", i))
+                                        .small()
+                                        .label(tr!("Добавить", "Add"))
+                                        .tooltip(item.hash.clone())
+                                        .on_click(cx.listener(move |this, _, _, _| {
+                                            let _ = this.tx.send(Command::Magnet(uri.clone()));
+                                        })),
+                                )
+                        })),
+                )
+            })
+            .when(!browsing && !state.subscriptions.is_empty(), |pane| {
                 pane.child(
                     div()
                         .id("subscriptions")
@@ -363,12 +449,12 @@ impl Render for Desktop {
                         .overflow_y_scroll()
                         .children(state.subscriptions.iter().enumerate().map(|(i, s)| {
                             let mut row = line().flex_wrap().child(
-                                div().flex_1().min_w_0().truncate().child(format!(
+                                div().flex_1().min_w_0().truncate().child(if s.items.is_some() {s.name.clone()} else {format!(
                                     "{} · {} · v{}",
                                     tr!("Подписка", "Subscription"),
                                     s.name,
                                     s.seq
-                                )),
+                                )}),
                             );
                             for (action, label) in [
                                 ("check", tr!("Проверить", "Check")),
@@ -380,6 +466,7 @@ impl Render for Desktop {
                                 },
                                 ("unsubscribe", tr!("Отписаться", "Unsubscribe")),
                             ] {
+                                if s.items.is_some() && ((matches!(action,"auto"|"manual") && s.publisher.is_none()) || action=="download" || action=="check" && !s.hash.is_empty() && s.pending) {continue}
                                 if action == "download" && !s.pending {
                                     continue;
                                 }
@@ -393,11 +480,22 @@ impl Render for Desktop {
                                         .on_click(cx.listener(move |this, _, _, _| {
                                             let _ = this
                                                 .tx
-                                                .send(Command::Subscription(id.clone(), action));
+                                                .send(Command::Subscription(id.clone(), action.into()));
                                         })),
                                 );
                             }
-                            div().child(row).children(
+                            div().child(row).children(s.publisher.as_ref().map(|fingerprint| {
+                                div().text_size(px(12.)).child(format!("{} · SHA-256 {fingerprint}",
+                                    tr!("Сверьте отпечаток перед автозагрузкой","Check the fingerprint before enabling auto-download")))
+                            })).children(s.items.iter().flatten().enumerate().map(|(n,(token,title))|{
+                                let action = format!("take-{token}");
+                                let id=s.id.clone();
+                                line().child(div().min_w_0().flex_1().truncate().child(title.clone()))
+                                    .child(Button::new(("feed-download", i*50+n)).small().disabled(s.busy)
+                                    .label(tr!("Скачать","Download")).on_click(cx.listener(move|this,_,_,_|{
+                                        let _=this.tx.send(Command::Subscription(id.clone(),action.clone()));
+                                    })))
+                            })).children(
                                 s.error
                                     .clone()
                                     .map(|e| div().text_color(rgb(0xb22d29)).child(e)),
@@ -431,9 +529,7 @@ impl Render for Desktop {
                     state.pending
                 ))
             })
-            .child(queue)
-            .children(inspector)
-            .child(footer);
+            .when(!browsing, |pane| pane.child(queue).children(inspector).child(footer));
         wrap(frame.child(pane))
     }
 }

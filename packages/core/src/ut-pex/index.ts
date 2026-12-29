@@ -8,7 +8,7 @@ import bencode from 'bencode'
 import type { PEXFlags, DecodedPEXFlags, PEXMessage, Wire, PeerEntry } from './types.js'
 
 const PEX_INTERVAL = 65000
-const PEX_MAX_PEERS = 50
+export const PEX_MAX_PEERS = 50
 const PEX_MIN_ALLOWED_INTERVAL = 60000
 
 const FLAGS = {
@@ -49,9 +49,16 @@ export class UtPex extends EventEmitter {
 
   onHandshake(_infoHash: string, _peerId: string, _extensions: unknown): void {}
 
-  start(): void {
+  /** Whether this peer is still advertised by the remote endpoint. */
+  hasPeer(peer: string): boolean {
+    return Object.hasOwn(this.#remoteAddedPeers, peer)
+  }
+
+  start(canSend?: () => boolean): void {
     clearInterval(this.#intervalId!)
-    this.#intervalId = setInterval(() => this.sendMessage(), PEX_INTERVAL)
+    this.#intervalId = setInterval(() => {
+      if (!canSend || canSend()) this.sendMessage()
+    }, PEX_INTERVAL)
     if (this.#intervalId?.unref) this.#intervalId.unref()
   }
 

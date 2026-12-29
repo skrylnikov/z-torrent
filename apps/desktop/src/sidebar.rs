@@ -100,6 +100,9 @@ impl Desktop {
                             }),
                         ))
                     })
+                    .when(i == 5, |d| {
+                        d.child(icon(IconName::Search, self.prefs.accent))
+                    })
                     .when(i < 4, |d| {
                         d.child(icon(
                             [
@@ -140,6 +143,8 @@ impl Desktop {
                         this.section_panel = None;
                         this.preferences = false;
                         this.filter = i;
+                        let query = this.search.read(cx).value().trim().to_lowercase();
+                        let _ = this.tx.send(Command::SearchCatalog(query, i == 5));
                         cx.notify()
                     }))
             }))

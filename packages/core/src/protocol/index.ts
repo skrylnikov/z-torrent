@@ -135,6 +135,7 @@ interface WireEvents extends DuplexEvents {
   extended: [string | number, ProtocolExtendedHandshake | Uint8Array]
   request: [number, number, number, RequestCallback]
   piece: [number, number, Uint8Array]
+  have: [number]
   suggest: [number]
   'allowed-fast': [number]
   hash_request: [HashWirePayload]
@@ -967,7 +968,9 @@ class Wire extends Duplex<WireEvents> {
     this._debug('got request index=%d offset=%d length=%d', index, offset, length)
 
     const respond: RequestCallback = (err, buffer) => {
-      if (request !== this._pull(this.peerRequests, index, offset, length)) return
+      const position = this.peerRequests.indexOf(request)
+      if (position === -1) return
+      arrayRemove(this.peerRequests, position)
       if (err) {
         this._debug(
           'error satisfying request index=%d offset=%d length=%d (%s)',

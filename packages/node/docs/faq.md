@@ -1,6 +1,22 @@
 # Frequently Asked Questions
 
-**Z-Torrent** is a TypeScript fork of [WebTorrent](https://webtorrent.io) with a monorepo of `@z-torrent/*` packages. The ideas below (WebRTC in the browser, same wire protocol as BitTorrent) still apply; use **`npm install @z-torrent/node`** (Node.js) or **`npm install @z-torrent/browser`** (bundled browser build).
+Start with the [local JS and Rust example](get-started.md), [protocol matrix](bep_support.md) or [troubleshooting](#troubleshooting). The WebTorrent background below explains the origins of the JavaScript engine. Use the Z-Torrent guides for current package names and APIs.
+
+## Which BitTorrent versions work?
+
+Node JS, Rust and the browser support v1, v2 and hybrid torrents. A v1-only magnet for a hybrid torrent can use the v1 swarm. Include both `btih` and `btmh` to identify both swarms. BEP 52 file trees differ from the legacy BEP 30 format, which is unsupported.
+
+## Why is my download idle below 100%?
+
+Check the file selection and the magnet's `so` parameter. A partial seed shares the data it has and has finished everything requested. JavaScript emits `idle` for the selection. The Rust adapter can emit `done` for that same selection. Use `torrent.partialSeed` on a concrete client and select another file to resume. [Partial downloads and piece eviction](bep_support.md#partial-downloads-and-piece-eviction).
+
+## Why did a tracker change port?
+
+Check whether you enabled [DNS tracker preferences](tracker/README.md#dns-tracker-preferences). BEP 34 allows a tracker to declare permitted endpoints. The client can repair an unlisted public endpoint or skip the host. A separate [tracker tier](bep_support.md#choosing-a-discovery-path) may take over after a failure.
+
+## Can I keep a private torrent off the DHT?
+
+Use a trusted `.torrent` carrying the private flag. A magnet can start discovery before metadata is available. If you already know the torrent is private, avoid public discovery while resolving it. Read-only DHT still sends queries. Set `dht: false` to disable DHT for a client.
 
 ## Which engine should I choose?
 
@@ -8,7 +24,7 @@ The browser uses JavaScript and WebRTC. On Node.js choose JS for custom wire ext
 
 ## Can I embed the library without Node.js?
 
-Use [ztorrent-rust](https://crates.io/crates/ztorrent-rust) with Tokio or the [shared library](https://github.com/skrylnikov/z-torrent/releases/tag/native-v0.1.0) with a C-compatible host. The [session reference](../../../native/SESSION.md) describes the API.
+Use [ztorrent-rust](https://crates.io/crates/ztorrent-rust) with Tokio or the [shared library](../../../native/README.md) with a C-compatible host. The [session reference](../../../native/SESSION.md) describes the API.
 
 ## What is WebTorrent / Z-Torrent?
 
@@ -60,7 +76,9 @@ There are also exciting **business use cases**, from CDNs to app delivery.
 [redecentralize]: http://redecentralize.org/about/
 [brewster]: https://blog.archive.org/2015/02/11/locking-the-web-open-a-call-for-a-distributed-web/
 
-## Who is using WebTorrent today?
+## WebTorrent project history
+
+These examples and links are historical. See [local interoperability tests](../../../docs/interop.md) for the combinations exercised by Z-Torrent.
 
 WebTorrent is still pretty new, but it's already being used in cool ways:
 
@@ -236,14 +254,7 @@ In order to support [WebRTC's connection model][webrtc-signaling], we made a few
 changes to the tracker protocol. Therefore, a browser-based WebTorrent client or
 **"web peer"** can only connect to other clients that support WebTorrent/WebRTC.
 
-The protocol changes we made will be published as a
-[BEP](http://www.bittorrent.org/beps/bep_0001.html). Until a spec is written, you
-can view the source code of [@z-torrent/node/tracker][bittorrent-tracker] in this repo.
-
-Once peers are connected, the wire protocol used to communicate is exactly the same
-as in normal BitTorrent. This should make it easy for existing popular torrent
-clients like Transmission, and uTorrent to add support for WebTorrent. **Vuze**
-[already has support][vuze-support] for WebTorrent!
+Z-Torrent uses [WebSocket trackers](tracker/README.md) to exchange WebRTC offers and answers. Once connected, peers exchange BitTorrent wire messages over the data channel.
 
 ![WebTorrent network diagram](https://webtorrent.io/img/network.png)
 
@@ -257,39 +268,7 @@ clients like Transmission, and uTorrent to add support for WebTorrent. **Vuze**
 
 ## How do I get started?
 
-**Browser:** install `@z-torrent/browser`, register the service worker from that package (see [packages/browser README](https://github.com/skrylnikov/z-torrent/tree/main/packages/browser)), then bundle with your app (Vite, Webpack, etc.).
-
-**Node.js:** `npm install @z-torrent/node` and `import { ZTorrent } from '@z-torrent/node'`.
-
-Example (browser, with service worker):
-
-```js
-import { ZTorrent } from '@z-torrent/browser'
-
-const client = new ZTorrent()
-
-const torrentId =
-  'magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel&tr=udp%3A%2F%2Fexplodie.org%3A6969&tr=udp%3A%2F%2Ftracker.coppersurfer.tk%3A6969&tr=udp%3A%2F%2Ftracker.empire-js.us%3A1337&tr=udp%3A%2F%2Ftracker.leechers-paradise.org%3A6969&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337&tr=wss%3A%2F%2Ftracker.btorrent.xyz&tr=wss%3A%2F%2Ftracker.fastcast.nz&tr=wss%3A%2F%2Ftracker.openwebtorrent.com'
-
-const controller = await navigator.serviceWorker.register('./sw.min.js', { scope: './' })
-await navigator.serviceWorker.ready
-client.createServer({ controller })
-
-client.add(torrentId, (torrent) => {
-  const file = torrent.files.find((file) => {
-    return file.name.endsWith('.mp4')
-  })
-  file.streamTo(document.querySelector('video'))
-})
-```
-
-This supports video, audio, images, PDFs, Markdown, [and more][render-media], right
-out of the box. There are additional ways to access file content directly, including
-as a node-style stream, `Buffer`, or Blob URL.
-
-Video and audio content can be streamed, i.e. playback will start before the full
-file is downloaded. Seeking works too – the client dynamically fetches
-the needed torrent pieces from the network on-demand.
+Use the [quick start](get-started.md) for a local transfer or the [browser guide](../../browser/README.md) for playback. Browsers automatically share available pieces. Use a Node.js or Rust client to create a new torrent from a file.
 
 ## What is WebRTC?
 
@@ -318,25 +297,7 @@ You can learn more about WebRTC data channels at [HTML5Rocks][datachannel-intro]
 
 ## Can WebTorrent clients connect to normal BitTorrent clients?
 
-In the browser, WebTorrent can only download torrents that are seeded by a
-WebRTC-capable torrent client.
-
-Right now, we know of these WebRTC-capable torrent clients:
-
-- **[WebTorrent Desktop][webtorrent-desktop]** - Open source streaming torrent client. For Mac, Windows, and Linux.
-- **[Vuze][vuze-support]** - Powerful, full-featured torrent client
-- **[Playback][playback]** - Open source JavaScript video player **(super cool!)**
-- **[`webtorrent-hybrid`][webtorrent-hybrid]** - Node.js package (command line and API)
-- **[Instant.io][instant.io]** - Simple WebTorrent client in a website
-- **[βTorrent][btorrent]** - Fully-featured browser WebTorrent client ([source code][btorrent-source])
-- **[TorrentMedia][torrentmedia]** - Desktop WebTorrent client
-- _More coming soon – [Send a PR][pr] to add your client to the list!_
-
-### Node.js and WebRTC peers
-
-In Node.js, **`@z-torrent/node`** can talk to both TCP/uTP peers and WebRTC peers (via the same discovery and wire stack as upstream WebTorrent). Use it programmatically as in the [API docs](./api.md).
-
-For **browser-only** usage (WebRTC available natively), use **`@z-torrent/browser`** instead of the Node package.
+A browser peer can exchange pieces with another WebRTC-capable client sharing a signaling tracker. TCP-only seeds cannot reach it directly. An HTTP(S) web seed can serve data separately. The [Node JS adapter](../README.md) has optional WebRTC dependencies and the [Rust engine](../../../native/SESSION.md#browser-peers) requires WebRTC to be enabled.
 
 ## Can WebTorrent clients on different websites connect to each other?
 
@@ -482,65 +443,21 @@ would be around 10-20 seconds behind the live stream.
 This approach can definitely be improved, though! Why not give that a shot yourself
 and share the code?
 
-## Does WebTorrent leak your IP address when using a VPN? I heard that WebRTC leaks your IP address.
+## Can WebRTC expose an address outside my VPN?
 
-No.
-
-WebRTC data channels do not allow a website to discover your public IP address when
-there is a VPN in use. The WebRTC discovery process will just find your VPN's IP
-address and the local network IP address.
-
-Local IP addresses (e.g. 10.x.x.x or 192.168.x.x) can potentially be used to
-"fingerprint" your browser and identify across different sites that you visit,
-like a third-party tracking cookie. However, this is a separate issue than exposing
-your real public IP address, and it's worth noting that the browser already
-provides hundreds of vectors for fingerprinting you
-(e.g. your installed fonts, screen resolution, browser window size, OS version,
-language, etc.).
-
-If you have a VPN enabled, then WebRTC data channels will not connect to peers
-using your true public IP address, nor will it be revealed to the JavaScript running
-on the webpage.
-
-At one point in time, WebRTC did have an issue where it would allow a website
-to discover your true public IP address, but this was fixed a long time ago. This
-unfortunate misinformation keeps bouncing around the internet.
-
-There's now a spec that defines exactly which IP addresses are exposed with WebRTC.
-If you're interested in further reading, you can read the
-[IP handling spec](https://tools.ietf.org/html/draft-ietf-rtcweb-ip-handling-01)
-for yourself.
+Yes. With split tunneling, WebRTC can discover both VPN and non-VPN routes. Browser policy and system routing affect what peers can see. A tracker proxy only applies to tracker requests. See [RFC 8828 on WebRTC IP address handling](https://www.rfc-editor.org/rfc/rfc8828.html#section-3).
 
 # Troubleshooting
 
 ## Why does browser downloading not work? I see no peers!
 
-It does work! But you can't just use any random magnet uri or `.torrent` file. The
-torrent must be seeded by a WebRTC-capable client, i.e.
-[WebTorrent Desktop][webtorrent-desktop], [Vuze][vuze-support],
-[webtorrent-hybrid][webtorrent-hybrid], [Playback][playback],
-[instant.io][instant.io], or [βTorrent][btorrent].
-
-In the browser, WebTorrent can only download torrents that are explicitly seeded to
-web peers via a WebRTC-capable client. Desktop torrent clients need to support
-WebRTC to connect to web browsers.
+1. Check that the magnet or metainfo contains a WebSocket tracker reachable from the page. HTTPS pages need `wss://`.
+2. Make sure a WebRTC peer has the requested data and uses the same tracker. Compare the swarm hashes on both sides.
+3. Check signaling and ICE connectivity. If you provide a web seed, check its CORS and range responses separately. Try the [loopback test](../../../docs/interop.md) to isolate the transport.
 
 ## Why does video/audio streaming not work?
 
-Streaming support depends on support for `MediaSource` API in the browser. All
-modern browsers have `MediaSource` support. In Firefox, support was added in
-Firefox 42 (i.e. Firefox Nightly).
-
-[Many file types][render-media] are supported (again, depending on browser support),
-but only `.mp4`, `.m4v`, and `.m4a` have full support, including seeking.
-
-To support video/audio streaming of arbitrary files, WebTorrent uses the
-[`videostream`][videostream] package, which in turn uses [`mp4box.js`][mp4box.js].
-If you think there may be a bug in one of these packages, please file an issue on
-the respective repository.
-
-[videostream]: https://npmjs.com/package/videostream
-[mp4box.js]: https://github.com/gpac/mp4box.js
+Check that the [service worker](../../browser/README.md#service-worker) controls the page, the requested file has a stream URL, and the browser can decode its container and codecs. Inspect the media request for range responses. A successful torrent download does not guarantee playback support.
 
 ## Got more questions?
 

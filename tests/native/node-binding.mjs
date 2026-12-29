@@ -55,7 +55,11 @@ async function nativeEntry() {
   const native = await import('../../packages/node/dist/native.js')
   assert.equal(native.NativeSession, NativeSession)
   const root = await mkdtemp(join(tmpdir(), 'zt-feed-'))
-  const publisher = native.createClient({ ...local, native: { root } })
+  const publisher = native.createClient({
+    ...local,
+    tracker: { dnsPreferences: true },
+    native: { root },
+  })
   try {
     const data = randomBytes(128)
     const seed = publisher.seed(data, { name: 'file', announce: [] })
@@ -83,6 +87,16 @@ async function nativeEntry() {
     assert.deepEqual(head.feed.items, [0])
     assert.equal(head.files[0].attributes.sha1.length, 40)
     assert.deepEqual(await head.feedItem(0), seed.torrentFile)
+    const js = new ZTorrent({ ...local, tcpHost: '127.0.0.1' })
+    try {
+      const feed = js.seed(dir, { announce: [], feed: { items: ['file.torrent'] } })
+      await wait(feed, 'seed')
+      assert.equal(feed.infoHash, head.infoHash)
+      assert.deepEqual(feed.feed, head.feed)
+      assert.deepEqual(Buffer.from(await feed.feedItem(0)), Buffer.from(seed.torrentFile))
+    } finally {
+      await close(js)
+    }
   } finally {
     await close(publisher)
     await rm(root, { recursive: true, force: true })

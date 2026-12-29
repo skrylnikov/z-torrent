@@ -92,11 +92,16 @@ const hostname = {
   udp6: argv['udp6-hostname'],
 }
 
+function urlHost(address: string): string {
+  if (address === '::') return 'localhost'
+  return address.includes(':') ? `[${address}]` : address
+}
+
 server.listen(port, hostname, () => {
   const address = server.http?.address()
   const httpAddr = typeof address === 'object' ? address : null
   if (httpAddr && http && !quiet) {
-    const httpHost = httpAddr.address !== '::' ? httpAddr.address : 'localhost'
+    const httpHost = urlHost(httpAddr.address)
     const httpPort = httpAddr.port
     console.log(`${new Date().toISOString()} HTTP tracker: http://${httpHost}:${httpPort}/announce`)
   }
@@ -108,19 +113,19 @@ server.listen(port, hostname, () => {
   }
   if (server.udp6 && !quiet) {
     const udp6Addr = server.udp6.address()
-    const udp6Host = udp6Addr.address !== '::' ? udp6Addr.address : 'localhost'
+    const udp6Host = urlHost(udp6Addr.address)
     const udp6Port = udp6Addr.port
     console.log(`${new Date().toISOString()} UDP6 tracker: udp://${udp6Host}:${udp6Port}`)
   }
   if (server.ws && httpAddr && !quiet) {
     const wsAddr = httpAddr
-    const wsHost = wsAddr.address !== '::' ? wsAddr.address : 'localhost'
+    const wsHost = urlHost(wsAddr.address)
     const wsPort = wsAddr.port
     console.log(`${new Date().toISOString()} WebSocket tracker: ws://${wsHost}:${wsPort}`)
   }
   if (httpAddr && argv.stats && !quiet) {
     const statsAddr = httpAddr
-    const statsHost = statsAddr.address !== '::' ? statsAddr.address : 'localhost'
+    const statsHost = urlHost(statsAddr.address)
     const statsPort = statsAddr.port
     console.log(`${new Date().toISOString()} Tracker stats: http://${statsHost}:${statsPort}/stats`)
   }

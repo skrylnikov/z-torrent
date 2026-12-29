@@ -128,3 +128,48 @@ test('BEP 31 delays only the failed query and respects never on HTTP errors', as
     tracker.destroy()
   }
 })
+
+test('IPv6 UDP ignores the IPv4 override and preserves the source address', () => {
+  const packet = Buffer.alloc(98)
+  packet.set(CONNECTION_ID)
+  packet.writeUInt32BE(1, 8)
+  packet.writeUInt32BE(0xc0000201, 84)
+  packet.writeUInt16BE(6881, 96)
+  expect(
+    parseUdpRequest(packet, { address: '2001:db8::1', port: 2345, family: 'IPv6', size: 98 })
+  ).toMatchObject({
+    addr: '[2001:db8::1]:6881',
+    ip: '2001:db8::1',
+  })
+})
+
+test('BEP 21 preserves paused on start and update until selection resumes', async () => {
+  const { Client } = await import('../../src/tracker/client.js')
+  const announce = vi.spyOn(HTTPTracker.prototype, 'announce').mockImplementation(() => {})
+  let partial = true
+  const client = new Client({
+    infoHash: 'a'.repeat(40),
+    peerId: 'b'.repeat(40),
+    port: 6881,
+    announce: 'http://tracker.invalid/announce',
+    getAnnounceOpts: () => ({ left: 123, ...(partial ? { event: 'paused' } : {}) }),
+  })
+  try {
+    client.start()
+    client.update()
+    partial = false
+    client.update()
+    partial = true
+    client.stop()
+    expect(announce.mock.calls.map(([opts]) => opts.event)).toEqual([
+      'paused',
+      'paused',
+      undefined,
+      'stopped',
+    ])
+    expect(announce.mock.calls[0]?.[0].left).toBe(123)
+  } finally {
+    client.destroy()
+    announce.mockRestore()
+  }
+})

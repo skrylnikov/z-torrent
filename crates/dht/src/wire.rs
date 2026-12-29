@@ -55,6 +55,7 @@ pub(super) enum Query<'a> {
     Read(Id20, Option<u64>),
     Put(&'a item::Item, Option<u64>, &'a [u8]),
     Find(Id20),
+    Sample(Id20),
     Get(Id20, bool, bool),
     Announce(Id20, u16, &'a [u8], bool),
     Ping,
@@ -78,7 +79,7 @@ impl Query<'_> {
                 out.extend(item.value());
                 b"put"
             }
-            Self::Read(target, _) | Self::Find(target) => {
+            Self::Read(target, _) | Self::Find(target) | Self::Sample(target) => {
                 if let Self::Read(_, Some(seq)) = self {
                     out.extend(format!("3:seqi{seq}e").as_bytes());
                 }
@@ -86,6 +87,8 @@ impl Query<'_> {
                 out.extend(target.0);
                 if matches!(self, Self::Read(..)) {
                     b"get"
+                } else if matches!(self, Self::Sample(_)) {
+                    b"sample_infohashes"
                 } else {
                     b"find_node"
                 }
@@ -113,7 +116,11 @@ impl Query<'_> {
                 b"announce_peer"
             }
         };
-        if d.socket.is_dualstack() && matches!(self, Self::Read(..) | Self::Find(_) | Self::Get(..))
+        if d.socket.is_dualstack()
+            && matches!(
+                self,
+                Self::Read(..) | Self::Find(_) | Self::Sample(_) | Self::Get(..)
+            )
         {
             out.extend(b"4:wantl2:n42:n6e")
         }
@@ -250,9 +257,13 @@ impl Server {
                     ));
                 }
             }
-            b"get" | b"find_node" | b"get_peers" => {
+            b"get" | b"find_node" | b"get_peers" | b"sample_infohashes" => {
                 let get = q == b"get_peers";
                 let target = id(a, if get { b"info_hash" } else { b"target" })?;
+                let sample = q == b"sample_infohashes";
+                if sample {
+                    out.extend(format!("8:intervali{}e", state.sample_interval()).as_bytes());
+                }
                 let stored = if q == b"get" {
                     self.items.get(&target)
                 } else {
@@ -315,6 +326,10 @@ impl Server {
                         out.extend(key);
                         bytes(&mut out, &nodes);
                     }
+                }
+                if sample {
+                    out.extend(format!("3:numi{}e7:samples", state.peers.len()).as_bytes());
+                    bytes(&mut out, state.sample_bytes());
                 }
                 if let Some(item) = stored {
                     item.fields(&mut out, false, known)

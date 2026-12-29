@@ -23,6 +23,8 @@ export interface AnnounceOptions {
 }
 
 export interface ScrapeOptions {
+  /** Opt into BEP 34 for a static Node.js scrape. */
+  dnsPreferences?: boolean
   wrtc?: unknown
   infoHash?: string | string[]
 }
@@ -74,6 +76,7 @@ function v2SwarmContext(base: TrackerClientContext, v2Hex: string): TrackerClien
     userAgent: base.userAgent,
     rtcConfig: base.rtcConfig,
     wrtc: base.wrtc,
+    localAddress: base.localAddress,
     proxyOpts: base.proxyOpts,
     getDefaultAnnounceOpts: (opts?: Record<string, unknown>) => base.getDefaultAnnounceOpts(opts),
     on: base.on.bind(base),
@@ -133,6 +136,8 @@ function buildSubTrackers(
 }
 
 export interface TrackerClientOptions {
+  /** Opt into BEP 34 DNS TXT preferences for direct Node.js trackers. */
+  dnsPreferences?: boolean
   peerId?: string | Uint8Array
   infoHash?: string | Uint8Array
   /** BEP 52: truncated v2 info-hash (40 hex); dual-announce to same tracker URLs */
@@ -143,6 +148,8 @@ export interface TrackerClientOptions {
   rtcConfig?: RTCConfiguration | undefined
   userAgent?: string | undefined
   wrtc?: unknown
+  /** Source IP for direct HTTP and UDP tracker announces in Node.js. */
+  localAddress?: string | undefined
   proxyOpts?: TrackerProxyOpts | undefined
 }
 
@@ -172,7 +179,8 @@ export function createTrackerClient(
   HTTPTracker: TrackerCtor | null,
   UDPTracker: TrackerCtor | null,
   Peer: PeerConstructor | null,
-  openSocket?: SocketFactory
+  openSocket?: SocketFactory,
+  resolveTrackers?: (urls: string[]) => Promise<string[]>
 ): TrackerClientConstructor {
   class Client extends EventEmitter {
     readonly peerId: string
@@ -187,10 +195,12 @@ export function createTrackerClient(
     readonly port: number
     readonly userAgent?: string | undefined
     readonly rtcConfig?: RTCConfiguration | undefined
+    readonly localAddress?: string | undefined
     readonly proxyOpts?: TrackerProxyOpts | undefined
     readonly wrtc?: unknown
     #getAnnounceOpts: (() => Record<string, unknown>) | undefined
     #trackers: SubTracker[] = []
+    #ready: Promise<void> | undefined
 
     constructor(opts: TrackerClientOptions = {}) {
       super()
@@ -226,6 +236,7 @@ export function createTrackerClient(
       this.#getAnnounceOpts = opts.getAnnounceOpts
       this.rtcConfig = opts.rtcConfig
       this.userAgent = opts.userAgent
+      this.localAddress = opts.localAddress
       this.proxyOpts = opts.proxyOpts
 
       this.wrtc = typeof opts.wrtc === 'function' ? (opts.wrtc as () => unknown)() : opts.wrtc
@@ -257,38 +268,36 @@ export function createTrackerClient(
           this.emit('trackerError', err)
         })
 
-      const primaryCtx = this as unknown as TrackerClientContext
-      const trackers = buildSubTrackers(
-        primaryCtx,
-        announce,
-        HTTPTracker,
-        UDPTracker,
-        peer,
-        openSocket,
-        nextTickWarn
-      )
-      if (this.infoHashV2) {
-        trackers.push(
-          ...buildSubTrackers(
-            v2SwarmContext(primaryCtx, this.infoHashV2),
-            announce,
-            HTTPTracker,
-            UDPTracker,
-            peer,
-            openSocket,
-            nextTickWarn
-          )
-        )
+      const initialize = (urls: string[]): void => {
+        this.#ready = undefined
+        if (this.destroyed) return
+        if (announce.length && !urls.length) {
+          nextTickWarn(new Error('No permitted tracker endpoint according to BEP 34'))
+          return
+        }
+        const build = (ctx: TrackerClientContext): SubTracker[] =>
+          buildSubTrackers(ctx, urls, HTTPTracker, UDPTracker, peer, openSocket, nextTickWarn)
+        const primary = this as unknown as TrackerClientContext
+        this.#trackers = build(primary)
+        if (this.infoHashV2)
+          this.#trackers = this.#trackers.concat(build(v2SwarmContext(primary, this.infoHashV2)))
       }
-      this.#trackers = trackers
+      if (opts.dnsPreferences && resolveTrackers && !opts.proxyOpts) {
+        this.#ready = resolveTrackers(announce).then(initialize, () => initialize(announce))
+      } else initialize(announce)
+    }
+
+    #each(action: (tracker: SubTracker) => void): void {
+      if (this.#ready) void this.#ready.then(() => this.#trackers.forEach(action))
+      else this.#trackers.forEach(action)
     }
 
     start<T extends AnnounceOptions = AnnounceOptions>(opts?: T): void {
       const _opts = this.getDefaultAnnounceOpts(opts)
-      _opts.event = 'started'
+      if (_opts.event !== 'paused') _opts.event = 'started'
       debug('send `start` %o', _opts)
       this.#announceToTrackers(_opts)
-      this.#trackers.forEach((tracker) => tracker.setInterval())
+      this.#each((tracker) => tracker.setInterval())
     }
 
     stop(opts?: AnnounceOptions): void {
@@ -307,24 +316,24 @@ export function createTrackerClient(
 
     update(opts?: AnnounceOptions): void {
       const _opts = this.getDefaultAnnounceOpts(opts)
-      delete _opts.event
+      if (_opts.event !== 'paused') delete _opts.event
       debug('send `update` %o', _opts)
       this.#announceToTrackers(_opts)
     }
 
     #announceToTrackers(opts: AnnounceOptions & { event?: string }): void {
-      this.#trackers.forEach((tracker) => tracker.announce(opts))
+      this.#each((tracker) => tracker.announce(opts))
     }
 
     scrape(opts?: ScrapeOptions): void {
       debug('send `scrape`')
       if (!opts) opts = {}
-      this.#trackers.forEach((tracker) => tracker.scrape(opts))
+      this.#each((tracker) => tracker.scrape(opts))
     }
 
     setInterval(intervalMs: number): void {
       debug('setInterval %d', intervalMs)
-      this.#trackers.forEach((tracker) => tracker.setInterval(intervalMs))
+      this.#each((tracker) => tracker.setInterval(intervalMs))
     }
 
     destroy(cb?: (err?: Error | null) => void): void {

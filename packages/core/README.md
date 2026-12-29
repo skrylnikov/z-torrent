@@ -2,6 +2,8 @@
 
 Platform-agnostic torrent client logic shared by Node.js and browser builds. Adapters implement `PlatformAdapter` (chunk store, discovery, optional TCP pool, HTTP server, DHT, etc.).
 
+See the [BEP matrix](../node/docs/bep_support.md) for the capabilities of each adapter. The shared core handles peer messages, metadata, piece selection, verification and file reads. The [Node adapter](../node/README.md) supplies IP transports and DHT. The [browser adapter](../browser/README.md) uses WebRTC and WebSocket trackers. Rust has a [separate native session](../../native/SESSION.md).
+
 ## Install
 
 ```bash

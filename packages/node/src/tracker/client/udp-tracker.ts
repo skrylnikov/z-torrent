@@ -1,6 +1,6 @@
 import dgram, { type Socket } from 'node:dgram'
 import { createRequire } from 'node:module'
-import type { Socket as TcpSocket } from 'node:net'
+import { isIPv6, type Socket as TcpSocket } from 'node:net'
 
 import Debug from 'debug'
 import type { SocksRemoteHost, SocksProxy } from 'socks'
@@ -8,7 +8,9 @@ import { arr2hex, concat, hex2arr, randomBytes } from 'uint8-util'
 
 import * as common from '@z-torrent/core/tracker/common'
 import { Tracker, type TrackerClientContext } from '@z-torrent/core/tracker'
-import { arrayRemove, compact2stringMulti } from '@z-torrent/core/utils'
+import { arrayRemove, compact2stringMulti, compact2stringMulti6 } from '@z-torrent/core/utils'
+
+import { announceKey, requestAddresses } from './addresses.js'
 
 export function urlDataOptions(url: URL): Uint8Array[] {
   const data = new TextEncoder().encode(url.pathname + url.search)
@@ -100,6 +102,12 @@ export class UDPTracker extends Tracker {
   }
 
   _request(opts: AnnounceOpts): void {
+    requestAddresses(this, !!opts._scrape, (host, _, fail) => this._sendRequest(opts, host, fail))
+  }
+
+  _sendRequest(opts: AnnounceOpts, hostname: string, fail: (err: Error) => void): void {
+    const local = this.client.localAddress
+    let ipv6 = isIPv6(hostname)
     const cleanup = (): void => {
       if (timeout) {
         clearTimeout(timeout)
@@ -137,13 +145,14 @@ export class UDPTracker extends Tracker {
       } catch {
         // Some errors expose a read-only message.
       }
-      this.client.emit('trackerError', err)
-      this.client.emit('warning', err)
+      fail(err)
     }
     const onSocketMessage = (msg: Buffer): void => {
       if (proxySocket) {
         try {
-          msg = SocksClient.parseUDPFrame(msg).data
+          const frame = SocksClient.parseUDPFrame(msg)
+          msg = frame.data
+          if (isIPv6(frame.remoteHost.host)) ipv6 = true
         } catch {
           return onError(new Error('Invalid SOCKS5 UDP frame'))
         }
@@ -165,10 +174,10 @@ export class UDPTracker extends Tracker {
           break
         }
         case 1: {
+          if (msg.length < 20 || (msg.length - 20) % (ipv6 ? 18 : 6) !== 0)
+            return onError(new Error('invalid announce message'))
           cleanup()
           if (this.destroyed) return
-
-          if (msg.length < 20) return onError(new Error('invalid announce message'))
 
           const interval = msg.readUInt32BE(8)
           if (interval) {
@@ -182,7 +191,7 @@ export class UDPTracker extends Tracker {
 
           let addrs: string[]
           try {
-            addrs = compact2stringMulti(msg.slice(20))
+            addrs = (ipv6 ? compact2stringMulti6 : compact2stringMulti)(msg.subarray(20))
           } catch (err) {
             this.client.emit('warning', err)
             return
@@ -237,12 +246,12 @@ export class UDPTracker extends Tracker {
           opts.left != null ? toUInt64(opts.left) : hex2arr('ffffffffffffffff'),
           toUInt64(opts.uploaded || 0),
           common.toUInt32(
-            opts.event && Object.hasOwn(common.EVENTS, opts.event)
+            opts.event && opts.event !== 'paused' && Object.hasOwn(common.EVENTS, opts.event)
               ? common.EVENTS[opts.event as keyof typeof common.EVENTS]
               : 0
           ),
           common.toUInt32(0),
-          common.toUInt32(0),
+          common.toUInt32(announceKey(this.client)),
           common.toUInt32(opts.numwant || 0),
           toUInt16(this.client.port),
           ...urlDataOptions(new URL(this.announceUrl)),
@@ -253,7 +262,7 @@ export class UDPTracker extends Tracker {
 
     if (!opts) opts = {}
 
-    const { hostname, port: parsedPort } = common.parseUrl(this.announceUrl)
+    const { port: parsedPort } = common.parseUrl(this.announceUrl)
     const port = parsedPort || '80'
 
     const requested = opts.infoHash
@@ -317,7 +326,10 @@ export class UDPTracker extends Tracker {
     }
 
     function onGotConnection(): void {
-      socket = dgram.createSocket('udp4')
+      socket = dgram.createSocket(isIPv6(relay?.host ?? hostname) ? 'udp6' : 'udp4')
+      socket.once('error', onError)
+      socket.on('message', onSocketMessage)
+      if (!relay && local && local !== '::') socket.bind(0, local)
       timeout = setTimeout(() => {
         if (opts!.event === 'stopped') cleanup()
         else onError(new Error(`tracker request timed out (${opts!.event})`))
@@ -329,9 +341,6 @@ export class UDPTracker extends Tracker {
         concat([common.CONNECTION_ID, common.toUInt32(common.ACTIONS.CONNECT), transactionId]),
         relay
       )
-
-      socket!.once('error', onError)
-      socket!.on('message', onSocketMessage)
     }
 
     function send(message: Uint8Array, proxyInfo?: SocksRemoteHost) {

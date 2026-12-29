@@ -96,15 +96,16 @@ torrent.once('done', () => client.destroy())`,
 
 const client = new ZTorrent()
 client.on('error', console.error)
-const file = document.querySelector('input[type=file]')
-file.onchange = () => {
-  if (file.files.length) {
-    client.seed(file.files[0], t => console.log(t.magnetURI))
-  }
+const input = document.querySelector('input[type=file]')
+input.onchange = async () => {
+  const file = input.files[0]
+  if (!file) return
+  const torrent = client.add(new Uint8Array(await file.arrayBuffer()))
+  torrent.once('ready', () => console.log(torrent.files.map((item) => item.name)))
 }`,
     localize(
-      'Add a file input to your page and choose a file to seed. Browser transfers use WebRTC. Peers need a common signaling tracker.',
-      'Добавьте на страницу поле выбора файла и выберите файл для раздачи. Браузеры обмениваются данными по WebRTC. Пирам нужен общий сигнальный трекер.'
+      'Choose a .torrent file with a file input. The console lists its contents. WebRTC peers need a common signaling tracker.',
+      'Выберите файл .torrent через поле выбора файла. В консоли появится список файлов раздачи. Пирам WebRTC нужен общий сигнальный трекер.'
     ),
     repo + 'packages/browser',
   ],

@@ -6,8 +6,11 @@ import bencode from 'bencode'
 import { hash, hex2arr, text2arr } from 'uint8-util'
 
 import { binaryPieceLayers } from '@z-torrent/core/merkle-tree'
+import { parseTorrentSync, encodeTorrentHints, type TorrentHints } from '@z-torrent/core/parse'
 import { calcPieceLength, joinStreams, pieceBlocks } from '@z-torrent/core/utils'
 
+import { feedFiles, padFeed, type FeedOptions } from './feed.js'
+import { signTorrent, type Publisher } from './signing.js'
 import { getFiles, isJunk } from './get-files.js'
 import { addFileToV2Torrent, buildHybridV1Layout, toBep52PieceLength } from './bep52-build.js'
 
@@ -24,7 +27,11 @@ export const announceList = [
 
 const pathSymbol = Symbol('itemPath')
 
+export type { FeedOptions } from './feed.js'
+
 export interface FileItem {
+  attr?: string
+  sha1?: Uint8Array
   getStream?: AsyncIterable<Uint8Array> | Iterable<Uint8Array> | (() => ReadStream)
   length: number
   path?: string[]
@@ -34,7 +41,11 @@ export interface FileItem {
   [pathSymbol]?: string[]
 }
 
-export interface CreateTorrentOptions {
+export interface CreateTorrentOptions extends TorrentHints {
+  /** Publish the named files in a directory as a BEP 49 feed. */
+  feed?: FeedOptions
+  /** Create a BEP 35 RSA/SHA-256 signature with a local publisher certificate. */
+  signing?: Publisher
   name?: string
   creationDate?: Date | number
   comment?: string
@@ -44,6 +55,8 @@ export interface CreateTorrentOptions {
   maxPieceLength?: number
   announceList?: string[][]
   announce?: string | string[]
+  /** BEP 17 piece endpoints. */
+  httpSeeds?: string[]
   urlList?: string | string[]
   info?: Record<string, unknown>
   onProgress?: (hashedLength: number, totalLength: number) => void
@@ -184,6 +197,26 @@ class CreateTorrentImpl {
     return hex2arr(pieces.join(''))
   }
 
+  static async #finish(
+    torrent: Record<string, unknown>,
+    opts: CreateTorrentOptions,
+    cb: (err: Error | null, torrent?: Uint8Array) => void
+  ): Promise<void> {
+    let encoded: Uint8Array
+    try {
+      Object.assign(torrent, encodeTorrentHints(opts, torrent['info'] as Record<string, unknown>))
+      if (opts.signing) await signTorrent(torrent, opts.signing)
+      encoded = bencode.encode(torrent)
+      if (opts.feed) {
+        if (encoded.length > 64 << 20) throw new Error('Feed too large')
+        parseTorrentSync(encoded)
+      }
+    } catch (error) {
+      return cb(error instanceof Error ? error : new Error(String(error)))
+    }
+    cb(null, encoded)
+  }
+
   static async #buildTorrentBep52(
     files: FileItem[],
     pieceLength: number,
@@ -242,7 +275,7 @@ class CreateTorrentImpl {
         delete file.getStream
       })
 
-      cb(null, bencode.encode(torrent))
+      void CreateTorrentImpl.#finish(torrent, opts, cb)
     } catch (err) {
       cb(err as Error)
     }
@@ -308,13 +341,38 @@ class CreateTorrentImpl {
     if (opts.sslCert !== undefined)
       (torrent['info'] as Record<string, unknown>)['ssl-cert'] = opts.sslCert
 
+    if (opts.httpSeeds?.length) torrent['httpseeds'] = opts.httpSeeds
     if (opts.urlList !== undefined) torrent['url-list'] = opts.urlList
 
-    const estimatedTorrentLength = files.reduce(CreateTorrentImpl.#sumLength, 0)
+    let estimatedTorrentLength = files.reduce(CreateTorrentImpl.#sumLength, 0)
     let pieceLength =
       opts.pieceLength || Math.min(calcPieceLength(estimatedTorrentLength), opts.maxPieceLength!)
     const proto = opts.protocolVersion ?? 'v1'
 
+    if (opts.feed) {
+      pieceLength = opts.pieceLength ?? 16384
+      if (
+        proto !== 'v1' ||
+        pieceLength < 16384 ||
+        pieceLength > 16 << 20 ||
+        !Number.isInteger(Math.log2(pieceLength))
+      )
+        return cb(
+          new Error('Expected v1 feed with a power-of-two piece length from 16 KiB to 16 MiB')
+        )
+      const info = torrent['info'] as Record<string, unknown>
+      const { archive, archive_next, prev, source } = opts.feed
+      info['bep49'] = {
+        ...(archive ? { archive: 1 } : {}),
+        ...(archive_next !== undefined ? { 'archive next': archive_next } : {}),
+        ...(prev !== undefined ? { prev } : {}),
+        ...(source !== undefined ? { 'bep46 source': source } : {}),
+      }
+      files = padFeed(files, pieceLength)
+      estimatedTorrentLength = files.reduce(CreateTorrentImpl.#sumLength, 0)
+      if ((estimatedTorrentLength / pieceLength) * 20 > 64 << 20)
+        return cb(new Error('Feed too large'))
+    }
     if (proto !== 'v1') {
       pieceLength = toBep52PieceLength(pieceLength)
     }
@@ -352,7 +410,7 @@ class CreateTorrentImpl {
           ;(torrent['info'] as Record<string, unknown>)['files'] = files
         }
 
-        cb(null, bencode.encode(torrent))
+        void CreateTorrentImpl.#finish(torrent, opts, cb)
       }
     )
   }
@@ -470,6 +528,16 @@ class CreateTorrentImpl {
       opts.maxPieceLength = 4 * 1024 * 1024
     }
 
+    if (opts.feed) {
+      if (items.length !== 1 || typeof items[0] !== 'string')
+        return queueMicrotask(() => cb(new Error('Expected a feed directory')))
+      void feedFiles(items[0], opts.feed, opts.signing?.privateKeyPath).then(
+        (files) => cb(null, files, false),
+        (error: unknown) => cb(error instanceof Error ? error : new Error(String(error)))
+      )
+      return
+    }
+
     const numPaths = items.reduce((sum, item) => sum + Number(typeof item === 'string'), 0)
 
     let isSingleFileTorrent = items.length === 1
@@ -507,7 +575,7 @@ class CreateTorrentImpl {
             throw new Error('filesystem paths do not work in the browser')
           }
           const keepRoot = numPaths > 1 || isSingleFileTorrent
-          return getFiles(item, keepRoot)
+          return getFiles(item, keepRoot, opts.signing?.privateKeyPath)
         } else {
           throw new Error('invalid input type')
         }

@@ -3,7 +3,7 @@ import { createSocket } from 'node:dgram'
 import bencode from 'bencode'
 import { expect, onTestFinished, test, vi } from 'vitest'
 
-import { decodeMessage } from '../../src/dht/codec.js'
+import { decodeMessage, encodePeer } from '../../src/dht/codec.js'
 import { Rpc } from '../../src/dht/rpc.js'
 
 const host = '127.0.0.1'
@@ -84,7 +84,12 @@ test('rejects malformed bencode and preserves binary transaction IDs', async () 
     server.address().port,
     host
   )
-  expect(decodeMessage(await reply, 20)).toEqual({ t, y: 'r', r: { id: server.id } })
+  expect(decodeMessage(await reply, 20)).toEqual({
+    t,
+    y: 'r',
+    ip: encodePeer(host, socket.address().port),
+    r: { id: server.id },
+  })
 })
 
 test('BEP 43 queries get replies without entering the routing table', async () => {
@@ -107,4 +112,29 @@ test('BEP 43 queries get replies without entering the routing table', async () =
   full.query({ host, port: mobile.address().port }, { q: 'ping' }, () => {})
   await new Promise((resolve) => setTimeout(resolve, 50))
   expect(incoming).not.toHaveBeenCalled()
+})
+
+test('BEP 50 binds replies to their channel and isolates ordinary DHT transactions', async () => {
+  const client = await listen()
+  const server = await listen()
+  const c = Buffer.alloc(20, 1)
+  const other = Buffer.alloc(20, 2)
+  const node = { host, port: server.address().port }
+  server.on('query', (query, peer) => {
+    server.error(peer, { ...query, c: other }, [203, 'wrong channel'])
+    const plain = { ...query }
+    delete plain.c
+    server.error(peer, plain, [203, 'missing channel'])
+    server.response(peer, query, {})
+  })
+  const channel = await new Promise<Buffer | undefined>((resolve, reject) => {
+    client.query(node, { c, q: 'ping' }, (err, reply) => (err ? reject(err) : resolve(reply?.c)))
+  })
+  expect(channel).toEqual(c)
+  expect(client.nodes.count()).toBe(0)
+  expect(server.nodes.count()).toBe(0)
+  const bad = bencode.encode({ t: c, y: 'q', q: 'ping', a: { id: c }, c: Buffer.alloc(19) })
+  expect(() => decodeMessage(Buffer.from(bad), 20)).toThrow(/channel/)
+  const duplicate = Buffer.concat([Buffer.from('d1:c20:'), c, Buffer.from(bad).subarray(1)])
+  expect(() => decodeMessage(duplicate, 20)).toThrow(/Duplicate/)
 })

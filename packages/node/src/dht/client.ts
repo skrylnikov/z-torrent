@@ -1,17 +1,25 @@
 import { EventEmitter } from 'eventemitter3'
-import bencode from 'bencode'
 import Debug from 'debug'
 import { LRUCache } from 'lru-cache'
 import { sha1 as sha1Noble } from '@noble/hashes/sha1'
 import { randomBytes } from 'uint8-util'
 
+import { Topic, type TopicListener } from './topic.js'
+import { verifyItem } from './publication.js'
+import { validId } from './identity.js'
+import { SampleRequests, type DhtSample } from './sample.js'
+import { ScrapeFilters, type DhtScrape } from './scrape.js'
 import { PeerCache } from './peer-cache.js'
 import { RoutingTable } from './routing-table.js'
 import { Rpc, type KRpc } from './rpc.js'
 import {
+  encodeSigData,
+  encodeValue,
+  decodeValue,
   encodePeer,
-  parseIp,
+  decodePeer,
   toBuffer,
+  type DhtValue,
   type KRpcNode,
   type KRpcMessage,
   type KRpcQuery,
@@ -37,7 +45,7 @@ interface SerializedValue {
 }
 
 interface TableValue {
-  v: Buffer
+  v: DhtValue
   id: Buffer
   seq?: number
   sig?: Buffer
@@ -46,7 +54,8 @@ interface TableValue {
 }
 
 interface PutOpts {
-  v: Buffer | string
+  topic?: boolean
+  v: DhtValue | string
   k?: Buffer
   seq?: number
   sign?: (data: Buffer) => Buffer
@@ -62,7 +71,7 @@ interface GetOpts {
 }
 
 interface GetValueResponse {
-  v: Buffer
+  v: DhtValue
   id?: Buffer
   token?: Buffer
   k?: Buffer
@@ -75,6 +84,10 @@ export class DHT extends EventEmitter {
   #tables: LRUCache<string, RoutingTable>
   #values: LRUCache<string, TableValue>
   #peers: PeerCache
+  /** Optional policy for accepting and forwarding signed torrent updates. */
+  allowTopicUpdate?: (target: string, hash: string, seq: number) => boolean
+  readonly #topics = new Map<string, Topic>()
+  readonly #samples = new SampleRequests()
   #secrets: [Buffer, Buffer] | null
   #hash: (buf: Buffer) => Buffer
   #hashLength: number
@@ -231,7 +244,7 @@ export class DHT extends EventEmitter {
 
   #checkAndRemoveNodes(nodes: KRpcNode[], cb: (err: Error | null, node?: KRpcNode | null) => void) {
     this.#checkNodes(nodes, true, (_, node) => {
-      if (node && node.id) this.removeNode(node.id)
+      if (node && node.id) this.#rpc.nodes.remove(node.id, node.host)
       cb(null, node)
     })
   }
@@ -264,7 +277,7 @@ export class DHT extends EventEmitter {
   addNode(node: DHTNode) {
     if (node.id) {
       node.id = toBuffer(node.id)
-      const old = !!this.#rpc.nodes.get(node.id)
+      const old = !!this.#rpc.nodes.get(node.id, node.host)
       this.#rpc.nodes.add({ ...node, id: node.id })
       if (!old) {
         this.emit('node', node)
@@ -318,7 +331,7 @@ export class DHT extends EventEmitter {
     const values: Record<string, SerializedValue> = {}
     this.#values.forEach((value, key) => {
       values[key] = {
-        v: value.v.toString('hex'),
+        v: (Buffer.isBuffer(value.v) ? value.v : encodeValue(value.v)).toString('hex'),
         id: value.id.toString('hex'),
       }
       if (value.seq != null) values[key].seq = value.seq
@@ -341,7 +354,19 @@ export class DHT extends EventEmitter {
     if ((opts as PutOpts).v === undefined) {
       throw new Error('opts.v not given')
     }
-    if ((opts as PutOpts).v.length >= 1000) {
+    const { v } = opts
+    if (typeof v !== 'string' && !Buffer.isBuffer(v)) {
+      if (!isMutable) throw new Error('Structured values require a signed BEP 44 publication')
+      if ('encoded' in v && Buffer.isBuffer(v.encoded))
+        opts = { ...opts, v: decodeValue(Buffer.from(v.encoded)) }
+      else if (
+        !('ih' in v) ||
+        !Buffer.isBuffer(v.ih) ||
+        v.ih.length !== 20 ||
+        Object.keys(v).length !== 1
+      )
+        throw new Error('Invalid BEP 46 value')
+    } else if (v.length >= 1000) {
       throw new Error('v must be less than 1000 bytes in put()')
     }
     if (
@@ -371,6 +396,11 @@ export class DHT extends EventEmitter {
       throw new Error('opts.seq not an integer')
     }
 
+    if (
+      opts.topic &&
+      (!isMutable || encodeValue(typeof v === 'string' ? Buffer.from(v) : v).length > 1000)
+    )
+      throw new Error('Topics require a signed value up to 1000 bytes')
     return this.#put(opts as PutOpts, cb || noop)
   }
 
@@ -379,7 +409,7 @@ export class DHT extends EventEmitter {
     const v = typeof opts.v === 'string' ? Buffer.from(opts.v) : opts.v
     const key = isMutable
       ? this.#hash(opts.salt ? Buffer.concat([opts.k!, opts.salt]) : opts.k!)
-      : this.#hash(bencode.encode(v) as Buffer)
+      : this.#hash(encodeValue(v))
 
     const table = this.#tables.get(key.toString('hex'))
     if (!table) return this.#preput(key, opts, cb)
@@ -406,10 +436,86 @@ export class DHT extends EventEmitter {
 
     this.#rpc.queryAll(table.closest(key), message, null, (err, n) => {
       if (err) return cb(err, key, n)
+      if (n && opts.topic && message.a.k && !this.destroyed) {
+        const topic = this.#topic(message.a.k, message.a.salt ?? Buffer.alloc(0))
+        if (topic) {
+          topic.accept(message.a)
+          clearTimeout(topic.publication)
+          topic.publication = setTimeout(() => {
+            delete topic.publication
+            this.#leave(topic)
+          }, 30_000).unref()
+        }
+      }
       cb(null, key, n)
     })
 
     return key
+  }
+
+  #topic(key: Buffer, salt: Buffer): Topic | undefined {
+    const target = sha1(Buffer.concat([key, salt]))
+    const id = target.toString('hex')
+    let topic = this.#topics.get(id)
+    if (!topic && this.#topics.size < 256) {
+      topic = new Topic(
+        this.#rpc,
+        target,
+        Buffer.from(key),
+        Buffer.from(salt),
+        (hash, seq) => this.allowTopicUpdate?.(id, hash, seq) ?? true
+      )
+      this.#topics.set(id, topic)
+    }
+    return topic
+  }
+
+  #leave(topic: Topic): void {
+    if (topic.listeners.size || topic.publication) return
+    topic.close()
+    this.#topics.delete(topic.target.toString('hex'))
+  }
+
+  /** Join the BEP 50 overlay for a BEP 46 key and salt. */
+  subscribeTopic(
+    key: Buffer,
+    salt: Buffer,
+    listener: (hash: string, seq: number) => void
+  ): () => void {
+    return this.#listen(key, salt, ({ v, seq }) => {
+      if ('ih' in v) listener(v.ih.toString('hex'), seq)
+    })
+  }
+
+  /** Receive exact bencoded BEP 44 values, starting with a mainline lookup. */
+  subscribeItem(
+    key: Buffer,
+    salt: Buffer,
+    listener: (value: Buffer, seq: number, sig: Buffer) => void
+  ): () => void {
+    const stop = this.#listen(key, salt, ({ v, seq, sig }) =>
+      listener(Buffer.from(encodeValue(v)), seq, Buffer.from(sig))
+    )
+    const target = sha1(Buffer.concat([key, salt]))
+    this.get(
+      target,
+      { cache: false, verify: verifyItem, ...(salt.length && { salt: Buffer.from(salt) }) },
+      (err) => {
+        if (err && !this.destroyed) this.emit('warning', err)
+      }
+    )
+    return stop
+  }
+
+  #listen(key: Buffer, salt: Buffer, listener: TopicListener): () => void {
+    if (this.readOnly || this.destroyed || key.length !== 32 || salt.length > 64)
+      throw new Error('BEP 50 requires a writable DHT and valid key and salt')
+    const topic = this.#topic(key, salt)
+    if (!topic) throw new Error('BEP 50 topic limit reached')
+    topic.listen(listener)
+    return () => {
+      if (topic.listeners.delete(listener)) this.#leave(topic)
+    }
   }
 
   #preput(
@@ -450,6 +556,7 @@ export class DHT extends EventEmitter {
     if (!opts) opts = {}
     const verify = (opts as GetOpts).verify || this.#verify
     const hash = this.#hash
+    const topic = this.#topics.get(keyBuf.toString('hex'))
     let value: GetValueResponse | null = this.#values.get(keyBuf.toString('hex')) || null
 
     if (value && (opts as GetOpts).cache !== false) {
@@ -480,6 +587,7 @@ export class DHT extends EventEmitter {
 
     function done(err: Error | null) {
       if (err) return cb!(err, null)
+      if (value) topic?.accept(value)
       cb!(null, value)
     }
 
@@ -492,8 +600,10 @@ export class DHT extends EventEmitter {
       if ((opts as GetOpts).salt) r.salt = Buffer.from((opts as GetOpts).salt!)
 
       if (isMutable) {
-        if (!verify || !r.sig || !r.k || typeof r.seq !== 'number') return true
-        if (!verify!(r.sig, encodeSigData(r), r.k)) return true
+        const validate = verify ?? verifyItem
+        if (!r.sig || !r.k || typeof r.seq !== 'number' || r.seq < 0 || (r.salt?.length ?? 0) > 64)
+          return true
+        if (!validate(r.sig, encodeSigData(r), r.k)) return true
         if (
           hash(r.salt ? Buffer.concat([r.k as Buffer, r.salt as Buffer]) : (r.k as Buffer)).equals(
             keyBuf as Uint8Array
@@ -502,7 +612,7 @@ export class DHT extends EventEmitter {
           if (!value || r.seq > (value?.seq ?? -1)) value = r
         }
       } else {
-        if (hash(bencode.encode(r.v) as Buffer).equals(keyBuf as Uint8Array)) {
+        if (hash(encodeValue(r.v)).equals(keyBuf as Uint8Array)) {
           value = r
           return false
         }
@@ -515,25 +625,31 @@ export class DHT extends EventEmitter {
   announce(
     infoHash: Buffer | string,
     port: number | (() => void),
-    cb?: (err?: Error | null) => void
+    cb?: (err?: Error | null) => void,
+    { seed = false }: { seed?: boolean } = {}
   ): void {
-    if (typeof port === 'function') return this.announce(infoHash, 0, port)
+    if (typeof port === 'function') return this.announce(infoHash, 0, port, { seed })
     if (this.readOnly) {
-      this.lookup(infoHash, cb)
+      this.lookup(infoHash, cb, { noseed: seed })
       return
     }
     infoHash = normalizeDhtInfoHash(toBuffer(infoHash))
     if (!cb) cb = noop
 
     const table = this.#tables.get(infoHash.toString('hex'))
-    if (!table) return this.#preannounce(infoHash, port as number, cb)
+    if (!table) return this.#preannounce(infoHash, port, cb, seed)
 
     if (this.#host) {
       const dhtPort = this.listening ? this.address().port : 0
-      this.#addPeer({ host: this.#host, port: (port as number) || dhtPort }, infoHash, {
-        host: this.#host,
-        port: dhtPort,
-      })
+      this.#addPeer(
+        { host: this.#host, port: port || dhtPort },
+        infoHash,
+        {
+          host: this.#host,
+          port: dhtPort,
+        },
+        seed
+      )
     }
 
     const message = {
@@ -544,6 +660,7 @@ export class DHT extends EventEmitter {
         info_hash: infoHash,
         port,
         implied_port: port ? 0 : 1,
+        ...(seed ? { seed: 1 } : {}),
       },
     }
 
@@ -551,12 +668,21 @@ export class DHT extends EventEmitter {
     this.#rpc.queryAll(table.closest(infoHash), message, null, cb)
   }
 
-  #preannounce(infoHash: Buffer, port: number, cb: (err?: Error | null) => void) {
-    this.lookup(infoHash, (err) => {
-      if (this.destroyed) return cb(new Error('dht is destroyed'))
-      if (err) return cb(err)
-      this.announce(infoHash, port, cb)
-    })
+  #preannounce(
+    infoHash: Buffer,
+    port: number,
+    cb: (err?: Error | null) => void,
+    seed: boolean
+  ): void {
+    this.lookup(
+      infoHash,
+      (err) => {
+        if (this.destroyed) return cb(new Error('dht is destroyed'))
+        if (err) return cb(err)
+        this.announce(infoHash, port, cb, { seed })
+      },
+      { noseed: seed }
+    )
   }
 
   /** Drop cached get_peers routing state for this info hash (e.g. when removing a torrent). */
@@ -564,9 +690,43 @@ export class DHT extends EventEmitter {
     this.#tables.delete(normalizeDhtInfoHash(toBuffer(infoHash)).toString('hex'))
   }
 
-  lookup(infoHash: Buffer | string, cb?: (err?: Error | null) => void): () => void {
+  /** Query one BEP 51 endpoint without starting an iterative lookup. */
+  async sampleInfohashes(addr: string, target?: string): Promise<DhtSample | null> {
+    if (this.destroyed) throw new Error('DHT is destroyed')
+    return this.#samples.query(this.#rpc, addr, target)
+  }
+
+  /** BEP 33 estimates without announcing or emitting peer events. */
+  async scrape(infoHash: Buffer | string): Promise<DhtScrape | null> {
+    if (this.destroyed) throw new Error('DHT is destroyed')
+    if (typeof infoHash === 'string' && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(infoHash))
+      throw new Error('Invalid DHT info hash')
+    const target = normalizeDhtInfoHash(toBuffer(infoHash))
+    if (target.length !== this.#hashLength) throw new Error('Invalid DHT target length')
+    const filters = new ScrapeFilters()
+    return new Promise((resolve, reject) => {
+      this.#rpc.closest(
+        target,
+        {
+          q: 'get_peers',
+          a: { id: this.#rpc.id, info_hash: target, scrape: 1 },
+        },
+        ({ r }) => {
+          filters.merge(r?.BFsd, r?.BFpe)
+          return true
+        },
+        (err) => (err ? reject(err) : resolve(filters.result()))
+      )
+    })
+  }
+
+  lookup(
+    infoHash: Buffer | string,
+    cb?: (err?: Error | null) => void,
+    { noseed = false }: { noseed?: boolean } = {}
+  ): () => void {
     const emit = (values?: Buffer[], from?: KRpcNode): void => {
-      if (!values) values = this.#peers.get(infoHash!.toString('hex'))
+      if (!values) values = this.#peers.get(infoHash!.toString('hex'), undefined, noseed)
       const peers = decodePeers(values)
       for (let i = 0; i < peers.length; i++) {
         this.emit('peer', peers[i], infoHash, from || null)
@@ -586,6 +746,7 @@ export class DHT extends EventEmitter {
         q: 'get_peers',
         a: {
           id: this.#rpc.id,
+          ...(noseed ? { noseed: 1 } : {}),
           info_hash: infoHash,
         },
       },
@@ -602,6 +763,16 @@ export class DHT extends EventEmitter {
     return function abort() {
       aborted = true
     }
+  }
+
+  /** BEP 42 node ID currently sent to an IPv4 or IPv6 destination. */
+  nodeIdFor(host: string): Buffer {
+    return Buffer.from(this.#rpc.idFor?.(host) ?? this.nodeId)
+  }
+
+  /** Whether a connection can exchange BEP 5 PORT messages with this DHT. */
+  supports(host: string): boolean {
+    return this.#rpc.supports?.(host) ?? true
   }
 
   address(): { port: number; address: string; family: string } {
@@ -626,9 +797,12 @@ export class DHT extends EventEmitter {
     }
     this.destroyed = true
 
+    for (const topic of this.#topics.values()) topic.close()
+    this.#topics.clear()
     clearInterval(this.#interval)
     this.removeBucketCheckInterval()
     this.#peers.clear()
+    this.#samples.clear()
     this.#debug('destroying')
     this.#rpc.destroy(() => {
       this.emit('close')
@@ -637,6 +811,7 @@ export class DHT extends EventEmitter {
   }
 
   #onquery(query: KRpcMessage, peer: KRpcPeer) {
+    if (query.c) return this.#topics.get(query.c.toString('hex'))?.reply(query, peer)
     if (query.q === undefined || query.q === null) return
 
     const q = query.q.toString()
@@ -649,6 +824,15 @@ export class DHT extends EventEmitter {
 
       case 'find_node':
         return this.#onfindnode(query, peer)
+
+      case 'sample_infohashes': {
+        const target = query.a.target
+        if (target?.length !== 20 || this.#hashLength !== 20)
+          return this.#rpc.error(peer, query, [203, 'Invalid sample_infohashes target'])
+        // Leave room for 24 hashes and both address families in a 1024-byte reply.
+        const nodes = this.#rpc.nodes.closest(target, Math.min(this.#rpc.k, 4))
+        return this.#rpc.response(peer, query, { id: this.#rpc.id, ...this.#peers.sample() }, nodes)
+      }
 
       case 'get_peers':
         return this.#ongetpeers(query, peer)
@@ -671,7 +855,7 @@ export class DHT extends EventEmitter {
 
     this.emit('find_node', target)
 
-    const nodes = this.#rpc.nodes.closest(target, this.#rpc.k)
+    const nodes = this.#rpc.nodes.closest(target, Math.min(this.#rpc.k, 8))
     this.#rpc.response(peer, query, { id: this.#rpc.id }, nodes)
   }
 
@@ -683,18 +867,18 @@ export class DHT extends EventEmitter {
 
     this.emit('get_peers', infoHash)
 
-    const r: { id: Buffer; token: Buffer; values?: Buffer[] } = {
+    const key = infoHash.toString('hex')
+    const peers = this.#peers.get(key, host.includes(':') ? 18 : 6, query.a!.noseed === 1)
+    const filters = query.a!.scrape === 1 ? this.#peers.filters(key) : undefined
+    const r = {
       id: this.#rpc.id,
       token: this.#generateToken(host),
+      ...(peers.length ? { values: peers } : {}),
+      ...(filters ? { BFsd: filters.BFsd, BFpe: filters.BFpe } : {}),
     }
-    const peers = this.#peers.get(infoHash.toString('hex'))
-
-    if (peers.length) {
-      r.values = peers
-      this.#rpc.response(peer, query, r)
-    } else {
-      this.#rpc.response(peer, query, r, this.#rpc.nodes.closest(infoHash, this.#rpc.k))
-    }
+    // BEP 32 can return both families, on top of 512 bytes of scrape filters.
+    const count = Math.min(this.#rpc.k, filters ? 4 : 8)
+    this.#rpc.response(peer, query, r, this.#rpc.nodes.closest(infoHash, count))
   }
 
   #onannouncepeer(query: KRpcMessage, peer: KRpcPeer) {
@@ -711,7 +895,7 @@ export class DHT extends EventEmitter {
 
     this.emit('announce_peer', infoHash, { host, port: peer.port })
 
-    this.#addPeer({ host, port }, infoHash, { host, port: peer.port })
+    this.#addPeer({ host, port }, infoHash, { host, port: peer.port }, query.a!.seed === 1)
     if (this.destroyed) return
     this.#rpc.response(peer, query, { id: this.#rpc.id })
   }
@@ -719,9 +903,10 @@ export class DHT extends EventEmitter {
   #addPeer(
     peer: { host: string; port: number },
     infoHash: Buffer,
-    from: { host: string; port: number }
-  ) {
-    this.#peers.add(infoHash.toString('hex'), encodePeer(peer.host, peer.port))
+    from: { host: string; port: number },
+    seed: boolean
+  ): void {
+    this.#peers.add(infoHash.toString('hex'), encodePeer(peer.host, peer.port), seed)
     this.emit('announce', peer, infoHash, from)
   }
 
@@ -735,7 +920,7 @@ export class DHT extends EventEmitter {
     this.emit('get', target, value || null)
 
     if (!value) {
-      const nodes = this.#rpc.nodes.closest(target, this.#rpc.k)
+      const nodes = this.#rpc.nodes.closest(target, Math.min(this.#rpc.k, 8))
       this.#rpc.response(peer, query, { id: this.#rpc.id, token }, nodes)
     } else {
       this.#rpc.response(peer, query, createGetResponse(this.#rpc.id, token, value))
@@ -758,23 +943,33 @@ export class DHT extends EventEmitter {
     if (!this.#validateToken(host, token)) {
       return this.#rpc.error(peer, query, [203, 'cannot `put` with bad token'])
     }
-    if (v.length > 1000) {
+    if (Buffer.isBuffer(v) ? v.length > 1000 : encodeValue(v).length > 1000) {
       return this.#rpc.error(peer, query, [205, 'data payload too large'])
     }
 
     const { k, sig, seq } = a
-    if ((k || sig) && (!k || !sig || typeof seq !== 'number')) return
-    const key = k
-      ? this.#hash(a.salt ? Buffer.concat([k, a.salt]) : k)
-      : this.#hash(bencode.encode(v) as Buffer)
+    if (
+      !Buffer.isBuffer(v) &&
+      (k?.length !== 32 ||
+        sig?.length !== 64 ||
+        seq === undefined ||
+        seq < 0 ||
+        (a.salt?.length ?? 0) > 64)
+    )
+      return this.#rpc.error(peer, query, [203, 'Expected signed BEP 44 value'])
+    if (
+      (k || sig) &&
+      (!k || !sig || typeof seq !== 'number' || seq < 0 || (a.salt?.length ?? 0) > 64)
+    )
+      return
+    const key = k ? this.#hash(a.salt ? Buffer.concat([k, a.salt]) : k) : this.#hash(encodeValue(v))
     const keyHex = key.toString('hex')
 
     this.emit('put', key, v)
 
     if (k && sig && typeof seq === 'number') {
-      if (!this.#verify) return this.#rpc.error(peer, query, [400, 'verification not supported'])
-      if (!this.#verify(sig, encodeSigData({ v, seq, ...(a.salt ? { salt: a.salt } : {}) }), k))
-        return
+      const verify = this.#verify ?? verifyItem
+      if (!verify(sig, encodeSigData({ v, seq, ...(a.salt ? { salt: a.salt } : {}) }), k)) return
       const prev = this.#values.get(keyHex)
       if (prev && typeof a.cas === 'number' && prev.seq !== a.cas) {
         return this.#rpc.error(peer, query, [301, 'CAS mismatch, re-read and try again'])
@@ -844,7 +1039,8 @@ export class DHT extends EventEmitter {
         message.r.token &&
         message.r.id &&
         Buffer.isBuffer(message.r.id) &&
-        message.r.id.length === this.#hashLength
+        message.r.id.length === this.#hashLength &&
+        validId(message.r.id, node.host || node.address!)
       ) {
         this.#debug('found node %s (target: %s)', message.r.id, target)
         table.add({
@@ -918,28 +1114,11 @@ function createGetResponse(
 function decodePeers(buf: Buffer[]): Array<{ host: string; port: number }> {
   const peers: Array<{ host: string; port: number }> = []
 
-  try {
-    for (let i = 0; i < buf.length; i++) {
-      const peerBuf = buf[i]
-      if (!peerBuf) continue
-      const port = peerBuf.readUInt16BE(4)
-      if (!port) continue
-      peers.push({
-        host: parseIp(peerBuf, 0),
-        port,
-      })
-    }
-  } catch {
-    // Ignore malformed compact peers.
+  for (const value of buf) {
+    const peer = decodePeer(value)
+    if (peer) peers.push(peer)
   }
-
   return peers
-}
-
-function encodeSigData(msg: Pick<TableValue, 'seq' | 'v' | 'salt'>): Buffer {
-  const ref: Pick<TableValue, 'seq' | 'v' | 'salt'> = { seq: msg.seq || 0, v: msg.v }
-  if (msg.salt) ref.salt = msg.salt
-  return bencode.encode(ref).slice(1, -1) as Buffer
 }
 
 function toNode(node: KRpcNode): { host: string; port: number } {
@@ -962,6 +1141,10 @@ export interface DHTNode {
 }
 
 export interface DHTOptions {
+  /** BEP 32. Defaults to dual stack when IPv6 is available. */
+  family?: 4 | 6 | 'dual'
+  /** Local IP to use when listen() is called without an explicit address. */
+  bindAddress?: string
   /** BEP 43 lookup-only mode. */
   readOnly?: boolean
   bootstrap?: boolean | string | string[]
@@ -990,7 +1173,8 @@ export interface DHTPeer {
 }
 
 export interface PutOptions {
-  v: Buffer | string
+  topic?: boolean
+  v: DhtValue | string
   k?: Buffer
   seq?: number
   sign?: (data: Buffer) => Buffer
@@ -1006,7 +1190,7 @@ export interface GetOptions {
 }
 
 export interface GetValue {
-  v: Buffer
+  v: DhtValue
   id?: Buffer
   k?: Buffer
   sig?: Buffer

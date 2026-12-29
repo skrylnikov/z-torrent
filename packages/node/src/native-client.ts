@@ -7,19 +7,16 @@ import { setImmediate } from 'node:timers/promises'
 
 import type { TorrentOpts } from '@z-torrent/core'
 
+import { updateValue, updateMagnet, type DhtPublication } from './dht/publication.js'
+import { DhtPublisher } from './dht/publisher.js'
+import { pinnedRevision, UpdateSubscriptions } from './dht/subscriptions.js'
+import { NativeTopics, type NativeItemEvent } from './native-topics.js'
+import type { DhtSample } from './dht/index.js'
 import type { SeedOpts, ZTorrentNodeOpts } from './index.js'
 import { NativeSession } from './native-session.js'
 import { NativeTorrent, type Summary } from './native-torrent.js'
 
-export interface DhtPublication {
-  /** Hexadecimal Ed25519 public key and optional hexadecimal salt. */
-  key: string
-  salt?: string
-  seq: number
-  cas?: number
-  /** Sign the exact BEP 44 payload outside the native session. */
-  sign: (data: Uint8Array) => Uint8Array | Promise<Uint8Array>
-}
+export type { DhtPublication } from './dht/publication.js'
 
 export interface NativeOptions {
   root?: string
@@ -38,7 +35,9 @@ export interface NativeOptions {
   http_origin?: string
   tcp_encryption?: 'off' | 'preferred' | 'required'
   ipv4_only?: boolean
+  dht_bind?: string[]
   dht_read_only?: boolean
+  tracker_dns_preferences?: boolean
   bootstrap?: string[]
   session_peer_limit?: number
   upload_slots?: number
@@ -66,6 +65,8 @@ function hashes(uri: string): string[] {
 /** Rust implementation of the Node client surface. */
 export class NativeClient extends EventEmitter {
   readonly engine = 'rust'
+  readonly #topics: NativeTopics | null
+  readonly dht: Pick<NativeTopics, 'readOnly' | 'subscribeItem' | 'subscribeTopic'> | null
   readonly torrents: NativeTorrent[] = []
   torrentPort = 0
   ready = false
@@ -89,6 +90,20 @@ export class NativeClient extends EventEmitter {
   constructor(options: NativeClientOptions = {}) {
     super()
     this.#ram = options.native?.ram_bytes !== undefined
+    this.#topics =
+      options.dht === false
+        ? null
+        : new NativeTopics(
+            async () => {
+              await this.#open
+              return this.session
+            },
+            (error) => {
+              if (!this.destroyed) this.emit('warning', error)
+            },
+            options.native?.dht_read_only === true
+          )
+    this.dht = this.#topics
     this.#open = this.#start(options)
     void this.#open.catch((error: unknown) => {
       if (!this.destroyed) this.emit('error', error)
@@ -106,7 +121,8 @@ export class NativeClient extends EventEmitter {
       opts.blocklist ||
       opts.peerId ||
       opts.nodeId ||
-      typeof opts.tracker === 'object' ||
+      (typeof opts.tracker === 'object' &&
+        Object.keys(opts.tracker).some((key) => key !== 'dnsPreferences')) ||
       typeof opts.dht === 'object'
     )
       throw new Error('Unsupported JS-specific network options on Rust client')
@@ -116,13 +132,16 @@ export class NativeClient extends EventEmitter {
     this.#root = root ? resolve(root) : await mkdtemp(join(tmpdir(), 'zt-node-'))
     if (!root) this.#temporary = this.#root
     try {
+      const host = opts.tcpHost ?? '0.0.0.0'
       this.#session = await NativeSession.open(
         {
           root: this.#root,
-          listen: (opts.tcpHost ?? '0.0.0.0') + ':' + (opts.torrentPort ?? 0),
+          listen: `${host.includes(':') && !host.startsWith('[') ? `[${host}]` : host}:${opts.torrentPort ?? 0}`,
           dht: opts.dht,
           dht_port: opts.dhtPort,
-          trackers: opts.tracker,
+          trackers: typeof opts.tracker === 'object' ? true : opts.tracker,
+          tracker_dns_preferences:
+            typeof opts.tracker === 'object' ? opts.tracker.dnsPreferences : undefined,
           local_discovery: opts.lsd,
           ut_pex: opts.utPex,
           utp: opts.utp,
@@ -201,7 +220,7 @@ export class NativeClient extends EventEmitter {
   }
 
   #schedule(): void {
-    if (this.destroyed || !this.torrents.some((t) => t.ready)) return
+    if (this.destroyed || (!this.#topics?.active && !this.torrents.some((t) => t.ready))) return
     if (this.#syncing) {
       this.#dirty = true
       return
@@ -225,18 +244,22 @@ export class NativeClient extends EventEmitter {
       torrents?: Pick<Summary, 'id' | 'stats'>[]
       cursor: number
       lost: number
-      events: Array<{ id: number; type: string; addr?: string }>
+      events: Array<{ id: number; type: string; addr?: string } | NativeItemEvent>
     }>({ op: 'events', after: this.#cursor, limit: 512, include_stats: this.#eventStats })
     if (this.destroyed) return
     this.#cursor = page.cursor
     const jobs = new Map(this.torrents.map((t) => [t.id, t]))
     if (page.lost) this.emit('warning', new Error('Missed ' + page.lost + ' native events'))
     for (const event of page.events) {
+      if ('item' in event) {
+        this.#topics?.receive(event)
+        continue
+      }
       const t = jobs.get(event.id)
       this.emit('nativeEvent', event)
       if (event.type === 'peer_connected') t?.emit('peer', event.addr)
     }
-    if (this.destroyed) return
+    if (this.destroyed || !jobs.size) return
     // Older native libraries return only the event journal.
     const list = page.torrents ?? (await this.session.call<Summary[]>({ op: 'list' }))
     if (this.destroyed) return
@@ -356,17 +379,7 @@ export class NativeClient extends EventEmitter {
 
   seed(
     input: string | Uint8Array,
-    opts:
-      | (SeedOpts & {
-          feed?: {
-            items: string[]
-            archive?: boolean
-            archive_next?: string
-            prev?: string
-            source?: string
-          }
-        })
-      | Callback = {},
+    opts: SeedOpts | Callback = {},
     callback?: Callback
   ): NativeTorrent {
     const options = typeof opts === 'function' ? {} : opts
@@ -422,45 +435,32 @@ export class NativeClient extends EventEmitter {
     return this.session.call({ op: 'dht_get', hash, salt })
   }
 
-  /** Publish one complete bencoded value, optionally signing it as a mutable item. */
-  async dhtPut(
-    value: Uint8Array,
-    publication?: DhtPublication
-  ): Promise<{ hash: string; stored: number }> {
-    await this.#open
-    if (!publication) return this.session.call({ op: 'dht_put' }, value)
-    const { key, salt = '', seq, cas, sign } = publication
-    if (!/^[a-f0-9]{64}$/i.test(key) || !/^(?:[a-f0-9]{2}){0,64}$/i.test(salt))
-      throw new Error('Invalid public key or salt')
-    if (
-      !Number.isSafeInteger(seq) ||
-      seq < 0 ||
-      (cas !== undefined && (!Number.isSafeInteger(cas) || cas < 0))
-    )
-      throw new Error('Invalid sequence or CAS')
-    if (value.length > 1000) throw new Error('Value too large')
-    const bytes = Buffer.from(value)
-    const prefix = salt ? [Buffer.from(`4:salt${salt.length / 2}:`), Buffer.from(salt, 'hex')] : []
-    const sig = Buffer.from(
-      await sign(Buffer.concat([...prefix, Buffer.from(`3:seqi${seq}e1:v`), bytes]))
-    ).toString('hex')
-    return this.session.call({ op: 'dht_put', key, salt, seq, sig, cas }, bytes)
-  }
+  readonly #publisher = new DhtPublisher(
+    async ({ bytes, signed, topic }, cas) => {
+      await this.#open
+      const result = await this.session.call<{ stored: number }>(
+        { op: 'dht_put', ...signed, cas, ...(topic && { topic }) },
+        bytes
+      )
+      return result.stored
+    },
+    (hash, salt) => this.dhtGet(hash, salt),
+    (error) => this.emit('warning', error)
+  )
+
+  /** Publish a complete bencoded BEP 44 value, optionally refreshing it hourly. */
+  readonly dhtPut = this.#publisher.put
+
+  /** Stop hourly refreshes by the DHT target returned from dhtPut or publishUpdate. */
+  readonly stopRepublishing = this.#publisher.stop
 
   /** Publish a signed BEP 46 pointer to a 20-byte swarm ID. */
   async publishUpdate(
     hash: string,
     publication: DhtPublication
   ): Promise<{ hash: string; stored: number; magnet: string }> {
-    if (!/^[a-f0-9]{40}$/i.test(hash)) throw new Error('Expected a 20-byte info hash')
-    const value = Buffer.concat([
-      Buffer.from('d2:ih20:'),
-      Buffer.from(hash, 'hex'),
-      Buffer.from('e'),
-    ])
-    const result = await this.dhtPut(value, publication)
-    const magnet =
-      'magnet:?xs=urn:btpk:' + publication.key + (publication.salt ? '&s=' + publication.salt : '')
+    const result = await this.dhtPut(updateValue(hash), publication)
+    const magnet = updateMagnet(publication)
     return { ...result, magnet }
   }
 
@@ -468,6 +468,26 @@ export class NativeClient extends EventEmitter {
   async resolveUpdate(magnet: string): Promise<{ hash: string; seq: number; magnet: string }> {
     await this.#open
     return this.session.call({ op: 'resolve_update', magnet })
+  }
+
+  readonly #subscriptions = new UpdateSubscriptions(this, (magnet, source, push) => {
+    if (!this.dht || this.dht.readOnly) return
+    return this.dht.subscribeTopic(
+      Buffer.from(source.key, 'hex'),
+      Buffer.from(source.salt, 'hex'),
+      (hash, seq) => {
+        push(pinnedRevision(magnet, hash, seq))
+      }
+    )
+  })
+
+  /** Report the current BEP 46 revision and subsequent advances. Returns an unsubscribe function. */
+  readonly subscribeUpdate = this.#subscriptions.subscribe
+
+  /** Sample one BEP 51 node. A missing or unsupported reply returns null. */
+  async dhtSample(addr: string, target?: string): Promise<DhtSample | null> {
+    await this.#open
+    return this.session.call({ op: 'dht_sample', addr, target })
   }
 
   /** BEP 33 estimates, or null when no node supplied valid filters. */
@@ -555,6 +575,9 @@ export class NativeClient extends EventEmitter {
     this.destroyed = true
     this.listening = false
     this.#address = undefined
+    this.#topics?.close()
+    this.#publisher.close()
+    this.#subscriptions.close()
     clearTimeout(this.#rateExpiry)
     for (const t of this.torrents.slice()) this.#detach(t)
     const close = async (): Promise<void> => {

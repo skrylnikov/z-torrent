@@ -1,6 +1,21 @@
 use super::*;
 
 impl Native {
+    pub(super) async fn dht_sample(
+        &self,
+        addr: SocketAddr,
+        target: Option<[u8; 20]>,
+    ) -> Result<Option<z_torrent_dht::DhtSample>> {
+        self.ensure_open()?;
+        let node = self
+            .dht
+            .iter()
+            .find(|node| node.supports(addr))
+            .context("no DHT socket for this address")?;
+        node.sample_infohashes(addr, target.unwrap_or_else(rand::random))
+            .await
+    }
+
     pub async fn execute(self: &Arc<Self>, cmd: Command, data: &[u8]) -> Result<Vec<u8>> {
         let value = match cmd {
             Command::Events {
@@ -71,9 +86,10 @@ impl Native {
                 json!({"changed":changed})
             }
             Command::Info => {
-                let dht = self.dht.as_ref().map(
-                    |d| json!({"addr":d.listen_addr(),"stats":d.stats(),"read_only":d.read_only()}),
-                );
+                let dht=self.dht.first().map(|d|{
+                    let sockets:Vec<_>=self.dht.iter().map(|node|json!({"addr":node.listen_addr(),"stats":node.stats()})).collect();
+                    json!({"addr":d.listen_addr(),"stats":sockets[0]["stats"],"read_only":d.read_only(),"sockets":sockets})
+                });
                 let info = json!({"engine":"native","peer_limit":self.peer_limit,"session_peer_limit":self.session_peer_limit,
                     "peer_slots_used":self.session_peer_limit-self.peer_slots.available_permits(),"event_stats":true,"storage":self.backend.info(),"read_ahead_bytes":self.read_ahead,"playback_bps":self.playback_bps,"rebuffer_ms":self.rebuffer_ms,"fast_resume":self.fast_resume,"memory":self.memory.stats(),"tcp_encryption":self.encryption,"upload_slots":self.upload_slots,"super_seed":self.super_seed,"webrtc":self.webrtc_backend().is_some(),"webrtc_backend":self.webrtc_backend(),"ut_pex":self.pex,
                     "web_seeds":self.web.is_some(),"http_base":self.http.as_ref().map(|h|&h.base),"listen":self.listen,"announce_port":self.announce,"nat_pmp":self.mapping.as_ref().map(|m|m.status()),"dht":dht,
@@ -104,7 +120,20 @@ impl Native {
                     .map(update::as_json)
                     .unwrap_or(Value::Null)
             }
+            Command::DhtSubscribe {
+                subscription,
+                key,
+                salt,
+            } => {
+                self.watch_item(subscription, &key, &salt)?;
+                Value::Null
+            }
+            Command::DhtUnsubscribe { subscription } => {
+                self.item_watches.lock().remove(&subscription);
+                Value::Null
+            }
             Command::DhtPut {
+                topic,
                 key,
                 salt,
                 seq,
@@ -112,10 +141,13 @@ impl Native {
                 cas,
             } => {
                 let item = update::from_payload(data, key, salt, seq, sig)?;
-                let stored = self.publish(&item, cas).await?;
+                let stored = self.publish(&item, cas, topic).await?;
                 json!({"hash":hex::encode(item.target()),"stored":stored})
             }
             Command::ResolveUpdate { magnet } => json!(self.resolve_update(&magnet).await?),
+            Command::DhtSample { addr, target } => {
+                json!(self.dht_sample(addr, target.map(|v| v.0.0)).await?)
+            }
             Command::DhtScrape { hash } => json!(self.dht_scrape(hash.0).await?),
             Command::TrackerScrape { announce, hashes } => {
                 let hashes: Vec<_> = hashes.into_iter().map(|h| h.0).collect();
@@ -123,13 +155,10 @@ impl Native {
             }
             Command::Discover { hash } => {
                 self.check_public_hash(hash.0)?;
-                let mut stream = self
-                    .dht
-                    .as_ref()
-                    .context("DHT disabled")?
-                    .get_peers(hash.0, None);
+                self.dht_node()?;
+                let mut stream = self.dht_peers(hash.0, None);
                 let mut peers = HashSet::from([stream.next().await.context("DHT stopped")?]);
-                let _ = timeout(Duration::from_millis(250), async {
+                let _ = timeout(Duration::from_millis(250 * self.dht.len() as u64), async {
                     while peers.len() < 64 {
                         let Some(p) = stream.next().await else { break };
                         peers.insert(p);

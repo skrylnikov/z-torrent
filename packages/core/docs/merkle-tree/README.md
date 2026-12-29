@@ -2,7 +2,7 @@
 
 [BEP 52](http://www.bittorrent.org/beps/bep_0052.html) BitTorrent v2 **merkle hash trees** (SHA-256, 16 KiB leaf blocks). Used by [@z-torrent/node/create](https://www.npmjs.com/package/@z-torrent/node) and [@z-torrent/core](https://www.npmjs.com/package/@z-torrent/core) for v2 / hybrid torrents.
 
-**Node.js 24+** (uses `node:crypto`).
+These helpers use `@noble/hashes` and work in the JS engine on Node.js and in browsers. BEP 52 trees and piece layers are distinct from the unsupported legacy BEP 30 format. See [hash exchange](../protocol/README.md#hash-exchange-and-piece-availability).
 
 ## Install
 

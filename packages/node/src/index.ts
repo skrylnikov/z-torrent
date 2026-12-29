@@ -1,4 +1,5 @@
 /* global FileList */
+import { createHash } from 'node:crypto'
 import { realpath } from 'node:fs/promises'
 import path from 'node:path'
 import type { Readable } from 'node:stream'
@@ -12,6 +13,7 @@ import {
   type ZTorrentCoreOpts,
   type TorrentOpts,
 } from '@z-torrent/core'
+import { parseUpdateSource } from '@z-torrent/core/parse'
 
 import {
   createTorrent,
@@ -19,6 +21,11 @@ import {
   type CreateTorrentOptions,
   type FileItem,
 } from './create/index.js'
+import type { DHT, DhtSample, DhtScrape, GetValue } from './dht/index.js'
+import { decodeValue, encodeSigData } from './dht/codec.js'
+import { updateValue, updateMagnet, verifyItem, type DhtPublication } from './dht/publication.js'
+import { DhtPublisher } from './dht/publisher.js'
+import { pinnedRevision, UpdateSubscriptions } from './dht/subscriptions.js'
 import type { TorrentClient } from './shared-client.js'
 import { NativeClient, type NativeOptions } from './native-client.js'
 import { createNodePlatformAdapter } from './platform.js'
@@ -45,10 +52,155 @@ export type SeedOpts = TorrentOpts &
 type ParseInputInput = Parameters<typeof parseInput>[0]
 
 export class ZTorrent extends ZTorrentCore {
+  declare dht: DHT | null
   readonly engine = 'js' as const
   static readonly WEBRTC_SUPPORT: boolean = WEBRTC_SUPPORT
   static readonly UTP_SUPPORT: boolean = ConnPool.UTP_SUPPORT
   static readonly VERSION: string = VERSION
+
+  readonly #updates = new Map<string, { seq: number; hash: string }>()
+
+  readonly #publisher = new DhtPublisher(
+    ({ bytes, signed, topic }, cas) => {
+      const dht = this.dht
+      if (!dht) throw new Error('DHT disabled')
+      const v = decodeValue(bytes)
+      if ('ih' in v) this.#checkPublic(v.ih.toString('hex'))
+      return new Promise<number>((resolve, reject) => {
+        dht.put(
+          {
+            v,
+            ...((topic || 'ih' in v) && { topic: true }),
+            ...(signed && {
+              k: Buffer.from(signed.key, 'hex'),
+              seq: signed.seq,
+              sig: Buffer.from(signed.sig, 'hex'),
+              ...(signed.salt && { salt: Buffer.from(signed.salt, 'hex') }),
+              ...(cas !== undefined && { cas }),
+            }),
+          },
+          (err, target, stored) => {
+            if (err || !target || !stored) return reject(err ?? new Error('Update was not stored'))
+            resolve(stored)
+          }
+        )
+      })
+    },
+    async (hash, salt) => {
+      const item = await this.#lookupItem(hash, Buffer.from(salt, 'hex'))
+      if (!item?.sig || item.seq === undefined) return null
+      return { seq: item.seq, sig: item.sig.toString('hex') }
+    },
+    (error) => this.emit('warning', error)
+  )
+
+  #lookupItem(target: string, salt: Buffer): Promise<GetValue | null> {
+    const dht = this.dht
+    if (!dht) throw new Error('DHT disabled')
+    const options = { cache: false, verify: verifyItem, ...(salt.length ? { salt } : {}) }
+    return new Promise((resolve, reject) =>
+      dht.get(target, options, (err, value) => (err ? reject(err) : resolve(value)))
+    )
+  }
+
+  /** Publish a complete bencoded BEP 44 value, optionally refreshing it hourly. */
+  readonly dhtPut = this.#publisher.put
+
+  /** Stop hourly refreshes by the DHT target returned from dhtPut or publishUpdate. */
+  readonly stopRepublishing = this.#publisher.stop
+
+  /** Publish a signed BEP 46 pointer to a public torrent. */
+  async publishUpdate(
+    hash: string,
+    publication: DhtPublication
+  ): Promise<{ hash: string; stored: number; magnet: string }> {
+    if (!this.dht) throw new Error('DHT disabled')
+    if (this.dht.readOnly) throw new Error('Cannot publish on a read-only DHT')
+    this.#checkPublic(hash)
+    const magnet = updateMagnet(publication)
+    const result = await this.dhtPut(updateValue(hash), publication)
+    return { ...result, magnet }
+  }
+
+  /** Resolve one signed BEP 46 revision without changing existing jobs. */
+  async resolveUpdate(magnet: string): Promise<{ hash: string; seq: number; magnet: string }> {
+    const source = parseUpdateSource(magnet)
+    if (!source) throw new Error('Missing BEP 46 source')
+    const key = Buffer.from(source.key, 'hex')
+    const salt = Buffer.from(source.salt, 'hex')
+    const target = createHash('sha1').update(key).update(salt).digest('hex')
+    const item = await this.#lookupItem(target, salt)
+    if (
+      !item?.k?.equals(key) ||
+      !item.sig ||
+      item.seq === undefined ||
+      item.seq < 0 ||
+      !('ih' in item.v) ||
+      !verifyItem(
+        item.sig,
+        encodeSigData({ v: item.v, seq: item.seq, ...(salt.length ? { salt } : {}) }),
+        key
+      )
+    )
+      throw new Error('No verified BEP 46 update found')
+    return this.#revision(magnet, target, item.v.ih.toString('hex'), item.seq)
+  }
+
+  #revision(
+    magnet: string,
+    target: string,
+    hash: string,
+    seq: number
+  ): { hash: string; seq: number; magnet: string } {
+    this.#checkPublic(hash)
+    const last = this.#updates.get(target)
+    if (last && (seq < last.seq || (seq === last.seq && hash !== last.hash)))
+      throw new Error('Stale or conflicting update')
+    if (!last && this.#updates.size >= 1024) throw new Error('Update lookup limit reached')
+    this.#updates.set(target, { hash, seq })
+    return pinnedRevision(magnet, hash, seq)
+  }
+
+  readonly #subscriptions = new UpdateSubscriptions(this, (magnet, source, push) => {
+    if (!this.dht || this.dht.readOnly) return
+    const key = Buffer.from(source.key, 'hex')
+    const salt = Buffer.from(source.salt, 'hex')
+    const target = createHash('sha1').update(key).update(salt).digest('hex')
+    return this.dht.subscribeTopic(key, salt, (hash, seq) => {
+      try {
+        push(this.#revision(magnet, target, hash, seq))
+      } catch (error) {
+        this.emit('warning', error)
+      }
+    })
+  })
+
+  /** Report the current BEP 46 revision and subsequent advances. Returns an unsubscribe function. */
+  readonly subscribeUpdate = this.#subscriptions.subscribe
+
+  /** Sample one BEP 51 node. A missing or unsupported reply returns null. */
+  async dhtSample(addr: string, target?: string): Promise<DhtSample | null> {
+    if (!this.dht) throw new Error('DHT disabled')
+    return this.dht.sampleInfohashes(addr, target)
+  }
+
+  /** BEP 33 estimates for a public swarm, or null without usable responses. */
+  async dhtScrape(hash: string): Promise<DhtScrape | null> {
+    if (!this.dht) throw new Error('DHT disabled')
+    this.#checkPublic(hash)
+    return this.dht.scrape(hash)
+  }
+
+  #isPrivate(hash: string): boolean {
+    const target = hash.toLowerCase().slice(0, 40)
+    return this.torrents.some(
+      (t) => t.private && (t.infoHash === target || t.infoHashV2?.slice(0, 40) === target)
+    )
+  }
+
+  #checkPublic(hash: string): void {
+    if (this.#isPrivate(hash)) throw new Error('Cannot use a private torrent via DHT')
+  }
 
   constructor(opts: ZTorrentNodeOpts = {}) {
     const platform = createNodePlatformAdapter(opts.tcpHost)
@@ -56,6 +208,15 @@ export class ZTorrent extends ZTorrentCore {
       ...opts,
       platform,
     })
+    if (this.dht) {
+      this.dht.allowTopicUpdate = (target, hash, seq) => {
+        const last = this.#updates.get(target)
+        return (
+          (!last || seq > last.seq || (seq === last.seq && hash === last.hash)) &&
+          !this.#isPrivate(hash)
+        )
+      }
+    }
     if (opts.utp && !this.utp) {
       queueMicrotask(() =>
         this.emit('warning', new Error('uTP unavailable. Check utp-native support or use TCP.'))
@@ -69,6 +230,12 @@ export class ZTorrent extends ZTorrentCore {
         )
       )
     }
+  }
+
+  override shutdownWithError(err: Error | null, cb?: () => void): void {
+    this.#publisher.close()
+    this.#subscriptions.close()
+    super.shutdownWithError(err, cb)
   }
 
   override createServer(options: NodeServerOptions = {}): NodeServer {
@@ -117,7 +284,7 @@ export class ZTorrent extends ZTorrentCore {
       if (this.dht && !torrent.private) {
         tasks.push(new Promise<void>((resolve) => torrent.once('dhtAnnounce', () => resolve())))
       }
-      if (!isFilePath && !opts.preloadedStore) {
+      if ((!isFilePath || (opts.feed && opts.store)) && !opts.preloadedStore) {
         if (!opts.streams) return torrent.destroyWithError(new Error('Missing seed streams'))
         tasks.push(torrent.load(opts.streams))
       }
@@ -182,9 +349,14 @@ export class ZTorrent extends ZTorrentCore {
           } else {
             if (typeof input === 'string' && !opts.store && !opts.preloadedStore) {
               try {
-                const seedPaths = await Promise.all(
-                  files.map((file) => realpath(single ? input : path.join(input, ...file.path!)))
-                )
+                const feedRoot = opts.feed ? await realpath(input) : undefined
+                const seedPaths = feedRoot
+                  ? files.map((file) => path.join(feedRoot, ...file.path!))
+                  : await Promise.all(
+                      files.map((file) =>
+                        realpath(single ? input : path.join(input, ...file.path!))
+                      )
+                    )
                 torrent.storeOpts = { ...torrent.storeOpts, seedPaths }
               } catch (error) {
                 return fail(error)

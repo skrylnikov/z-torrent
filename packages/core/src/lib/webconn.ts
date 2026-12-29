@@ -13,6 +13,23 @@ const debug = debugFactory('@z-torrent/core:webconn')
 const SOCKET_TIMEOUT = 60000
 const RETRY_DELAY = 10000
 
+async function readSeedBody(response: Response, limit: number): Promise<Uint8Array> {
+  const reader = response.body?.getReader()
+  if (!reader) throw new Error('Empty HTTP seed response')
+  const data = new Uint8Array(limit)
+  let size = 0
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) return data.subarray(0, size)
+    if (size + value.length > limit) {
+      await reader.cancel()
+      throw new Error('Oversized HTTP seed response')
+    }
+    data.set(value, size)
+    size += value.length
+  }
+}
+
 export interface FileWireForWebConn {
   path: string
   offset: number
@@ -29,19 +46,29 @@ export class WebConn extends Wire {
         pieceLength: number
         files: FileWireForWebConn[]
       })
+  readonly #pieceHash: string | undefined
+  #retry: ReturnType<typeof setTimeout> | undefined
+  #delay = RETRY_DELAY
+  #abort = new AbortController()
   declare lt_donthave: LtDontHave
 
   constructor(
     url: string,
-    torrent: TorrentWire & { path: string | null; pieceLength: number; files: FileWireForWebConn[] }
+    torrent: TorrentWire & {
+      path: string | null
+      pieceLength: number
+      files: FileWireForWebConn[]
+    },
+    pieceHash?: string
   ) {
     super()
 
     this.url = url
-    this.connId = url
+    this.connId = pieceHash ? 'bep17:' + url : url
+    this.#pieceHash = pieceHash?.replace(/../g, '%$&')
     this._torrent = torrent
 
-    this._init(url)
+    this._init(this.connId)
   }
 
   private _init(url: string): void {
@@ -86,7 +113,7 @@ export class WebConn extends Wire {
     this.on('request', (pieceIndex, offset, length, callback) => {
       debug('request pieceIndex=%d offset=%d length=%d', pieceIndex, offset, length)
       this.httpRequest(pieceIndex, offset, length, (err, data) => {
-        if (err) {
+        if (err && !this.#pieceHash) {
           this.lt_donthave.donthave(pieceIndex)
 
           const retryTimeout = setTimeout(() => {
@@ -113,6 +140,49 @@ export class WebConn extends Wire {
   ): Promise<void> {
     cb = once(cb) as typeof cb
     if (!this._torrent) return cb(new Error('Web seed is destroyed'))
+    if (this.#pieceHash) {
+      if (this.#retry) return cb(new Error('HTTP seed is busy'))
+      const size =
+        pieceIndex === this._torrent.pieces.length - 1
+          ? this._torrent.lastPieceLength
+          : this._torrent.pieceLength
+      const url = new URL(this.url)
+      url.search += (url.search ? '&' : '') + `info_hash=${this.#pieceHash}&piece=${pieceIndex}`
+      if (offset || length !== size) url.search += `&ranges=${offset}-${offset + length - 1}`
+      let delay = this.#delay
+      let data: Uint8Array
+      try {
+        const response = await fetch(url, {
+          cache: 'no-store',
+          redirect: 'error',
+          signal: AbortSignal.any([this.#abort.signal, AbortSignal.timeout(SOCKET_TIMEOUT)]),
+        })
+        if (response.status === 503) {
+          const seconds = new TextDecoder().decode(await readSeedBody(response, 32)).trim()
+          if (/^\d+$/.test(seconds))
+            delay = Math.min(2147483647, Math.max(1, Number(seconds)) * 1000)
+        } else if (response.status !== 200) {
+          await response.body?.cancel()
+        }
+        if (response.status !== 200)
+          throw new Error(`Unexpected HTTP seed status ${response.status}`)
+        data = await readSeedBody(response, length)
+        if (data.length !== length) throw new Error('Unexpected HTTP seed length')
+        this.#delay = RETRY_DELAY
+      } catch (error) {
+        if (!this.destroyed && !this.#retry) {
+          this.choke()
+          this.#delay = Math.min(this.#delay * 2, 300000)
+          this.#retry = setTimeout(() => {
+            this.#retry = undefined
+            if (!this.destroyed) this.unchoke()
+          }, delay)
+          this.#retry.unref?.()
+        }
+        return cb(error as Error)
+      }
+      return cb(null, data)
+    }
     const pieceOffset = pieceIndex * this._torrent.pieceLength
     const rangeStart = pieceOffset + offset
     const rangeEnd = rangeStart + length - 1
@@ -140,7 +210,8 @@ export class WebConn extends Wire {
       ]
     } else {
       const requestedFiles = files.filter(
-        (file) => file.offset <= rangeEnd && file.offset + file.length > rangeStart
+        (file) =>
+          file.length > 0 && file.offset <= rangeEnd && file.offset + file.length > rangeStart
       )
       if (requestedFiles.length < 1) {
         return cb(new Error('Could not find file corresponding to web seed range request'))
@@ -204,6 +275,8 @@ export class WebConn extends Wire {
   }
 
   override destroy(): this {
+    clearTimeout(this.#retry)
+    this.#abort.abort()
     super.destroy()
     this._torrent = null
     return this

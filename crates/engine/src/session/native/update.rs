@@ -78,6 +78,15 @@ impl Source {
         client.dht_node()?.get_item(target, &self.salt).await
     }
     pub(super) fn accept(&self, client: &Native, uri: &str, item: &Item) -> Result<TorrentUpdate> {
+        let (hash, seq) = self.revision(client, item)?;
+        Ok(TorrentUpdate {
+            seq,
+            magnet: Self::pinned(uri, &hash)?,
+            hash,
+        })
+    }
+
+    fn revision(&self, client: &Native, item: &Item) -> Result<(String, u64)> {
         let target = self.target();
         let auth = item
             .signature()
@@ -97,12 +106,7 @@ impl Source {
             }
             versions.insert(target, (auth.seq, hash));
         }
-        let hash = hash.as_string();
-        Ok(TorrentUpdate {
-            seq: auth.seq,
-            magnet: Self::pinned(uri, &hash)?,
-            hash,
-        })
+        Ok((hash.as_string(), auth.seq))
     }
 }
 
@@ -115,16 +119,78 @@ pub(super) fn update_hash(item: &Item) -> Option<Id20> {
 impl Native {
     pub(super) fn dht_node(&self) -> Result<&Dht> {
         self.ensure_open()?;
-        self.dht.as_deref().context("DHT disabled")
+        self.dht.first().map(Arc::as_ref).context("DHT disabled")
     }
-    pub(super) async fn publish(&self, item: &Item, cas: Option<u64>) -> Result<usize> {
+    pub(super) fn watch_item(
+        self: &Arc<Self>,
+        subscription: u64,
+        key: &str,
+        salt: &str,
+    ) -> Result<()> {
+        self.ensure_open()?;
+        ensure!(salt.len() <= 128, "invalid topic salt");
+        let mut public = [0; 32];
+        hex::decode_to_slice(key, &mut public)?;
+        let source = Source {
+            key: public,
+            salt: hex::decode(salt)?,
+        };
+        let mut watches = self.item_watches.lock();
+        ensure!(
+            watches.len() < 256 && !watches.contains_key(&subscription),
+            "duplicate subscription or topic limit reached"
+        );
+        let mut changes = self
+            .dht
+            .first()
+            .context("DHT disabled")?
+            .subscribe_key(public, source.salt.clone())?;
+        let cancel = self.cancel.child_token();
+        watches.insert(subscription, cancel.clone().drop_guard());
+        let client = Arc::downgrade(self);
+        tokio::spawn(async move {
+            loop {
+                let current = changes.borrow_and_update().clone();
+                if let Some(item) = current {
+                    let Some(client) = client.upgrade() else {
+                        return;
+                    };
+                    let pointer = item.value().len() == 29 && item.value().starts_with(b"d2:ih20:");
+                    let update = pointer.then(|| source.revision(&client, &item)).transpose();
+                    if let Ok(revision) = update {
+                        client.events.push(
+                            0,
+                            "dht_item",
+                            json!({"subscription":subscription, "item":as_json(item), "update":revision.map(|(hash,_)|hash)}),
+                        );
+                    }
+                }
+                tokio::select! {
+                    _=cancel.cancelled()=>break,
+                    changed=changes.changed()=>if changed.is_err(){break}
+                }
+            }
+        });
+        Ok(())
+    }
+
+    pub(super) async fn publish(
+        &self,
+        item: &Item,
+        cas: Option<u64>,
+        topic: bool,
+    ) -> Result<usize> {
+        ensure!(
+            !topic || item.signature().is_some(),
+            "topic requires a signed item"
+        );
         if let Some(hash) = update_hash(item) {
             self.check_public_hash(hash)?;
         }
         let stored = self.dht_node()?.put_item(item, cas).await?;
         if item.signature().is_some()
-            && update_hash(item).is_some()
-            && let Some(dht) = &self.dht
+            && (topic || update_hash(item).is_some())
+            && let Some(dht) = self.dht.first()
             && let Ok(topic) = dht.subscribe_topic(item.clone())
         {
             // A one-shot publisher stays reachable through the bootstrap round.

@@ -1,5 +1,27 @@
 mod queue;
 use super::*;
+pub(super) async fn catalog(
+    State(client): Session,
+    query: String,
+) -> Result<Json<Vec<ztorrent_rust::CatalogEntry>>, Failure> {
+    client
+        .search_catalog(query)
+        .await
+        .map(Json)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+pub(super) async fn catalog_view(
+    State(client): Session,
+    query: String,
+) -> Result<Json<ztorrent_rust::CatalogView>, Failure> {
+    client
+        .catalog_view(query)
+        .await
+        .map(Json)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
 pub(super) async fn list(
     State(client): Session,
     axum::Extension(config): axum::Extension<Arc<Config>>,
@@ -30,6 +52,14 @@ pub(super) async fn add(
     body: Bytes,
 ) -> Result<StatusCode, Failure> {
     let result = match kind.as_str() {
+        "rss" => {
+            let url = std::str::from_utf8(&body).unwrap_or_default().trim();
+            client
+                .subscribe_rss(url)
+                .await
+                .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
+            return Ok(StatusCode::CREATED);
+        }
         "file" => client.add(body.as_ref()).await,
         "magnet" => {
             let uri = std::str::from_utf8(&body).unwrap_or_default().trim();
@@ -79,6 +109,7 @@ pub(super) async fn change(
 ) -> Result<StatusCode, Failure> {
     let torrent = inspect::find(&client, &id)?;
     match action.as_str() {
+        "follow" => client.follow_updates(torrent.session_id()).await,
         "pause" => torrent.pause().await,
         "resume" => torrent.resume().await,
         "remove" => torrent.remove().await,

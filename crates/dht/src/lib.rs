@@ -3,6 +3,8 @@ pub mod bencode;
 mod identity;
 pub mod item;
 mod routing;
+mod sample;
+pub use sample::{DhtSample, SampleNode};
 mod scrape;
 pub use scrape::DhtScrape;
 #[cfg(test)]
@@ -48,6 +50,7 @@ pub struct Stats {
 
 type Key = (SocketAddr, [u8; 8], Option<Id20>);
 pub struct Dht {
+    samples: Mutex<HashMap<SocketAddr, Option<Instant>>>,
     topics: Mutex<HashMap<Id20, std::sync::Weak<topic::Topic>>>,
     socket: UdpSocket,
     votes: Mutex<[identity::Votes; 2]>,
@@ -87,6 +90,23 @@ impl Dht {
         path: Option<PathBuf>,
         cancel: CancellationToken,
     ) -> Result<Arc<Self>> {
+        let ip = if v4 {
+            IpAddr::from([0; 4])
+        } else {
+            IpAddr::from([0; 16])
+        };
+        Self::bind_on(ip, port, bootstrap, read_only, path, cancel).await
+    }
+
+    /// Bind one independent BEP 45 node. Use a separate checkpoint path per local IP.
+    pub async fn bind_on(
+        ip: IpAddr,
+        port: Option<u16>,
+        bootstrap: Option<Vec<String>>,
+        read_only: bool,
+        path: Option<PathBuf>,
+        cancel: CancellationToken,
+    ) -> Result<Arc<Self>> {
         let bootstrap =
             bootstrap.unwrap_or_else(|| DHT_BOOTSTRAP.iter().map(|s| s.to_string()).collect());
         let local = !bootstrap.is_empty()
@@ -103,17 +123,16 @@ impl Dht {
         } else {
             None
         };
-        let (state, stored) = saved.unwrap_or_else(|| (State::new(Id20::new(rand::random())), 0));
-        let ip = if v4 {
-            IpAddr::from([0; 4])
-        } else {
-            IpAddr::from([0; 16])
-        };
+        let (mut state, stored) =
+            saved.unwrap_or_else(|| (State::new(Id20::new(rand::random())), 0));
+        if external(ip) {
+            state.table(SocketAddr::new(ip, 0)).rebind(ip);
+        }
         let bind = |port| {
             UdpSocket::bind_udp(
                 SocketAddr::new(ip, port),
                 BindOpts {
-                    request_dualstack: !v4,
+                    request_dualstack: ip.is_ipv6() && ip.is_unspecified(),
                     ..Default::default()
                 },
             )
@@ -123,6 +142,7 @@ impl Dht {
             result => result?,
         };
         let d = Arc::new(Self {
+            samples: Mutex::default(),
             topics: Mutex::default(),
             socket,
             votes: Mutex::default(),
@@ -181,10 +201,21 @@ impl Dht {
     pub fn listen_addr(&self) -> SocketAddr {
         self.socket.bind_addr()
     }
+    /// Whether this socket can send to the remote address family.
+    pub fn supports(&self, addr: SocketAddr) -> bool {
+        self.socket.is_dualstack() || addr.is_ipv4() == self.listen_addr().is_ipv4()
+    }
+
+    fn home_id(&self) -> Id20 {
+        let addr = self.listen_addr();
+        self.state.lock().tables[usize::from(addr.is_ipv6() && !self.socket.is_dualstack())].id
+    }
+
     pub fn stats(&self) -> Stats {
+        let id = self.home_id().as_string();
         let state = self.state.lock();
         Stats {
-            id: state.tables[0].id.as_string(),
+            id,
             outstanding_requests: self.pending.lock().len(),
             routing_table_size: state.tables[0].size,
             routing_table_size_v6: state.tables[1].size,
@@ -291,6 +322,9 @@ impl Dht {
         q: Query<'_>,
         channel: Option<Id20>,
     ) -> Option<Vec<u8>> {
+        if !self.supports(addr) {
+            return None;
+        }
         let _slot = self.slots.acquire().await.ok()?;
         let tid = rand::random::<[u8; 8]>();
         let msg = q.packet(self, addr, &tid, channel);
@@ -314,7 +348,7 @@ impl Dht {
     }
 
     async fn refresh(&self) {
-        let mut target = self.state.lock().tables[0].id;
+        let mut target = self.home_id();
         loop {
             self.walk(target, None, None, false, None, None).await;
             let stats = self.stats();
@@ -385,10 +419,9 @@ impl Dht {
         let mut seen = HashSet::new();
         let mut peers = HashSet::new();
         let mut tokens = Vec::new();
-        let supports = |addr: SocketAddr| addr.is_ipv4() || !self.listen_addr().is_ipv4();
         for table in &self.state.lock().tables {
             for (id, addr) in table.closest(target, false) {
-                if supports(addr) {
+                if self.supports(addr) {
                     candidates.push((distance(id, target), addr))
                 }
             }
@@ -435,7 +468,7 @@ impl Dht {
                         .map(|host| timeout(Duration::from_secs(3), tokio::net::lookup_host(host)));
                     for addrs in futures::future::join_all(hosts).await {
                         if let Ok(Ok(addrs)) = addrs {
-                            for addr in addrs.take(4).filter(|a| supports(*a)) {
+                            for addr in addrs.filter(|a| self.supports(*a)).take(4) {
                                 roots.insert(addr);
                                 candidates.push(([0; 20], addr));
                             }
@@ -471,7 +504,7 @@ impl Dht {
             if let Some(tx) = tx {
                 for raw in strings(&r, b"values") {
                     if let Some(addr) = endpoint(raw, self.local && from.ip().is_loopback())
-                        && supports(addr)
+                        && self.supports(addr)
                         && peers.len() < 64
                         && peers.insert(addr)
                     {
@@ -491,7 +524,7 @@ impl Dht {
                     let node_id = Id20::new(node[..20].try_into().unwrap());
                     if let Some(addr) = endpoint(&node[20..], self.local && from.ip().is_loopback())
                         && node_id != self.node_id(addr)
-                        && supports(addr)
+                        && self.supports(addr)
                         && !seen.contains(&addr)
                     {
                         candidates.push((distance(node_id, target), addr))

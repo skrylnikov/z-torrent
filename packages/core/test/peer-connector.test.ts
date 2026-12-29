@@ -21,6 +21,7 @@ function setup() {
     peer?: Peer
     handshake(hash = 'hash'): Peer {
       if (!this.peer) this.emit('connect')
+      this.peer!.wire!.peerId = 'remote'
       this.peer!.onHandshake(hash, 'remote')
       return this.peer!
     }
@@ -50,20 +51,17 @@ function setup() {
   } as unknown as PeerSwarm
   const addPeer = vi.fn()
   const register = vi.fn()
-  const connector = new PeerConnector(client, addPeer, vi.fn(), register)
-  const dial = (): Peer => {
-    const peer = Peer.createUTPOutgoingPeer(
-      '127.0.0.1:1234',
-      swarm,
-      client.throttleGroups,
-      'manual'
-    )
+  const rendezvous = vi.fn()
+  const connector = new PeerConnector(client, addPeer, vi.fn(), register, rendezvous)
+  const dial = (holepunch = false, addr = '127.0.0.1:1234', capacity = 1): Peer => {
+    const peer = Peer.createUTPOutgoingPeer(addr, swarm, client.throttleGroups, 'manual')
+    peer.holepunch = holepunch
     connector.enqueue(peer)
-    connector.drain(1)
+    connector.drain(capacity)
     return peer
   }
   const types = (): unknown[] => connectPeer.mock.calls.map((call) => call[1])
-  return { dial, connector, register, sockets, types, addPeer, client, connectPeer }
+  return { rendezvous, dial, connector, register, sockets, types, addPeer, client, connectPeer }
 }
 
 test('race ends only after a valid handshake and learns the winning route', () => {
@@ -95,15 +93,41 @@ test('race ends only after a valid handshake and learns the winning route', () =
 })
 
 test('invalid handshake immediately starts the alternate and both failures retry once', () => {
-  const { dial, sockets, types, register, addPeer } = setup()
+  const { dial, sockets, types, register, addPeer, rendezvous } = setup()
   dial()
   sockets[0]!.handshake('wrong')
   expect(types()).toEqual(['tcp', 'utp'])
+  expect(rendezvous).not.toHaveBeenCalled()
   sockets[1]!.emit('error', new Error('failed'))
+  expect(rendezvous).toHaveBeenCalledExactlyOnceWith('127.0.0.1:1234', false)
   sockets[1]!.emit('close')
   vi.advanceTimersByTime(2000)
   expect(register).not.toHaveBeenCalled()
   expect(addPeer).toHaveBeenCalledOnce()
+})
+
+test('BEP 55 CONNECT makes one immediate µTP attempt without TCP fallback or retries', () => {
+  const { dial, sockets, types, addPeer, rendezvous } = setup()
+  dial(true)
+  expect(types()).toEqual(['utp'])
+  sockets[0]!.emit('close')
+  vi.advanceTimersByTime(30000)
+  expect(types()).toEqual(['utp'])
+  expect(rendezvous).not.toHaveBeenCalled()
+  expect(addPeer).not.toHaveBeenCalled()
+})
+
+test.each(['a', 'z'])('simultaneous µTP opens agree on one connection for peer %s', (id) => {
+  const { dial, sockets, register, client } = setup()
+  client.peerId = id
+  const pending = dial(true)
+  const incoming = new Peer(pending.id, 'utpIncoming')
+  incoming.connected = true
+  pending.simultaneous = incoming
+  const outgoing = sockets[0]!.handshake()
+  expect(incoming.destroyed).toBe(id === 'a')
+  expect(outgoing.destroyed).toBe(id === 'z')
+  expect(register).toHaveBeenCalledTimes(id === 'a' ? 1 : 0)
 })
 
 test('reset cancels the old tracker attempts and ignores late connections', () => {
@@ -187,4 +211,18 @@ test('removing a pending peer cancels both sockets and their retry', () => {
   expect(sockets).toHaveLength(2)
   for (const socket of sockets) expect(socket.destroy).toHaveBeenCalledOnce()
   expect(addPeer).not.toHaveBeenCalled()
+})
+
+test('BEP 40 ranks queued peers within a batch without starving earlier arrivals', () => {
+  const { connector, dial, connectPeer } = setup()
+  connector.priority.bind('123.213.32.10', 6881)
+  dial(false, '123.213.32.234:1001', 0)
+  vi.advanceTimersByTime(300)
+  dial(false, '123.213.32.234:1002', 0)
+  dial(false, '98.76.54.32:1003', 0)
+  connector.drain(3)
+  expect(connectPeer.mock.calls.map(([addr]) => (addr as { port: number }).port)).toEqual([
+    1001, 1003, 1002,
+  ])
+  connector.reset()
 })

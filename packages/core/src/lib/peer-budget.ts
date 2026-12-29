@@ -85,8 +85,11 @@ export class PeerPool {
     if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError('Invalid sessionPeerLimit')
   }
 
+  get excess(): number {
+    return Math.max(0, -this.#available())
+  }
   get overCapacity(): boolean {
-    return this.#available() < 0
+    return this.excess > 0
   }
   get free(): number {
     return Math.max(0, this.#available())

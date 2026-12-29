@@ -7,6 +7,8 @@ The final image starts from scratch and includes the stripped server, web assets
 required shared libraries, dynamic loader and CA certificates. It runs without a
 shell or package manager. Use docker compose logs torrent for diagnostics.
 
+See the [Rust column of the protocol matrix](../../packages/node/docs/bep_support.md) for torrent, tracker and DHT support. The [native session reference](../../native/SESSION.md) describes the engine API. Some options, including BEP 34 DNS tracker preferences, are only available to applications that configure the session directly.
+
 ## Docker Compose
 
 Download the Compose file into a dedicated directory. No source checkout is required.
@@ -94,6 +96,26 @@ run `docker compose up -d` again to drop the initial contacts.
 You can also provide ZT_DHT_CONTACTS as a comma-separated list of up to
 32 IP:port entries. This requires outbound UDP connectivity.
 
+Set `ZT_DHT_BIND` to a comma-separated list of local IPs for [BEP 45](https://www.bittorrent.org/beps/bep_0045.html). In Docker use IPs assigned inside the container. Each IP gets a separate DHT socket and checkpoint. The server listens for torrent peers on IPv4, so IPv6 DHT sockets only participate in discovery and DHT traffic. Leave the variable empty for the default socket.
+
+Enable the local DHT catalog in network settings by selecting 4, 16 or 64 MiB and restarting. It defaults to off. With DHT enabled, peers can see background metadata requests. Open DHT search to see new arrivals, entries added in the last hour and disk usage. Search by title or hash and choose Add to download a result. Eviction in `resume/catalog.db` prioritizes entries with zero reported peers and seeds, then unknown availability, then smaller swarms. Turning the catalog off preserves the file. See [catalog storage and privacy](../../native/SESSION.md#local-dht-catalog). The authenticated `POST /api/catalog` endpoint accepts a UTF-8 search string of up to 1024 bytes and returns at most ten entries. Use authenticated `POST /api/catalog/view` with the same input for statistics and up to 50 matches.
+
+### Torrent RSS feeds
+
+Use DHT search → Save RSS for a snapshot of up to 50 matching entries. For a live [BEP 36](https://www.bittorrent.org/beps/bep_0036.html) feed, request `GET /api/catalog.rss` with the usual Bearer authorization header. Only use a trusted reader that supports this header because the password grants access to the whole server. Keep it out of the URL.
+
+`POST /api/catalog.rss` accepts the same UTF-8 search body as `/api/catalog/view`. Both methods return RSS 2.0 with the newest matching entries first. Each item uses the infohash as its GUID and a magnet link as its BitTorrent enclosure. The feed reads the local catalog only. A disabled or empty catalog produces an empty channel. Exported files contain torrent names and hashes and are outside the database quota.
+
+### Creating a signed torrent
+
+On a trusted HTTPS or localhost instance, choose **Create signed torrent** next to RSS. Select one local file, enter a publisher ID such as `org.example`, then select an X.509 certificate and its unencrypted RSA private key (PKCS#8 PEM). Optionally enter a public BEP 39 update URL. Your browser hashes and signs locally, then downloads a v1 torrent with the public certificate and BEP 35 RSA/SHA-256 signature. The app does not upload the input or key. Use Desktop for folders, hybrid or v2.
+
+### Following feeds
+
+Click RSS to enter a public RSS 2.0 URL, or choose Follow updates in a torrent's Overview when the publisher includes a BEP 39 URL. This sends the current torrent hash to the displayed host. RSS items and updates require confirmation by default. For signed BEP 39 subscriptions, compare the displayed SHA-256 certificate fingerprint with the publisher's fingerprint from an independent source before enabling auto-download. See [signature verification and limits](../../native/SESSION.md#torrent-signatures). The reader accepts public feeds without authentication, so the protected catalog endpoint above requires a separate reader with Bearer support.
+
+Authenticated clients can submit the URL as plain text to `POST /api/torrents/rss` or opt in via `POST /api/torrents/{id}/follow`. Read `subscriptions` in `GET /api/torrents` and use `POST /api/subscriptions/{id}/{action}` with `check`, `take-<token>` or `unsubscribe`. See [subscription limits and privacy](../../native/SESSION.md#rss-and-url-subscriptions).
+
 ## Session files
 
 Desktop and server use separate SQLite databases with the same schema.
@@ -101,7 +123,7 @@ Keep /data/resume/session.db on local storage. The database holds original
 metainfo, options, traffic counters and checksummed piece maps. The first
 launch imports legacy .ztstate, .torrent and .ztresume files once, leaving
 them untouched. Older clients will see only that old queue. Back up the
-whole volume before upgrading. DHT still uses /data/resume/dht.json.
+whole volume before upgrading. The default DHT checkpoint is `/data/resume/dht.json`. With `ZT_DHT_BIND`, each IP uses its own `/data/resume/dht-<ip>.json` file (IPv6 colons become underscores).
 
 The statistics view shows one minute of live rates. Totals start at migration
 and include removed jobs. The ratio divides payload sent by payload received,
@@ -132,7 +154,6 @@ docker compose -f compose.yaml -f compose.build.yaml up -d --build
 
 Run `bash apps/server/smoke.sh ztorrent-local:dev` from the repository root with
 Docker, curl, jq and openssl installed to check a disposable instance.
-
 
 Run from apps/server/ with the pinned Rust toolchain, Node 26 and pnpm 12.
 The web app shares the repository’s pnpm workspace and lockfile. Rebuild after changing web sources.

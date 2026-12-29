@@ -19,10 +19,22 @@ const options = {
   pieceLength: { type: 'string' },
   maxPieceLength: { type: 'string' },
   announce: { type: 'string', multiple: true },
+  feedItem: { type: 'string', multiple: true },
+  feedArchive: { type: 'boolean' },
+  feedNext: { type: 'string' },
+  feedPrev: { type: 'string' },
+  feedSource: { type: 'string' },
+  similar: { type: 'string', multiple: true },
+  collections: { type: 'string', multiple: true },
+  httpSeeds: { type: 'string', multiple: true },
   urlList: { type: 'string', multiple: true },
   protocolVersion: { type: 'string' },
   filterJunkFiles: { type: 'boolean' },
   sslCert: { type: 'string' },
+  signer: { type: 'string' },
+  signCert: { type: 'string' },
+  signKey: { type: 'string' },
+  updateUrl: { type: 'string' },
 } as const
 const {
   values,
@@ -41,6 +53,15 @@ const {
   maxPieceLength,
   creationDate,
   protocolVersion,
+  signer,
+  signCert,
+  signKey,
+  updateUrl,
+  feedItem,
+  feedArchive,
+  feedNext,
+  feedPrev,
+  feedSource,
   ...rest
 } = values
 const help = `usage: create-torrent <directory OR file> [OPTIONS]
@@ -59,7 +80,19 @@ written to stdout.
 --pieceLength    Piece length [number] [default: reasonable length]
 --protocolVersion v1, v2 or hybrid [default: v1]
 --announce       Tracker url [repeatable] [default: reasonable trackers]
---urlList        Web seed url [repeatable]`
+--feedItem       BEP 49 root filename in publication order [repeatable]
+--feedArchive    Publish an archive instead of a head [boolean]
+--feedNext       Magnet for the next older archive
+--feedPrev       Magnet for the previous head revision
+--feedSource     BEP 46 source magnet
+--similar        BEP 38 related info hash (40 hex digits) [repeatable]
+--collections    BEP 38 collection identifier [repeatable]
+--httpSeeds      BEP 17 HTTP seed url [repeatable]
+--urlList        Web seed url [repeatable]
+--signer         BEP 35 publisher ID in reverse-DNS order (org.example)
+--signCert       Publisher X.509 certificate file (PEM or DER)
+--signKey        Local RSA private key file (PEM), outside the payload
+--updateUrl      Optional BEP 39 URL for signed v1 or hybrid torrents`
 
 if (version) {
   console.log(VERSION)
@@ -72,6 +105,28 @@ if (!infile || showHelp) {
 }
 
 const opts: CreateTorrentOptions = rest
+if (feedItem || feedArchive || feedNext || feedPrev || feedSource) {
+  if (!feedItem) throw new Error('Expected --feedItem for BEP 49')
+  opts.feed = { items: feedItem }
+  if (feedArchive) opts.feed.archive = true
+  if (feedNext !== undefined) opts.feed.archive_next = feedNext
+  if (feedPrev !== undefined) opts.feed.prev = feedPrev
+  if (feedSource !== undefined) opts.feed.source = feedSource
+}
+if ([signer, signCert, signKey, updateUrl].some((value) => value !== undefined)) {
+  if (!signer || !signCert || !signKey)
+    throw new Error('Signing requires --signer, --signCert and --signKey')
+  opts.signing = { id: signer, certificatePath: signCert, privateKeyPath: signKey }
+  if (updateUrl !== undefined) opts.signing.updateUrl = updateUrl
+  if (outfile && fs.existsSync(outfile)) {
+    const out = fs.statSync(outfile)
+    for (const file of [signCert, signKey]) {
+      const credential = fs.statSync(file)
+      if (credential.dev === out.dev && credential.ino === out.ino)
+        throw new Error('Refusing to overwrite publisher credentials')
+    }
+  }
+}
 if (pieceLength !== undefined) opts.pieceLength = integerOption('pieceLength', pieceLength, 1)
 if (maxPieceLength !== undefined)
   opts.maxPieceLength = integerOption('maxPieceLength', maxPieceLength, 1)

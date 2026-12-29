@@ -31,9 +31,19 @@ const fromMagnet = await parse.decode(
 )
 ```
 
-### `parseTorrentSync(torrentId)` (Node)
+### Metadata and file layout
 
-Synchronous decode with the same inputs as `parse.decode`. Uses `crypto.createHash` for v2 info hashes.
+`parseTorrentMetadata(bytes)` handles peer metadata, where BEP 52 piece layers may still be missing. A full multi-piece v2 torrent needs the matching layers. The client obtains them from peers through [hash exchange](../protocol/README.md#hash-exchange-and-piece-availability).
+
+- BEP 17 `httpSeeds` are piece endpoints. BEP 19 `urlList` contains file mirrors.
+- BEP 38 `similar` and `collections` identify possible local sources. The client verifies candidate data against the destination torrent.
+- BEP 47 padding contributes to offsets. Symlink and executable attributes are metadata. Parsing does not create links or change permissions.
+- BEP 49 `feed.items` addresses the visible file list after padding is removed. Use [feedItem](../../../node/docs/api.md#distributed-torrent-feeds) to read a complete selected entry.
+- BEP 35 `signatures` are preserved when present. Parsing alone does not authenticate a publisher. See [signed torrent creation](../../../node/docs/create/README.md#publisher-signatures).
+
+### `parseTorrentSync(torrentId)`
+
+Synchronous decode accepts the same local identifiers and metainfo as `parse.decode`.
 
 ```js
 import { parseTorrentSync } from '@z-torrent/core/parse'

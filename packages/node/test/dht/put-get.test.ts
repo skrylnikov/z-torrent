@@ -50,7 +50,7 @@ test('dht store with salt', () => {
         dht2.get(hash!, (err, res) => {
           if (err) throw err
 
-          expect(res!.v.toString('utf8')).toBe(opts.v.toString('utf8'))
+          expect(res!.v).toEqual(opts.v)
 
           expect(res!.seq).toBe(1)
           cleanup()

@@ -24,7 +24,7 @@ test('Set and get before ready is emitted', () => {
       expect(hash).toBeTruthy()
       dht2.get(hash!, (err, value) => {
         if (err) throw err
-        expect(value!.v.toString()).toBe('myvalue')
+        expect(value!.v).toEqual(Buffer.from('myvalue'))
         dht1.destroy()
         dht2.destroy()
         resolve()
@@ -53,7 +53,7 @@ test('put mutable', () => {
         expect(hash).toBeTruthy()
         dht2.get(hash!, (err, value) => {
           if (err) throw err
-          expect(value!.v.toString()).toBe('myvalue')
+          expect(value!.v).toEqual(Buffer.from('myvalue'))
           dht1.destroy()
           dht2.destroy()
           resolve()
@@ -87,7 +87,7 @@ test('put mutable (salted)', () => {
           expect(value).toBeFalsy()
           dht2.get(hash!, { salt }, (err, value) => {
             if (err) throw err
-            expect(value!.v.toString()).toBe('myvalue')
+            expect(value!.v).toEqual(Buffer.from('myvalue'))
             dht1.destroy()
             dht2.destroy()
             resolve()

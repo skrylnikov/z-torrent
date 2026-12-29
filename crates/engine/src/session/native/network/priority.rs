@@ -7,10 +7,7 @@ impl Native {
         let mut ips = if t.store.layout.private {
             [None; 2]
         } else {
-            self.dht
-                .as_ref()
-                .map(|d| d.external_addresses())
-                .unwrap_or_default()
+            std::array::from_fn(|i| self.dht.iter().find_map(|d| d.external_addresses()[i]))
         };
         let bound = self.listen.ip();
         if ports::external(bound) {

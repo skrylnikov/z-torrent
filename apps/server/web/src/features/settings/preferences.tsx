@@ -10,6 +10,7 @@ export type Settings = {
   accent: string
   folder: string
   dht: boolean
+  catalog_mib: number
   pex: boolean
   utp: boolean
   webrtc: boolean
@@ -189,6 +190,27 @@ export function Preferences({
         {result && <p>{result}</p>}
         <p>TCP · {config.network[0]}</p>
         <p>UDP · {config.running.utp ? config.network[1] : tr('µTP выключен', 'µTP disabled')}</p>
+        <div className="setting">
+          <label htmlFor="catalog">{tr('Локальный каталог DHT', 'Local DHT catalog')}</label>
+          <select
+            id="catalog"
+            value={p.catalog_mib}
+            onChange={(e) => set({ ...p, catalog_mib: Number(e.target.value) })}
+          >
+            <option value="0">{tr('Выкл.', 'Off')}</option>
+            {[4, 16, 64].map((n) => (
+              <option key={n} value={n}>
+                {n} {tr('МиБ', 'MiB')}
+              </option>
+            ))}
+          </select>
+        </div>
+        <small>
+          {tr(
+            'При включённом DHT клиент запрашивает метаданные у пиров в фоне. Поиск по каталогу локальный.',
+            'With DHT enabled, the client requests metadata from peers in the background. Catalog searches stay local.'
+          )}
+        </small>
         {(Object.keys(switches) as (keyof typeof switches)[]).map((k) => (
           <div key={k} className="setting">
             {switches[k]}

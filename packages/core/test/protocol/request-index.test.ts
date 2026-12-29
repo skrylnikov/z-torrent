@@ -97,11 +97,12 @@ test('a late reply after choke cannot consume a new request for another piece', 
   expect(reply).toHaveBeenCalledOnce()
 })
 
-test('lt_donthave withdraws a piece and cancels only its outstanding blocks', () => {
+test.each([false, true])('lt_donthave cancels only withdrawn blocks (Fast = %s)', (fast) => {
   const wire = unchokedWire()
   wire.use(LtDontHave)
-  wire.hasFast = true
-  wire._onHaveAll()
+  wire.hasFast = fast
+  wire._onHave(3)
+  wire._onHave(4)
   const failed = vi.fn()
   const kept = vi.fn()
   wire.request(3, 0, 1, failed)
@@ -112,6 +113,11 @@ test('lt_donthave withdraws a piece and cancels only its outstanding blocks', ()
   expect(wire.requests).toHaveLength(3)
   extension.onMessage(Uint8Array.of(0, 0, 0, 3))
   expect(wire.peerPieces.get(3)).toBe(false)
+  if (fast) {
+    expect(failed).not.toHaveBeenCalled()
+    wire._onReject(3, 0, 1)
+    wire._onReject(3, 1, 1)
+  }
   expect(failed).toHaveBeenCalledTimes(2)
   expect(failed).toHaveBeenCalledWith(expect.any(Error), null)
   const data = Uint8Array.of(42)
@@ -132,4 +138,26 @@ test('lt_donthave sends a big-endian index only while negotiated', () => {
   extension.donthave(42)
   expect(send).toHaveBeenCalledOnce()
   expect(send).toHaveBeenCalledWith('lt_donthave', Uint8Array.of(1, 2, 3, 4))
+})
+
+test.each([false, true])('withdrawal retires pending uploads (Fast = %s)', (fast) => {
+  const wire = unchokedWire()
+  wire.amChoking = false
+  wire.hasFast = fast
+  wire.peerExtendedMapping['lt_donthave'] = 7
+  const reject = vi.spyOn(wire, 'reject')
+  const piece = vi.spyOn(wire, 'piece')
+  let finish!: () => void
+  wire.once('request', (_index, _offset, _length, respond) => {
+    finish = () => respond(null, Uint8Array.of(42))
+  })
+  wire._onRequest(3, 0, 1)
+  wire._onRequest(4, 0, 1)
+  new LtDontHave(wire).donthave(3)
+  expect(wire.peerRequests.map((request) => request.piece)).toEqual([4])
+  expect(reject).toHaveBeenCalledTimes(Number(fast))
+  wire._onRequest(3, 0, 1)
+  finish()
+  expect(piece).not.toHaveBeenCalled()
+  expect(wire.peerRequests).toHaveLength(2)
 })

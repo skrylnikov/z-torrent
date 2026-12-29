@@ -2,6 +2,8 @@
 
 mod announce;
 pub mod api;
+#[cfg(feature = "sqlite")]
+mod catalog;
 mod chunks;
 mod commands;
 #[cfg(feature = "sqlite")]
@@ -37,6 +39,8 @@ mod signaling;
 #[cfg(not(feature = "webrtc"))]
 #[path = "no_rtc.rs"]
 mod signaling;
+#[cfg(feature = "sqlite")]
+mod signing;
 mod startup;
 mod storage;
 #[cfg(feature = "sqlite")]
@@ -82,6 +86,8 @@ pub(super) struct Native {
     download_dir: Mutex<PathBuf>,
     state: Option<PathBuf>,
     #[cfg(feature = "sqlite")]
+    catalog: Option<Arc<catalog::Catalog>>,
+    #[cfg(feature = "sqlite")]
     database: Option<database::Database>,
     torrents: Mutex<HashMap<usize, Arc<Torrent>>>,
     // Lock order: additions before mutations. Controls only need mutations.
@@ -114,14 +120,15 @@ pub(super) struct Native {
     super_seed: bool,
     incoming: Arc<Semaphore>,
     id: Id20,
-    dht: Option<Arc<Dht>>,
+    dht: Vec<Arc<Dht>>,
+    item_watches: Mutex<HashMap<u64, tokio_util::sync::DropGuard>>,
     #[cfg(feature = "sqlite")]
     subscriptions: Mutex<subscriptions::Subscriptions>,
     updates: Mutex<HashMap<[u8; 20], (u64, Id20)>>,
     read_only_seeds: bool,
     public_trackers_only: bool,
     tracker_retries: Arc<announce::Retries>,
-    trackers: Option<(reqwest::Client, UdpTrackerClient)>,
+    trackers: Option<(announce::TrackerHttp, UdpTrackerClient)>,
     down: Arc<Limit>,
     up: Limit,
 }
@@ -203,7 +210,7 @@ impl Native {
         let _add = self.additions.write().await;
         let _guard = self.mutations.lock().await;
         let jobs: Vec<_> = self.torrents.lock().values().cloned().collect();
-        if let Some(dht) = &self.dht {
+        for dht in &self.dht {
             dht.save().await;
         }
         let mut failure = None;

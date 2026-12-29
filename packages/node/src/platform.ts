@@ -44,7 +44,7 @@ export function createNodePlatformAdapter(tcpHost?: string): PlatformAdapter {
     },
 
     createDHT(opts) {
-      return new DHT(opts)
+      return new DHT(tcpHost && net.isIP(tcpHost) ? { bindAddress: tcpHost, ...opts } : opts)
     },
 
     loadIPSet(blocklist, opts, cb) {
@@ -74,7 +74,13 @@ export function createNodePlatformAdapter(tcpHost?: string): PlatformAdapter {
     },
 
     createDiscovery(opts: DiscoveryOptions) {
-      return new Discovery(opts)
+      const localAddress = pool?.address()?.address
+      if (opts.tracker === false || !localAddress || localAddress === '::')
+        return new Discovery(opts)
+      return new Discovery({
+        ...opts,
+        tracker: { ...(typeof opts.tracker === 'object' ? opts.tracker : {}), localAddress },
+      })
     },
 
     isBrowser: false,

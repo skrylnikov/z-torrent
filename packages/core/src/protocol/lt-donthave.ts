@@ -25,7 +25,7 @@ export class LtDontHave extends EventEmitter<{ donthave: [number] }> {
     if (!this.#wire.peerPieces.get(index)) return
     this.#wire.peerPieces.set(index, false)
     this.emit('donthave', index)
-    this.#wire._rejectPieceRequests(index)
+    if (!this.#wire.hasFast) this.#wire._rejectPieceRequests(index)
   }
 
   donthave(index: number): void {
@@ -33,5 +33,10 @@ export class LtDontHave extends EventEmitter<{ donthave: [number] }> {
     const data = new Uint8Array(4)
     setUint32(data, 0, index)
     this.#wire.extended(this.name, data)
+    for (const request of this.#wire.peerRequests.slice()) {
+      if (request.piece !== index) continue
+      if (this.#wire.hasFast) this.#wire.reject(index, request.offset, request.length)
+      else this.#wire._pull(this.#wire.peerRequests, index, request.offset, request.length)
+    }
   }
 }

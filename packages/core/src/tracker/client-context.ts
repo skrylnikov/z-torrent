@@ -18,6 +18,7 @@ export interface TrackerClientContext extends EventEmitter {
   readonly userAgent?: string | undefined
   readonly rtcConfig?: RTCConfiguration | undefined
   readonly wrtc?: unknown
+  readonly localAddress?: string | undefined
   readonly proxyOpts?: TrackerProxyOpts | undefined
   getDefaultAnnounceOpts(opts?: Record<string, unknown>): object & { event?: string }
 }

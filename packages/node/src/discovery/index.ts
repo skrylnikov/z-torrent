@@ -29,6 +29,7 @@ export interface DiscoveryOptions {
   tracker?: boolean | object
   dht?: boolean | DHT | object
   dhtPort?: number
+  isSeed?: () => boolean
   lsd?: boolean
   userAgent?: string | undefined
 }
@@ -54,6 +55,8 @@ export class Discovery extends EventEmitter {
   #announce: string[] | null
   #intervalMs: number
   #trackerOpts: object | null
+  #isSeed: () => boolean
+  #lastSeed = false
   #dhtAnnouncing: boolean
   #dhtTimeout: ReturnType<typeof setTimeout> | false
   #internalDHT: boolean
@@ -69,7 +72,8 @@ export class Discovery extends EventEmitter {
   #onDHTPeer = (peer: DHTPeer, infoHash: Uint8Array) => {
     const id = normalizeHexId(infoHash)
     if (id !== this.infoHash && id !== this.#infoHashV2Truncated) return
-    this.emit('peer', `${peer.host}:${peer.port}`, 'dht', id === this.#infoHashV2Truncated)
+    const host = peer.host.includes(':') ? `[${peer.host}]` : peer.host
+    this.emit('peer', `${host}:${peer.port}`, 'dht', id === this.#infoHashV2Truncated)
   }
 
   #onTrackerV2Peer = (peer: string): void => {
@@ -80,8 +84,8 @@ export class Discovery extends EventEmitter {
     this.emit('peer', peer, 'tracker')
   }
 
-  #onTrackerAnnounce = () => {
-    this.emit('trackerAnnounce')
+  #onTrackerAnnounce = (update?: { externalIp?: string }): void => {
+    this.emit('trackerAnnounce', update?.externalIp)
   }
 
   #onLSDPeer = (peer: string, infoHash: Uint8Array) => {
@@ -98,6 +102,7 @@ export class Discovery extends EventEmitter {
 
     this.peerId = normalizeHexId(opts.peerId)
     this.infoHash = normalizeHexId(opts.infoHash)
+    this.#isSeed = opts.isSeed ?? (() => false)
     this.#port = opts.port
     this.#userAgent = opts.userAgent
 
@@ -189,6 +194,7 @@ export class Discovery extends EventEmitter {
       this.tracker.complete(opts)
     }
     this.trackerV2?.complete(opts)
+    if (this.dht && !this.#lastSeed && this.#isSeed()) this.#dhtAnnounce()
   }
 
   destroy(cb?: () => void): void {
@@ -280,6 +286,8 @@ export class Discovery extends EventEmitter {
     debug('dht announce')
 
     this.#dhtAnnouncing = true
+    const seed = this.#isSeed()
+    this.#lastSeed = seed
     if (this.#dhtTimeout !== false) {
       clearTimeout(this.#dhtTimeout)
       this.#dhtTimeout = false
@@ -293,6 +301,7 @@ export class Discovery extends EventEmitter {
       this.emit('dhtAnnounce')
 
       if (!this.destroyed) {
+        if (!seed && this.#isSeed()) return this.#dhtAnnounce()
         const timer = setTimeout(
           () => {
             this.#dhtAnnounce()
@@ -305,12 +314,18 @@ export class Discovery extends EventEmitter {
     }
 
     if (this.#infoHashV2Truncated) {
-      this.dht!.announce(this.infoHash, this.#port, (err1?: Error | null) => {
-        if (err1) this.emit('warning', err1)
-        this.dht!.announce(this.#infoHashV2Truncated!, this.#port, afterAnnounce)
-      })
+      this.dht!.announce(
+        this.infoHash,
+        this.#port,
+        (err1?: Error | null) => {
+          if (err1) this.emit('warning', err1)
+          if (!this.destroyed)
+            this.dht!.announce(this.#infoHashV2Truncated!, this.#port, afterAnnounce, { seed })
+        },
+        { seed }
+      )
     } else {
-      this.dht!.announce(this.infoHash, this.#port, afterAnnounce)
+      this.dht!.announce(this.infoHash, this.#port, afterAnnounce, { seed })
     }
   }
 

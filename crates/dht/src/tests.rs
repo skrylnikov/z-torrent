@@ -78,6 +78,47 @@ fn split_and_restore_contacts_and_peers() {
 }
 
 #[tokio::test]
+async fn bep45_tokens_are_local_to_the_issuing_socket() -> Result<()> {
+    let cancel = CancellationToken::new();
+    let bind = || {
+        Dht::bind_on(
+            [127, 0, 0, 1].into(),
+            None,
+            Some(vec!["127.0.0.1:1".into()]),
+            false,
+            None,
+            cancel.clone(),
+        )
+    };
+    let first = bind().await?;
+    let second = bind().await?;
+    let client = bind().await?;
+    let hash = Id20::new([6; 20]);
+    let (id, reply) = client
+        .query(first.listen_addr(), Query::Get(hash, false, false))
+        .await
+        .unwrap();
+    assert_eq!(id.as_string(), first.stats().id);
+    let token = blob(&reply, b"token").unwrap();
+    let announce = || Query::Announce(hash, 6881, token, false);
+    assert!(
+        client
+            .query(second.listen_addr(), announce())
+            .await
+            .is_none()
+    );
+    assert!(second.state.lock().peers.is_empty());
+    assert!(
+        client
+            .query(first.listen_addr(), announce())
+            .await
+            .is_some()
+    );
+    cancel.cancel();
+    Ok(())
+}
+
+#[tokio::test]
 async fn announce_lookup_and_token_scope() -> Result<()> {
     for v4 in [true, false] {
         let cancel = CancellationToken::new();

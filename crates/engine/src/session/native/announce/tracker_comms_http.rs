@@ -149,7 +149,7 @@ pub struct TrackerResponse<'a> {
     #[allow(dead_code)]
     #[serde(default)]
     pub incomplete: u64,
-    #[serde(borrow)]
+    #[serde(default, borrow)]
     pub peers: Peers<'a, SocketAddrV4>,
     #[serde(default, borrow)]
     pub peers6: Peers<'a, SocketAddrV6>,

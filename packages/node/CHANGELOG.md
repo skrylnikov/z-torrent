@@ -1,5 +1,11 @@
 ## [2.8.5](https://github.com/webtorrent/webtorrent/compare/v2.8.4...v2.8.5) (2025-11-30)
 
+## 0.5.0
+
+### Minor Changes
+
+- Add dual-stack DHT, signed subscriptions, feeds, tracker DNS preferences and HTTP seeds. Use @z-torrent/native 0.5.0 for the native engine.
+
 ## 0.4.0
 
 ### Minor Changes

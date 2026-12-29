@@ -1,5 +1,11 @@
 # @z-torrent/browser
 
+## 0.5.0
+
+### Minor Changes
+
+- Use the updated core with peer selection and piece reuse improvements.
+
 ## 0.4.0
 
 ### Minor Changes

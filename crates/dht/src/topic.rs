@@ -59,7 +59,8 @@ fn prefix(d: &[u8; 20]) -> usize {
 
 pub(super) struct Topic {
     target: Id20,
-    latest: watch::Sender<Item>,
+    salt: Vec<u8>,
+    latest: watch::Sender<Option<Item>>,
     routes: Mutex<Routes>,
     forward: Notify,
     candidates: mpsc::Sender<SocketAddr>,
@@ -76,14 +77,15 @@ impl Topic {
         }
         let mut code = 302;
         if self.latest.send_if_modified(|old| {
-            if cas.is_some() && cas != old.seq() {
+            let seq = old.as_ref().and_then(Item::seq);
+            if cas.is_some() && cas != seq {
                 code = 301;
                 return false;
             }
-            if item.seq() <= old.seq() {
+            if item.seq() <= seq {
                 return false;
             }
-            *old = item;
+            *old = Some(item);
             true
         }) {
             self.forward.notify_one();
@@ -117,8 +119,10 @@ impl Topic {
                 }
                 let latest = self.latest.borrow().clone();
                 let known = int(a, b"seq");
-                let send = get && known.is_none_or(|n| Some(n as u64) < latest.seq());
-                if send {
+                let send = latest
+                    .as_ref()
+                    .filter(|v| get && known.is_none_or(|n| Some(n as u64) < v.seq()));
+                if let Some(latest) = send {
                     out.extend(b"1:k32:");
                     out.extend(latest.signature()?.key);
                 }
@@ -134,7 +138,7 @@ impl Topic {
                 contacts.sort_unstable_by_key(|(_, node)| distance(**node, target));
                 let mut nodes = Vec::new();
                 for (addr, node) in contacts.into_iter().take(8) {
-                    if send && latest.value().len() + nodes.len() + 288 > 1232 {
+                    if send.is_some_and(|v| v.value().len() + nodes.len() + 288 > 1232) {
                         break;
                     }
                     nodes.extend(node.0);
@@ -147,7 +151,9 @@ impl Topic {
                 });
                 wire::bytes(&mut out, &nodes);
                 if get {
-                    latest.fields(&mut out, false, known);
+                    if let Some(item) = &latest {
+                        item.fields(&mut out, false, known);
+                    }
                     let token = rand::random::<[u8; 16]>();
                     if routes.tokens.len() == 256 {
                         routes.tokens.pop_front();
@@ -155,7 +161,7 @@ impl Topic {
                     routes.tokens.push_back((from.ip(), token, Instant::now()));
                     out.extend(b"5:token16:");
                     out.extend(token);
-                    if send {
+                    if let Some(latest) = send {
                         out.extend(b"1:v");
                         out.extend(latest.value());
                     }
@@ -202,7 +208,7 @@ impl Topic {
         let reply = d
             .scoped(
                 addr,
-                Query::Read(self.target, current.seq()),
+                Query::Read(self.target, current.as_ref().and_then(Item::seq)),
                 Some(self.target),
             )
             .await?;
@@ -214,9 +220,11 @@ impl Topic {
         }
         self.routes.lock().insert(own, remote, addr);
         if field(r, b"v").is_some() {
-            let item = Item::decode(r, &current.signature()?.salt).ok()?;
+            let item = Item::decode(r, &self.salt).ok()?;
             self.accept(item, None).ok()?;
-        } else if int(r, b"seq").map(|v| v as u64) < current.seq() {
+        } else if let Some(current) = current
+            && int(r, b"seq").map(|v| v as u64) < current.seq()
+        {
             let token = blob(r, b"token").filter(|v| !v.is_empty() && v.len() <= 128)?;
             d.scoped(addr, Query::Put(&current, None, token), Some(self.target))
                 .await?;
@@ -294,16 +302,58 @@ impl Dht {
         self: &Arc<Self>,
         initial: Item,
     ) -> anyhow::Result<watch::Receiver<Item>> {
+        let auth = initial
+            .signature()
+            .ok_or_else(|| anyhow::anyhow!("topic requires a signed item"))?;
+        let mut updates = self.join_topic(auth.key, auth.salt.clone(), Some(initial))?;
+        let current = updates
+            .borrow_and_update()
+            .clone()
+            .expect("signed initial item");
+        let (tx, rx) = watch::channel(current);
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = tx.closed() => break,
+                    result = updates.changed() => {
+                        if result.is_err() { break; }
+                        if let Some(item) = updates.borrow_and_update().clone() {
+                            tx.send_replace(item);
+                        }
+                    }
+                }
+            }
+        });
+        Ok(rx)
+    }
+
+    /// Join before the first publication. Resolve an existing record once, then follow pushes.
+    pub fn subscribe_key(
+        self: &Arc<Self>,
+        key: [u8; 32],
+        salt: Vec<u8>,
+    ) -> anyhow::Result<watch::Receiver<Option<Item>>> {
+        self.join_topic(key, salt, None)
+    }
+
+    fn join_topic(
+        self: &Arc<Self>,
+        key: [u8; 32],
+        salt: Vec<u8>,
+        initial: Option<Item>,
+    ) -> anyhow::Result<watch::Receiver<Option<Item>>> {
         anyhow::ensure!(
-            !self.read_only && initial.signature().is_some(),
-            "topic requires a writable DHT and signed item"
+            !self.read_only && salt.len() <= 64,
+            "topic requires a writable DHT and valid salt"
         );
-        let target = Id20::new(initial.target());
+        let target = Id20::new(item::mutable_target(&key, &salt));
         let mut topics = self.topics.lock();
         topics.retain(|_, t| t.strong_count() > 0);
         if let Some(topic) = topics.get(&target).and_then(|t| t.upgrade()) {
             let rx = topic.latest.subscribe();
-            let _ = topic.accept(initial, None);
+            if let Some(item) = initial {
+                let _ = topic.accept(item, None);
+            }
             return Ok(rx);
         }
         anyhow::ensure!(topics.len() < 256, "topic limit reached");
@@ -311,6 +361,7 @@ impl Dht {
         let (candidates, requests) = mpsc::channel(16);
         let topic = Arc::new(Topic {
             target,
+            salt,
             latest,
             routes: Default::default(),
             forward: Notify::new(),
@@ -318,8 +369,17 @@ impl Dht {
         });
         topics.insert(target, Arc::downgrade(&topic));
         let d = self.clone();
+        let lookup = rx.borrow().is_none();
         tokio::spawn(async move {
-            tokio::select! {_=d.cancel.cancelled()=>(),_=topic.latest.closed()=>(),_=topic.run(&d,requests)=>()}
+            let run = async {
+                let initial = async {
+                    if lookup && let Ok(Some(item)) = d.get_item(target.0, &topic.salt).await {
+                        let _ = topic.accept(item, None);
+                    }
+                };
+                tokio::join!(initial, topic.run(&d, requests));
+            };
+            tokio::select! {_=d.cancel.cancelled()=>(),_=topic.latest.closed()=>(),_=run=>()}
         });
         Ok(rx)
     }
