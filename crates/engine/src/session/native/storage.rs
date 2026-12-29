@@ -123,7 +123,48 @@ pub(super) struct Entry {
     pub offset: usize,
 }
 
+/// BEP 38 hints can appear on either side of the info dictionary.
+#[derive(Default)]
+pub(super) struct Hints {
+    similar: HashSet<Id20>,
+    collections: HashSet<String>,
+}
+
+impl Hints {
+    fn parse(raw: &[u8], info: &[u8]) -> Self {
+        let mut hints = Self::default();
+        for dict in [info, raw] {
+            for key in [b"similar".as_slice(), b"collections"] {
+                let Some(values) = field(dict, key) else {
+                    continue;
+                };
+                // Optional hints cannot invalidate a usable torrent or grow without bound.
+                let _ = list(values, |mut value| {
+                    ensure!(
+                        hints.similar.len() + hints.collections.len() < 256,
+                        "too many hints"
+                    );
+                    if let Some(bytes) = string(&mut value) {
+                        if key == b"similar" {
+                            if let Ok(hash) = bytes.try_into() {
+                                hints.similar.insert(Id20::new(hash));
+                            }
+                        } else if (1..=256).contains(&bytes.len())
+                            && let Ok(name) = std::str::from_utf8(bytes)
+                        {
+                            hints.collections.insert(name.to_owned());
+                        }
+                    }
+                    Ok(())
+                });
+            }
+        }
+        hints
+    }
+}
+
 pub(super) struct Layout {
+    pub hints: Hints,
     pub hash: Id20,
     pub name: String,
     pub private: bool,
@@ -188,6 +229,16 @@ pub(super) fn list(mut raw: &[u8], mut visit: impl FnMut(&[u8]) -> Result<()>) -
 }
 
 impl Layout {
+    pub fn related(&self, other: &Self, previous_feed: Option<&str>) -> bool {
+        !other.private
+            && (self.hints.similar.contains(&other.hash)
+                || other.hints.similar.contains(&self.hash)
+                || !self.hints.collections.is_disjoint(&other.hints.collections)
+                || (self.feed.is_some()
+                    && other.feed.is_some()
+                    && previous_feed.is_some_and(|h| h == other.hash.as_string())))
+    }
+
     pub fn parse(raw: &[u8], root: &Path) -> Result<Self> {
         ensure!(raw.len() <= 64 << 20, "metainfo too large");
         let info = field(raw, b"info").context("invalid torrent")?;
@@ -308,6 +359,7 @@ impl Layout {
             push(&mut trackers, url);
         }
         Ok(Self {
+            hints: Hints::parse(raw, info),
             feed,
             tiers,
             padding,

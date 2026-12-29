@@ -27,6 +27,7 @@ export interface Summary {
     progress_bytes: number
     total_bytes: number
     uploaded_bytes: number
+    reused_bytes?: number
     received_bytes: number
     file_progress: number[]
     download_bps: number
@@ -73,6 +74,8 @@ export class NativeTorrent extends EventEmitter {
   paused = false
   done = false
   private = false
+  /** Verified file bytes reused locally at registration, excluding padding. */
+  reusedBytes = 0
   downloaded = 0
   received = 0
   uploaded = 0
@@ -153,6 +156,7 @@ export class NativeTorrent extends EventEmitter {
     this.paused = stats.state === 'paused'
     this.partialSeed = stats.partial_seed === true
     this.superSeed = stats.super_seed === true
+    this.reusedBytes = stats.reused_bytes ?? 0
     this.received = stats.received_bytes
     this.uploaded = stats.uploaded_bytes
     this.downloaded = stats.progress_bytes

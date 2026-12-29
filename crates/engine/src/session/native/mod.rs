@@ -137,6 +137,8 @@ struct Options {
     #[serde(skip)]
     reuse_feed: Option<String>,
     #[serde(default)]
+    reused_bytes: usize,
+    #[serde(default)]
     read_only: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     labels: Vec<String>,

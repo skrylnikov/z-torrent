@@ -974,3 +974,154 @@ async fn super_seed_swarm() -> Result<(), Error> {
     b.shutdown().await?;
     publisher.shutdown().await
 }
+
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn bep38_reuses_verified_data_across_restarts() -> Result<(), Error> {
+    use sha1::{Digest, Sha1};
+    let dir = Sandbox::new();
+    let open = || {
+        dir.client("root")
+            .state_dir(dir.0.join("state"))
+            .build_sqlite()
+    };
+    let root = dir.0.join("root");
+    let info = |name: &str, data: &[u8], piece: usize, extra: &str| {
+        let mut raw = format!(
+            "d{extra}6:lengthi{}e4:name{}:{name}12:piece lengthi{piece}e6:pieces{}:",
+            data.len(),
+            name.len(),
+            20 * data.len().div_ceil(piece)
+        )
+        .into_bytes();
+        for part in data.chunks(piece) {
+            raw.extend(Sha1::digest(part));
+        }
+        raw.push(b'e');
+        raw
+    };
+    let wrap = |info: &[u8]| [b"d4:info".as_slice(), info, b"e"].concat();
+    let client = open().await?;
+    let later = info("renamed", b"efghxxxx", 4, "");
+    let first = info("original", b"abcdefgh", 4, "11:collectionsl3:onee");
+    let raw = [
+        b"d11:collectionsl3:twoe4:info".as_slice(),
+        &first,
+        b"7:similarl20:",
+        &Sha1::digest(&later),
+        b"ee",
+    ]
+    .concat();
+    fs::write(root.join("original"), b"abcdefgh")?;
+    let src = client
+        .add_with(
+            raw.as_slice(),
+            AddOptions {
+                overwrite: true,
+                paused: true,
+                ..Default::default()
+            },
+        )
+        .await?;
+    assert!(src.status()?.finished);
+    client.close().await;
+    let client = open().await?;
+    let paused = || AddOptions {
+        paused: true,
+        ..Default::default()
+    };
+    let mut private = info("private", b"abcdefgh", 4, "11:collectionsl3:onee");
+    private.pop();
+    private.extend(b"7:privatei1ee");
+    let isolated = client.add_with(wrap(&private).as_slice(), paused()).await?;
+    assert_eq!(isolated.status()?.reused_bytes, 0);
+    let job = client.add_with(wrap(&later).as_slice(), paused()).await?;
+    let status = job.status()?;
+    assert_eq!(
+        (
+            status.reused_bytes,
+            status.progress_bytes,
+            status.received_bytes
+        ),
+        (4, 4, 0)
+    );
+    assert_eq!(fs::read(root.join("renamed"))?, b"efgh");
+    for (name, collection, expected) in [("a", "one", 8), ("b", "two", 8), ("c", "zzz", 0)] {
+        let raw = wrap(&info(
+            name,
+            b"abcdefgh",
+            4,
+            &format!("11:collectionsl3:{collection}e"),
+        ));
+        let t = client.add_with(raw.as_slice(), paused()).await?;
+        assert_eq!(t.status()?.reused_bytes, expected);
+    }
+    client.close().await;
+    let client = open().await?;
+    let saved = client
+        .torrents()
+        .into_iter()
+        .find(|t| t.status().unwrap().name == "renamed")
+        .unwrap();
+    assert_eq!(saved.status()?.reused_bytes, 4);
+    client.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn bep38_rechecks_named_files_and_respects_selection() -> Result<(), Error> {
+    use sha1::{Digest, Sha1};
+    let dir = Sandbox::new();
+    let client = dir.client("root").build().await?;
+    let root = dir.0.join("root");
+    fs::write(root.join("track"), b"abcdefgh")?;
+    let seed = client.seed("track").await?;
+    let mut raw=b"d4:infod5:filesld6:lengthi8e4:pathl5:trackeed6:lengthi4e4:pathl4:skipeee4:name3:new12:piece lengthi4e6:pieces60:".to_vec();
+    for piece in [b"abcd", b"xxxx", b"abcd"] {
+        raw.extend(Sha1::digest(piece));
+    }
+    raw.extend(b"e7:similarl20:");
+    raw.extend(hex::decode(seed.info_hash()?)?);
+    raw.extend(b"ee");
+    let t = client
+        .add_with(
+            raw.as_slice(),
+            AddOptions {
+                paused: true,
+                only_files: Some(vec![0]),
+                ..Default::default()
+            },
+        )
+        .await?;
+    assert_eq!(t.status()?.reused_bytes, 4);
+    assert_eq!(fs::read(root.join("new/track"))?, b"abcd");
+    assert!(fs::read(root.join("new/skip"))?.is_empty());
+    assert_eq!(fs::read(root.join("track"))?, b"abcdefgh");
+    client.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn bep38_reuses_v2_pieces_in_hybrid_downloads() -> Result<(), Error> {
+    let dir = Sandbox::new();
+    let client = dir.client("root").build().await?;
+    let publisher = dir.client("publisher").build().await?;
+    let data = vec![42; (256 << 10) + 7];
+    fs::write(dir.0.join("root/old"), &data)?;
+    fs::write(dir.0.join("publisher/new"), &data)?;
+    let seed = client.seed_with("old", Version::V2, vec![]).await?;
+    let mut raw = publisher
+        .seed_with("new", Version::Hybrid, vec![])
+        .await?
+        .metainfo()?;
+    raw.pop();
+    raw.extend(b"7:similarl20:");
+    raw.extend(hex::decode(seed.info_hash()?)?);
+    raw.extend(b"ee");
+    let copy = client.add(raw.as_slice()).await?;
+    assert_eq!(copy.status()?.reused_bytes, data.len());
+    assert_eq!(fs::read(dir.0.join("root/new"))?, data);
+    client.close().await;
+    publisher.close().await;
+    Ok(())
+}

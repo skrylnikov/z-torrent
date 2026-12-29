@@ -679,6 +679,7 @@ impl torrent::Torrent {
             progress_bytes: p.bytes,
             #[cfg(feature = "sqlite")]
             lifetime: self.totals(),
+            reused_bytes: self.reused_bytes,
             uploaded_bytes: self.uploaded.load(Ordering::Relaxed),
             received_bytes: self.received.load(Ordering::Relaxed),
             download_bps,
@@ -730,6 +731,8 @@ pub struct Status {
     pub total_bytes: usize,
     /// Verified bytes.
     pub progress_bytes: usize,
+    /// Verified file bytes copied locally when this job was added, excluding padding.
+    pub reused_bytes: usize,
     /// Payload bytes sent.
     pub uploaded_bytes: u64,
     #[cfg(feature = "sqlite")]
@@ -2073,6 +2076,7 @@ async fn feed_revisions_and_selected_items() -> Result<()> {
         )
         .await?;
     assert_eq!(next.progress.lock().verified, [true, false]);
+    assert_eq!(next.reused_bytes, raw.len());
     assert_eq!(fs::read(root.join("dst/next/z.torrent"))?, raw);
     assert_eq!(fs::read(root.join("dst/head/note"))?, b"head");
     let child = dst.add_feed_item(copy.session_id(), 0).await?;

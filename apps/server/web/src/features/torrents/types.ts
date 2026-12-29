@@ -16,6 +16,7 @@ export type Row = {
   known: number
 }
 export type Info = {
+  reused_bytes: number
   feed_items?: number[] | null
   files: [string, number, number][]
   trackers: [string, string][]

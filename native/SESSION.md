@@ -65,6 +65,12 @@ Disk is the default storage for native sessions. Use one backend per session. `i
 - Key pieces by the 20-byte primary swarm ID and zero-based piece index. Writes receive one complete verified piece, including short file tails and excluding v2 alignment gaps. Reads must fill exactly the requested subrange. Return zero on success, one for missing data on read, or a negative code on failure. The host owns retention and deletion. Use `add` with metainfo and `overwrite=true` to verify an existing store and seed its valid data. With overwrite disabled the session starts with no verified pieces.
 - In the [Python binding](../bindings/python/session.py), pass `store=object` with methods `read(swarm, index, offset, length)` returning bytes or None and `write(swarm, index, data)` raising on failure. Use a context manager so the callback objects stay alive until close. See the [integration tests](../tests/native/streaming.py) for a complete example.
 
+## Local piece reuse
+
+[BEP 38](https://www.bittorrent.org/beps/bep_0038.html) applies when adding a public torrent to fresh disk files. The engine merges `similar` (20-byte hashes) and `collections` (UTF-8 names) inside and outside `info`. It keeps up to 256 hints per torrent and accepts names up to 256 bytes. A match in either direction or a shared collection lets the engine check registered public jobs for matching verified pieces. Complete files can also supply ranges by BEP 47 digest or filename when piece boundaries differ. The engine verifies each wanted piece against the destination metainfo before writing an independent copy. Existing files opened with `overwrite` use the ordinary verification scan.
+
+`stats.reused_bytes` counts locally reused file bytes at registration, excluding virtual padding. It includes reuse between feed revisions. Network totals and ratios remain independent. SQLite retains hints in the original metainfo and the counter in the saved job options. Desktop and Server show the counter in the torrent overview.
+
 ## Fast resume and memory
 
 Set `fast_resume=true` with a private `state_dir` for the native engine to reuse verification results after a clean close. Keep the download files under the session's exclusive control. A snapshot assumes reliable filesystem timestamps and trusted local state. Leave this option off to rehash everything on each open.

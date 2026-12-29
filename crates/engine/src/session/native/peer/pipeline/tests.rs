@@ -22,6 +22,7 @@ fn test_torrent(mode: storage::BenchWriter) -> Arc<Torrent> {
     let data = DATA;
     let root = std::env::temp_dir();
     let layout = Layout {
+        hints: Default::default(),
         feed: None,
         hash: Id20::new([0; 20]),
         name: "test".into(),

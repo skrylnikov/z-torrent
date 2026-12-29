@@ -38,6 +38,7 @@ export function Inspector({
           d.version),
     ],
     [tr('Папка', 'Folder'), d.folder],
+    [tr('Использовано локально', 'Reused locally'), bytes(d.reused_bytes)],
     [tr('Готово', 'Completed'), bytes(r.done) + tr(' из ', ' of ') + bytes(r.size)],
     [
       tr('Трафик', 'Traffic'),

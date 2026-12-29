@@ -1,4 +1,5 @@
 use super::*;
+mod reuse;
 use announce::{TorrentStatsProvider, TrackerCommsStats, TrackerCommsStatsState};
 use network::Endpoint;
 use scheduler::{Picker, Uploads};
@@ -105,6 +106,7 @@ pub(super) struct Diagnostics {
 pub(super) struct Torrent {
     pub diagnostics: Diagnostics,
     pub id: usize,
+    pub reused_bytes: usize,
     pub raw: Vec<u8>,
     pub stamps: Option<Mutex<Vec<resume::Stamp>>>,
     pub resume_bits: Option<Vec<Option<bool>>>,
@@ -257,6 +259,7 @@ impl Torrent {
         p.select(l, selected)?;
         Ok(Self {
             id,
+            reused_bytes: 0,
             raw,
             stamps: None,
             resume_bits: None,
@@ -395,7 +398,7 @@ impl Torrent {
         } else {
             Some((p.left as u64).div_ceil(down))
         };
-        json!({"resumed_pieces":self.resumed,"checked_pieces":self.checked,"state":state,"finished":p.finished(),"partial_seed":p.partial_seed(l),"super_seed":p.super_seed.is_some(),"error":p.error,"file_progress":p.file_progress,
+        json!({"reused_bytes":self.reused_bytes,"resumed_pieces":self.resumed,"checked_pieces":self.checked,"state":state,"finished":p.finished(),"partial_seed":p.partial_seed(l),"super_seed":p.super_seed.is_some(),"error":p.error,"file_progress":p.file_progress,
             "progress_bytes":p.bytes,"total_bytes":l.size,"uploaded_bytes":uploaded,"received_bytes":received,"download_bps":down,"upload_bps":up,
             "ratio":ratio,"eta_seconds":eta,"remaining_bytes":p.left,"num_peers":p.peers.len(),"peer_limit":p.budget.grant,"peer_target":p.budget.target})
     }

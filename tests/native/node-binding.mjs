@@ -57,8 +57,24 @@ async function nativeEntry() {
   const root = await mkdtemp(join(tmpdir(), 'zt-feed-'))
   const publisher = native.createClient({ ...local, native: { root } })
   try {
-    const seed = publisher.seed(randomBytes(128), { name: 'file', announce: [] })
+    const data = randomBytes(128)
+    const seed = publisher.seed(data, { name: 'file', announce: [] })
     await wait(seed, 'seed')
+    const renamed = Buffer.from(seed.torrentFile)
+    const pos = renamed.indexOf('4:name4:file')
+    assert.ok(pos >= 0)
+    renamed.write('copy', pos + '4:name4:'.length)
+    const meta = Buffer.concat([
+      renamed.subarray(0, -1),
+      Buffer.from('7:similarl20:'),
+      Buffer.from(seed.infoHash, 'hex'),
+      Buffer.from('ee'),
+    ])
+    const copy = publisher.add(meta)
+    await wait(copy, 'ready')
+    assert.equal(copy.reusedBytes, data.length)
+    assert.equal(copy.received, 0)
+    assert.deepEqual(Buffer.from(await copy.files[0].arrayBuffer()), data)
     const dir = join(root, 'head')
     await mkdir(dir)
     await writeFile(join(dir, 'file.torrent'), seed.torrentFile)

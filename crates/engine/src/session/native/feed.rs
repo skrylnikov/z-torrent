@@ -195,53 +195,6 @@ impl Torrent {
         Layout::parse(&data, Path::new(""))?;
         Ok(data)
     }
-
-    // Only copy complete pieces into a new revision. File digests are lookup hints.
-    pub(super) fn reuse_feed(&mut self, old: &Torrent) -> Result<()> {
-        let src = &old.store.layout;
-        let dst = &self.store.layout;
-        let (Some(a), Some(b)) = (&src.feed, &dst.feed) else {
-            return Ok(());
-        };
-        let mut offsets = HashMap::new();
-        let p = old.progress.lock();
-        for &i in &a.items {
-            let f = &src.files[i];
-            if f.length > 0 && p.file_progress[i] == f.length {
-                offsets.insert((&f.attributes.sha1, f.length), f.offset);
-            }
-        }
-        drop(p);
-        if offsets.is_empty() {
-            return Ok(());
-        }
-        let mut buf = Vec::new();
-        for i in 0..dst.count() {
-            ensure!(!self.removed.is_cancelled(), "session closed");
-            let start = i * dst.piece;
-            buf.clear();
-            let mut complete = true;
-            dst.ranges(start, dst.len(i), |idx, pos, range| {
-                let f = &dst.files[idx];
-                if let Some(offset) = offsets.get(&(&f.attributes.sha1, f.length))
-                    && b.items.binary_search(&idx).is_ok()
-                {
-                    buf.resize(dst.len(i), 0);
-                    complete &= old
-                        .store
-                        .read(*offset + pos as usize, &mut buf[range])
-                        .is_ok();
-                } else {
-                    complete = false
-                }
-                Ok(())
-            })?;
-            if complete && !buf.is_empty() && dst.valid(i, &buf) {
-                self.store.write(start, &buf)?;
-            }
-        }
-        self.scan(false)
-    }
 }
 
 #[test]

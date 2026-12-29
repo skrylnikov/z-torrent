@@ -40,6 +40,7 @@ impl Native {
             reserved_id: None,
             seed_resume: None,
             reuse_feed: None,
+            reused_bytes: t.reused_bytes,
             read_only: t.store.read_only,
             labels: p.labels.clone(),
             subfolder: p.subfolder.clone(),
@@ -177,6 +178,7 @@ impl Native {
             self.cancel.child_token(),
         )?;
         torrent.previous = previous.unwrap_or_default();
+        torrent.reused_bytes = opts.reused_bytes;
         let p = torrent.progress.get_mut();
         p.budget = peer_budget::Budget::new(self.peer_limit, self.session_peer_limit);
         p.policy = opts.policy;
@@ -224,25 +226,32 @@ impl Native {
             ensure!(opts.read_only && overwrite, "expected read-only seed");
             torrent.resume_bits = torrent.decode_snapshot(&snapshot);
         }
-        let previous_feed = opts
-            .reuse_feed
-            .as_ref()
-            .filter(|_| !overwrite && torrent.store.layout.feed.is_some())
-            .and_then(|hash| {
-                self.torrents
-                    .lock()
-                    .values()
-                    .find(|t| t.store.layout.hash.as_string() == *hash)
-                    .cloned()
-            });
+        let sources = if !overwrite
+            && !torrent.store.layout.private
+            && matches!(self.backend, chunks::Backend::Disk)
+        {
+            let dst = &torrent.store.layout;
+            self.torrents
+                .lock()
+                .values()
+                .filter(|old| dst.related(&old.store.layout, opts.reuse_feed.as_deref()))
+                .cloned()
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
         // A dropped add future cannot stop a blocking scan. Keep the output
         // reserved in the worker until it exits, even if its caller goes away.
-        let (mut torrent, _addition) = if overwrite || previous_feed.is_some() {
+        let (mut torrent, _addition) = if overwrite || !sources.is_empty() {
             tokio::task::spawn_blocking(move || -> Result<_> {
-                if let Some(old) = previous_feed {
-                    torrent.reuse_feed(&old)?
-                } else {
+                if overwrite {
                     torrent.scan(created)?;
+                }
+                for old in sources {
+                    if torrent.progress.get_mut().finished() {
+                        break;
+                    }
+                    torrent.reuse_from(&old)?;
                 }
                 if opts.read_only {
                     ensure!(

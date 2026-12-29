@@ -425,6 +425,10 @@ impl Desktop {
                         }
                     ),
                 ))
+                .child(fact(
+                    tr!("Локально", "Reused"),
+                    bytes(s.reused_bytes as u64),
+                ))
                 .child(fact("Info hash", info.hash.clone()))
                 .into_any_element(),
         };
