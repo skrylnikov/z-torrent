@@ -54,7 +54,7 @@ export type PeerSource = 'manual' | 'tracker' | 'dht' | 'lsd' | 'ut_pex'
 
 export interface ThrottleGroups {
   down: { throttle: () => Transform }
-  up: { throttle: () => Transform }
+  up: { throttle: () => Transform; readonly rate?: number }
 }
 
 interface PeerOptions {

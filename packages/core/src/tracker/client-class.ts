@@ -3,6 +3,7 @@ import { EventEmitter } from 'eventemitter3'
 import { hex2arr, hex2bin, text2arr, arr2hex, arr2text } from 'uint8-util'
 
 import { once } from '../utils/once.js'
+import { SeedTracker, libraryUrl, type LibrarySession } from './client/seed-tracker.js'
 import * as common from './common.js'
 import type { TrackerClientContext, TrackerProxyOpts } from './client-context.js'
 import {
@@ -38,7 +39,7 @@ export interface ScrapeResponse {
   downloaders?: number
 }
 
-type SubTracker = {
+export type SubTracker = {
   announce: (opts: object) => void
   scrape: (opts: object) => void
   setInterval: (intervalMs?: number) => void
@@ -136,6 +137,12 @@ function buildSubTrackers(
 }
 
 export interface TrackerClientOptions {
+  /** Register a complete public seed with a compatible library tracker. */
+  library?: boolean
+  canSeed?: (() => boolean) | undefined
+  utp?: boolean
+  uploadBps?: number
+  connections?: () => number
   /** Opt into BEP 34 DNS TXT preferences for direct Node.js trackers. */
   dnsPreferences?: boolean
   peerId?: string | Uint8Array
@@ -182,6 +189,7 @@ export function createTrackerClient(
   openSocket?: SocketFactory,
   resolveTrackers?: (urls: string[]) => Promise<string[]>
 ): TrackerClientConstructor {
+  const sessions = new Map<string, LibrarySession>()
   class Client extends EventEmitter {
     readonly peerId: string
     readonly peerIdBuffer: Uint8Array
@@ -278,6 +286,16 @@ export function createTrackerClient(
         const build = (ctx: TrackerClientContext): SubTracker[] =>
           buildSubTrackers(ctx, urls, HTTPTracker, UDPTracker, peer, openSocket, nextTickWarn)
         const primary = this as unknown as TrackerClientContext
+        const url =
+          opts.library && peer && !this.infoHashV2 && !opts.proxyOpts
+            ? libraryUrl(urls, HTTPTracker == null)
+            : undefined
+        if (url && peer && this.infoHashBuffer.length === 20 && this.peerIdBuffer.length === 20) {
+          this.#trackers = [
+            new SeedTracker(primary, url, peer, openSocket, sessions, opts, () => build(primary)),
+          ]
+          return
+        }
         this.#trackers = build(primary)
         if (this.infoHashV2)
           this.#trackers = this.#trackers.concat(build(v2SwarmContext(primary, this.infoHashV2)))

@@ -31,6 +31,8 @@ export interface TrackerProxyOpts {
  * and per-torrent `announce` are supplied by the core/torrent layer.
  */
 export interface TrackerOpts {
+  /** Use shared binary sessions for public seeds. Browser custom trackers require explicit opt-in. */
+  library?: boolean
   /** Opt into BEP 34 DNS TXT preferences for direct public Node.js trackers. */
   dnsPreferences?: boolean
   /** Extra announce URLs for every torrent (unless private). */

@@ -327,3 +327,180 @@ test('invalid WebSocket messages are reported without disrupting subsequent upda
     tracker.destroy()
   }
 })
+
+describe('library session v1', () => {
+  const options = {
+    library: true,
+    infoHash: INFO_HASH_HEX,
+    peerId: PEER_ID_HEX,
+    port: 6881,
+    announce: ['wss://seed.test', 'https://seed.test/announce'],
+    wrtc: {},
+  }
+  function socketV1() {
+    const socket = createMockSocket(true)
+    return Object.assign(socket, {
+      sessionV1: true,
+      ping: vi.fn(),
+      once: vi.fn(),
+      reply(message: object): void {
+        socket.emit('message', { data: JSON.stringify(message) })
+      },
+      ready(): void {
+        socket.emit('open')
+        this.reply({ action: 'ready', version: 1, batch: 2048, heartbeat: 30 })
+        vi.advanceTimersByTime(20)
+      },
+    })
+  }
+
+  test('one heartbeat, targeted public demand, removal and reconnect with only live seeds', () => {
+    vi.useFakeTimers()
+    const first = socketV1()
+    const second = socketV1()
+    const open = vi.fn(() => second).mockReturnValueOnce(first)
+    const Client = createTrackerClient(null, null, Peer, open)
+    const a = new Client(options)
+    const b = new Client({ ...options, infoHash: 'ff'.repeat(20), connections: () => 270 })
+    const demand = vi.fn()
+    const updated = vi.fn()
+    b.on('demand', demand)
+    b.on('update', updated)
+    try {
+      a.start({ left: 0 })
+      b.start({ left: 0 })
+      b.complete({ left: 0 })
+      first.ready()
+      expect(open).toHaveBeenCalledOnce()
+      expect(first.send).toHaveBeenLastCalledWith(
+        Uint8Array.of(1, ...a.infoHashBuffer, ...b.infoHashBuffer)
+      )
+      expect(updated).not.toHaveBeenCalled()
+      first.reply({ action: 'ack', op: 1, count: 2 })
+      expect(updated).toHaveBeenCalledOnce()
+      first.reply({ action: 'demand', info_hash: a.infoHashBinary, peer: '8.8.8.8:123' })
+      for (const peer of [
+        '127.0.0.1:99',
+        '[::ffff:127.0.0.1]:80',
+        'example.org:443',
+        '8.8.8.8:65536',
+        '8.8.8.8:4567',
+      ])
+        first.reply({ action: 'demand', info_hash: b.infoHashBinary, peer })
+      expect(demand.mock.calls).toEqual([['8.8.8.8:4567']])
+      a.stop()
+      vi.advanceTimersByTime(20)
+      expect(first.send).toHaveBeenLastCalledWith(Uint8Array.of(2, ...a.infoHashBuffer))
+      first.reply({ action: 'ack', op: 2, count: 1 })
+      vi.advanceTimersByTime(30000)
+      expect(first.ping).toHaveBeenCalledWith(Uint8Array.of(0, 0, 1, 14))
+      first.emit('close')
+      vi.advanceTimersByTime(1000)
+      second.ready()
+      expect(second.send).toHaveBeenLastCalledWith(Uint8Array.of(1, ...b.infoHashBuffer))
+      second.reply({ action: 'ack', op: 1, count: 1 })
+      b.destroy()
+      expect(second.close).toHaveBeenCalledOnce()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      a.destroy()
+      b.destroy()
+      vi.useRealTimers()
+    }
+  })
+
+  test('only rejected hashes switch to ordinary announces', () => {
+    vi.useFakeTimers()
+    const first = socketV1()
+    const legacy = createMockSocket(true)
+    const Client = createTrackerClient(
+      null,
+      null,
+      Peer,
+      vi.fn(() => legacy).mockReturnValueOnce(first)
+    )
+    const a = new Client(options)
+    const b = new Client({ ...options, infoHash: 'ff'.repeat(20) })
+    try {
+      a.start({ left: 0 })
+      b.start({ left: 0 })
+      first.ready()
+      first.reply({ action: 'ack', op: 1, count: 2, failed: [1] })
+      expect(first.close).not.toHaveBeenCalled()
+      expect(legacy.send).toHaveBeenCalledOnce()
+      expect(JSON.parse(legacy.send.mock.calls[0]![0])).toMatchObject({
+        action: 'announce',
+        info_hash: b.infoHashBinary,
+      })
+      const scraped = vi.fn()
+      a.on('scrape', scraped)
+      a.scrape()
+      first.reply({ action: 'scrape', files: { [a.infoHashBinary]: { complete: 1 } } })
+      expect(scraped).toHaveBeenCalledWith(
+        expect.objectContaining({ infoHash: a.infoHash, complete: 1 })
+      )
+    } finally {
+      a.destroy()
+      b.destroy()
+      vi.useRealTimers()
+    }
+  })
+
+  test('browser sessions keep one heartbeat and leave when a seed loses a piece', () => {
+    vi.useFakeTimers()
+    const socket = createMockSocket(true)
+    const ordinary = createMockSocket(true)
+    const open = vi.fn(() => ordinary).mockReturnValueOnce(socket)
+    vi.stubGlobal('WebSocket', function () {
+      return open()
+    })
+    const Client = createTrackerClient(null, null, Peer)
+    const client = new Client({ ...options, announce: 'wss://seed.test' })
+    try {
+      client.start({ left: 0 })
+      socket.emit('open')
+      expect(JSON.parse(socket.send.mock.calls[0]![0])).toMatchObject({
+        action: 'hello',
+        tcp: false,
+        utp: false,
+      })
+      socket.emit('message', {
+        data: JSON.stringify({ action: 'ready', version: 1, batch: 2048, heartbeat: 30 }),
+      })
+      vi.advanceTimersByTime(20)
+      socket.emit('message', { data: JSON.stringify({ action: 'ack', op: 1, count: 1 }) })
+      vi.advanceTimersByTime(30000)
+      expect(socket.send).toHaveBeenLastCalledWith(
+        JSON.stringify({ action: 'scrape', info_hash: client.infoHashBinary })
+      )
+      ordinary.readyState = 0
+      client.update({ left: 10 })
+      expect(socket.close).toHaveBeenCalledOnce()
+      expect(open).toHaveBeenCalledTimes(2)
+    } finally {
+      client.destroy()
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
+  })
+
+  test('does not send a hello without the Node upgrade header', () => {
+    const first = createMockSocket(true)
+    const legacy = createMockSocket(true)
+    const Client = createTrackerClient(
+      null,
+      null,
+      Peer,
+      vi.fn(() => legacy).mockReturnValueOnce(first)
+    )
+    const client = new Client(options)
+    try {
+      client.start({ left: 0 })
+      first.emit('open')
+      expect(first.send).not.toHaveBeenCalled()
+      expect(JSON.parse(legacy.send.mock.calls[0]![0])).toMatchObject({ action: 'announce' })
+    } finally {
+      client.destroy()
+    }
+  })
+})

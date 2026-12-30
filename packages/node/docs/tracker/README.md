@@ -47,6 +47,28 @@ The client checks TXT records at tracker startup. It keeps a listed endpoint. If
 
 HTTPS stays on HTTPS. Only URLs with the root or `/announce` path and no credentials, query or fragment can be rewritten. An unlisted URL outside these rules is skipped. Missing records, DNS errors, a two-second timeout or a full lookup pool (32 distinct hosts) leave the original URL unchanged.
 
+### Large seed libraries
+
+The JS engine automatically groups complete public seeds when WebRTC is available and the tracker list contains exactly the root WebSocket and HTTP announce URLs for the same host. For example, pass the following list to `client.seed()` or embed it in the torrent.
+
+```js
+const announce = ['wss://tracker.z-torrent.xyz', 'https://tracker.z-torrent.xyz/announce']
+client.seed(path, { announce })
+```
+
+The tracker must advertise `X-ZTorrent-Session: 1`. One socket per peer identity and listening configuration registers up to 2,048 hashes per frame and refreshes the session with a single ping. After a disconnect, the client registers the remaining seeds again. An unsupported tracker uses ordinary announces. A rejected registration falls back individually. Private, partial and hybrid torrents, proxy connections and lists with extra trackers keep ordinary discovery. Set `tracker: { library: false }` to opt out.
+
+A `peerDemand` event on the torrent carries a public reader address. By default the seed can dial the reader within the peer budget and blocklist rules. Set `seedOutgoingConnections: false` to skip this dial. The standalone tracker `Client` requires `library: true`, a common peer ID and port, and `start({ left: 0 })`. It emits `demand` for the caller to handle. A batch registration `update` confirms the hash and tracker URL. Use `scrape()` for swarm counts.
+
+To check availability explicitly, supply up to 256 **public** v1 or v2 hashes. This sends the requested hashes to the tracker. Counts describe registrations and do not guarantee that a peer is reachable.
+
+```js
+import { getAvailability } from '@z-torrent/node/tracker'
+
+const counts = await getAvailability('https://tracker.z-torrent.xyz', [infoHash])
+const { seeds, webrtc } = counts[infoHash]
+```
+
 ## API
 
 Use named imports from the tracker entry point.

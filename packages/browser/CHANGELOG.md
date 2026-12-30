@@ -1,5 +1,11 @@
 # @z-torrent/browser
 
+## 0.6.2
+
+### Patch Changes
+
+- Use one tracker session for complete public seeds on tracker.z-torrent.xyz. Answer incoming WebRTC offers and expose getAvailability() from the tracker entry point.
+
 ## 0.6.1
 
 ### Patch Changes

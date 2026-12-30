@@ -16,15 +16,28 @@ export class TorrentDiscovery {
     let trackerOpts: DiscoveryOptions['tracker'] = torrent.client.tracker
     const ctr = torrent.client.tracker === true ? {} : torrent.client.tracker
     if (ctr && typeof ctr === 'object') {
+      const { peerPool, platform } = torrent.client
       trackerOpts = Object.assign({}, ctr, {
+        library:
+          torrent.private || torrent.version === 'hybrid'
+            ? false
+            : platform.isBrowser
+              ? ctr.library
+              : ctr.library !== false,
+        canSeed: () => !torrent.private && torrent.canSeed,
+        utp: torrent.client.utp,
+        uploadBps: Math.max(0, torrent.client.throttleGroups?.up.rate ?? 0),
+        connections: () => (peerPool ? peerPool.limit - peerPool.free : 0),
         dnsPreferences: !torrent.private && ctr.dnsPreferences === true,
         getAnnounceOpts: (): TrackerAnnounceOpts => {
           if (torrent.destroyed) return {}
 
+          const downloaded = torrent.downloaded
           const opts: TrackerAnnounceOpts = {
             uploaded: torrent.uploaded,
-            downloaded: torrent.downloaded,
-            left: Math.max(torrent.length - torrent.downloaded, 0),
+            downloaded,
+            // A magnet without metadata must still request peers.
+            left: Math.max(torrent.length - downloaded, torrent.isSeeder ? 0 : 1),
           }
           if (ctr.getAnnounceOpts) {
             Object.assign(opts, ctr.getAnnounceOpts())

@@ -33,6 +33,7 @@ export interface Discovery {
   removeListener(event: string, fn: (...args: unknown[]) => void): void
   destroy(): void
   complete(opts?: object): void
+  update?(): void
 }
 
 /** Options for createDiscovery */

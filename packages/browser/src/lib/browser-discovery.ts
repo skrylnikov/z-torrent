@@ -4,6 +4,7 @@
  */
 
 import type { Discovery, DiscoveryOptions } from '@z-torrent/core'
+import type { TrackerClientOptions } from '@z-torrent/core/tracker'
 
 import { Client } from '../tracker.js'
 
@@ -31,19 +32,19 @@ export class BrowserDiscovery implements Discovery {
       )
       return
     }
-    const trackerOpts = (opts.tracker || {}) as Record<string, unknown>
+    const trackerOpts = (opts.tracker || {}) as TrackerClientOptions
+    const library =
+      trackerOpts.library ??
+      wsAnnounce.every((url) => /^wss:\/\/tracker\.z-torrent\.xyz\/?$/.test(url))
     for (const infoHash of [opts.infoHash, opts.infoHashV2Truncated]) {
       if (!infoHash) continue
       const tracker = new Client({
+        ...trackerOpts,
         infoHash,
         peerId: opts.peerId,
         port: opts.port,
         announce: wsAnnounce,
-        getAnnounceOpts: trackerOpts['getAnnounceOpts'] as
-          | (() => Record<string, unknown>)
-          | undefined,
-        rtcConfig: trackerOpts['rtcConfig'] as ConstructorParameters<typeof RTCPeerConnection>[0],
-        wrtc: trackerOpts['wrtc'],
+        library: library && !opts.infoHashV2Truncated,
         userAgent: opts.userAgent,
       })
       tracker.on('trackerError', (err: Error) => this.#emit('trackerError', err))
@@ -73,6 +74,10 @@ export class BrowserDiscovery implements Discovery {
 
   #emit(event: string, ...args: unknown[]): void {
     for (const fn of this.#listeners[event] ?? []) fn(...args)
+  }
+
+  update(): void {
+    for (const tracker of this.#trackers) tracker.update()
   }
 
   complete(opts?: object): void {

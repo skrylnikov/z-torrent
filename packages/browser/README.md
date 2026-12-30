@@ -10,6 +10,14 @@ The browser accepts v1, v2 and hybrid magnets and metainfo bytes. For a hybrid m
 
 Use `so=0,2-4` in a magnet for selective downloads. Once the selection is complete, `torrent.partialSeed` distinguishes a partial seed from a complete download. See [protocol support](../node/docs/bep_support.md) and [WebRTC test coverage](../../docs/interop.md).
 
+## Large seed libraries
+
+Complete public v1 and v2 torrents can share one WebSocket session on `wss://tracker.z-torrent.xyz`. Registration uses binary batches and one periodic scrape keeps the session alive. The browser answers WebRTC offers and never advertises a TCP or µTP listener. Private, partial and hybrid torrents use ordinary signaling.
+
+For a custom compatible root WebSocket URL, set `tracker: { library: true }`. Browsers cannot read WebSocket upgrade headers, so enable this only for trackers supporting [library sessions v1](../../apps/tracker/README.md). Set `library: false` to disable the extension.
+
+The optional `getAvailability(trackerUrl, hashes)` export from `@z-torrent/browser/tracker` sends up to 256 public hashes to the HTTP tracker. Use a same-origin endpoint or a tracker that permits cross-origin JSON requests. Each hash maps to `{ seeds, webrtc }`. Only the WebRTC subset can serve browser peers directly.
+
 ## Sharing existing data
 
 A browser client shares available pieces automatically. To create new metainfo use [Node.js](../node/docs/create/README.md) or [Rust](../../crates/engine/README.md). The browser client has no `client.seed()` method.

@@ -76,6 +76,10 @@ export class Discovery extends EventEmitter {
     this.emit('peer', `${host}:${peer.port}`, 'dht', id === this.#infoHashV2Truncated)
   }
 
+  #onDemand = (peer: string): void => {
+    this.emit('demand', peer)
+  }
+
   #onTrackerV2Peer = (peer: string): void => {
     this.emit('peer', peer, 'tracker', true)
   }
@@ -189,6 +193,11 @@ export class Discovery extends EventEmitter {
     }
   }
 
+  update(): void {
+    this.tracker?.update()
+    this.trackerV2?.update()
+  }
+
   complete(opts?: object): void {
     if (this.tracker) {
       this.tracker.complete(opts)
@@ -210,6 +219,7 @@ export class Discovery extends EventEmitter {
 
     const destroyTracker = (t: InstanceType<typeof Client>) => {
       t.stop()
+      t.removeListener('demand', this.#onDemand)
       t.removeListener('warning', this.#onWarning)
       t.removeListener('error', this.#onError)
       t.removeListener('peer', this.#onTrackerPeer)
@@ -263,6 +273,7 @@ export class Discovery extends EventEmitter {
 
   #createTracker(infoHashHex: string): InstanceType<typeof Client> {
     const opts = Object.assign({}, this.#trackerOpts, {
+      ...(this.#infoHashV2Truncated ? { library: false } : {}),
       infoHash: infoHashHex,
       announce: this.#announce ?? [],
       peerId: this.peerId,
@@ -272,6 +283,7 @@ export class Discovery extends EventEmitter {
 
     const tracker = new Client(opts)
     tracker.on('trackerError', (err: Error) => this.emit('trackerError', err))
+    tracker.on('demand', this.#onDemand)
     tracker.on('warning', this.#onWarning)
     tracker.on('error', this.#onError)
     tracker.on('peer', infoHashHex === this.infoHash ? this.#onTrackerPeer : this.#onTrackerV2Peer)

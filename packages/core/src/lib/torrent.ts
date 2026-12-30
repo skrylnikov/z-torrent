@@ -363,6 +363,11 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     return this.pieces.length > 0 && this.#verified === this.pieces.length
   }
 
+  /** Whether this torrent can advertise a complete upload source. */
+  get canSeed(): boolean {
+    return this.isSeeder && this.#uploadSlots.enabled && this.client.throttleGroups.up.rate !== 0
+  }
+
   /** BEP 21 — all selected pieces are verified, but the torrent is incomplete. */
   get partialSeed(): boolean {
     return this.#partialSeed
@@ -574,6 +579,26 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     discovery.on('trackerError', switchTracker)
     discovery.on('error', (...args: unknown[]) => {
       if (this.discovery === discovery && !switchTracker()) this.#destroyTorrent(args[0] as Error)
+    })
+
+    discovery.on('demand', (peer: unknown) => {
+      if (
+        this.discovery !== discovery ||
+        this.destroyed ||
+        this.private ||
+        !this.canSeed ||
+        typeof peer !== 'string'
+      )
+        return
+      this.emit('peerDemand', peer)
+      if (
+        !this.destroyed &&
+        !this.paused &&
+        this.client.seedOutgoingConnections !== false &&
+        this.#numConns + this.#connector.pending < this.peerLimit &&
+        (this.client.peerPool?.free ?? 1) > 0
+      )
+        this.addPeer(peer, Peer.SOURCE_TRACKER)
     })
 
     this.discovery.on('peer', (...args: unknown[]) => {
@@ -1536,8 +1561,10 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
       throw new RangeError('Invalid piece index')
     if (!this.bitfield!.get(index)) return
 
+    const wasSeeder = this.isSeeder
     this.#markUnverified(index)
     this.done = false
+    if (wasSeeder) this.discovery?.update?.()
     this.#verifiedCursors = new WeakMap()
     this.#scheduler.reset()
     const superSeed = this.superSeed

@@ -1,5 +1,11 @@
 # @z-torrent/core
 
+## 0.6.2
+
+### Patch Changes
+
+- Share a WebSocket session across complete public seeds, batch registrations and restore them after reconnecting. Keep requesting peers for magnets until the metadata arrives.
+
 ## 0.6.1
 
 ### Patch Changes

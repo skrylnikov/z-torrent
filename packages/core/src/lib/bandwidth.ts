@@ -44,6 +44,10 @@ export class ThrottleGroup {
     if (!this.setLimit(rate)) throw new RangeError('Invalid bandwidth limit')
   }
 
+  get rate(): number {
+    return this.#rate
+  }
+
   setLimit(rate: number): boolean {
     if (!Number.isFinite(rate) || (rate < 0 && rate !== -1)) return false
     const next = Math.round(rate)

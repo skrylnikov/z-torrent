@@ -16,6 +16,10 @@ export class UploadSlots {
 
   constructor(private readonly _slots: number) {}
 
+  get enabled(): boolean {
+    return this._slots > 0
+  }
+
   update(wires: readonly UploadPeer[]): void {
     const wireStack = wires
       .map((wire) => ({

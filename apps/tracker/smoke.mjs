@@ -4,7 +4,7 @@ import { once } from 'node:events'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 
-import { Client } from '../../packages/node/dist/tracker/client.js'
+import { Client, getAvailability } from '../../packages/node/dist/tracker/client.js'
 
 const count = Number(process.env.ZT_SEED_COUNT ?? 1000)
 assert(Number.isInteger(count) && count > 0 && count <= 100000)
@@ -31,12 +31,7 @@ try {
   assert(host, line.toString())
   const base = 'http://' + host
   const api = async (path, init) => (await fetch(base + path, init)).json()
-  const availability = async () =>
-    api('/v1/availability', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify([hash, hash + '0'.repeat(24)]),
-    })
+  const availability = () => getAvailability(base, [hash, hash + '0'.repeat(24)])
   async function connect(path = '/') {
     const ws = new WebSocket('ws://' + host + path)
     const messages = []
@@ -188,6 +183,35 @@ try {
   next.close()
   for (let i = 0; i < 100 && (await api('/stats.json')).memberships; i++) await sleep(20)
   assert.equal((await api('/stats.json')).torrents, 0)
+  const clients = []
+  try {
+    const registered = Array.from({ length: count }, (_, id) => {
+      const client = new Client({
+        announce: [base + '/announce', 'ws://' + host],
+        peerId: Buffer.from(peer_id),
+        port: 51234,
+        library: true,
+        infoHash: id === 0 ? hash : id.toString(16).padStart(40, '0'),
+      })
+      clients.push(client)
+      const ack = once(client, 'update')
+      client.start({ left: 0 })
+      return ack
+    })
+    await Promise.all(registered)
+    const snapshot = await api('/stats.json')
+    assert.equal(snapshot.sockets, 1)
+    assert.equal(snapshot.memberships, count)
+    assert.deepEqual((await getAvailability(base, [hash]))[hash], { seeds: 1, webrtc: 1 })
+    clients[0].stop()
+    for (let i = 0; i < 100 && (await availability())[hash].seeds; i++) await sleep(20)
+    assert.equal((await api('/stats.json')).memberships, count - 1)
+    console.log({ jsRegistrations: count, sockets: snapshot.sockets })
+  } finally {
+    for (const client of clients) client.destroy()
+  }
+  for (let i = 0; i < 100 && (await api('/stats.json')).memberships; i++) await sleep(20)
+  assert.equal((await api('/stats.json')).memberships, 0)
   console.log('HTTP, UDP, WebTorrent, batch, demand, availability, reconnect and cleanup passed')
 } finally {
   clearTimeout(limit)

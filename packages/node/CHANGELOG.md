@@ -1,5 +1,11 @@
 ## [2.8.5](https://github.com/webtorrent/webtorrent/compare/v2.8.4...v2.8.5) (2025-11-30)
 
+## 0.6.2
+
+### Patch Changes
+
+- Register complete public seeds in batches on compatible trackers with WebRTC enabled. Handle reader demand within the peer budget and expose getAvailability() from the tracker entry points.
+
 ## 0.6.1
 
 ### Patch Changes

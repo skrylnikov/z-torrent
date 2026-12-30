@@ -79,6 +79,7 @@ export class ZTorrentCore extends EventEmitter implements ZTorrentClient {
   torrents: Torrent[]
   #maxConns: number | undefined
   readonly peerPool: PeerPool
+  readonly seedOutgoingConnections?: boolean
   downloadLimit: number
 
   get maxConns(): number {
@@ -141,6 +142,8 @@ export class ZTorrentCore extends EventEmitter implements ZTorrentClient {
     this.utPex = opts.utPex !== false
     this.torrents = []
     this.#maxConns = opts.maxConns
+    if (opts.seedOutgoingConnections !== undefined)
+      this.seedOutgoingConnections = opts.seedOutgoingConnections
     this.peerPool = new PeerPool(opts.sessionPeerLimit ?? 256)
     this.utp = platform.utpSupport && opts.utp !== false
 

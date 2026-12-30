@@ -23,9 +23,19 @@ export const Client = createTrackerClient(
   HTTPTracker,
   UDPTracker,
   Peer,
-  (url, agent) => new WebSocket(url, { agent: agent as Agent | undefined }),
+  (url, agent, localAddress) => {
+    const socket = Object.assign(
+      new WebSocket(url, { agent: agent as Agent | undefined, localAddress }),
+      { sessionV1: false }
+    )
+    socket.once('upgrade', (response) => {
+      socket.sessionV1 = response.headers['x-ztorrent-session'] === '1'
+    })
+    return socket
+  },
   trackerPreferences
 )
 export type Client = InstanceType<typeof Client>
 
 export type { AnnounceOptions, ScrapeOptions, ScrapeResponse } from '@z-torrent/core/tracker'
+export { getAvailability, type Availability } from '@z-torrent/core/tracker'

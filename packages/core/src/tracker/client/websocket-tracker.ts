@@ -7,18 +7,21 @@ import { Tracker } from './tracker.js'
 
 const debug = Debug('@z-torrent/core:tracker:websocket-tracker')
 type SocketData = Uint8Array | string
-interface TrackerSocket {
+export interface TrackerSocket {
+  sessionV1?: boolean
+  ping?(data: Uint8Array): void
+  once?(event: 'pong', listener: () => void): unknown
   readonly readyState: number
   readonly OPEN: number
   readonly CLOSED: number
   binaryType: string
-  send(data: string): void
+  send(data: string | Uint8Array<ArrayBuffer>): void
   close(): void
   addEventListener(type: 'open' | 'close' | 'error', listener: () => void): void
   addEventListener(type: 'message', listener: (event: { data: unknown }) => void): void
 }
 
-export type SocketFactory = (url: string, agent: unknown) => TrackerSocket
+export type SocketFactory = (url: string, agent: unknown, localAddress?: string) => TrackerSocket
 
 interface PoolEntry {
   socket: TrackerSocket
@@ -34,7 +37,7 @@ type TrackerPeer = InstanceType<PeerConstructor> & {
   id?: string
   trackerTimeout?: ReturnType<typeof setTimeout>
 }
-interface AnnounceData {
+export interface AnnounceData {
   action: 'announce'
   info_hash: string
   peer_id?: string
@@ -104,7 +107,8 @@ export class WebSocketTracker extends Tracker {
     client: TrackerClientContext,
     announceUrl: string,
     private readonly Peer: PeerConstructor,
-    private readonly openSocket?: SocketFactory
+    private readonly openSocket?: SocketFactory,
+    sharedSocket?: TrackerSocket
   ) {
     super(client, announceUrl)
     const proxy = client.proxyOpts
@@ -128,10 +132,11 @@ export class WebSocketTracker extends Tracker {
     this.retries = 0
     this.reconnectTimer = null
     this.expectingResponse = false
-    this._openSocket()
+    if (sharedSocket) this.socket = sharedSocket
+    else this._openSocket()
   }
 
-  override announce(opts: { event?: string; numwant?: number }): void {
+  override announce(opts: { event?: string; numwant?: number; left?: number | string }): void {
     if (this.destroyed || this.reconnecting || !this.socket) return
     if (this.socket.readyState !== this.socket.OPEN) {
       this.#pending.push(() => this.announce(opts))
@@ -143,7 +148,12 @@ export class WebSocketTracker extends Tracker {
       info_hash: this.client.infoHashBinary,
       peer_id: this.client.peerIdBinary,
     })
-    if (opts.event === 'stopped' || opts.event === 'completed') {
+    if (
+      opts.event === 'stopped' ||
+      opts.event === 'completed' ||
+      opts.left === 0 ||
+      opts.left === '0'
+    ) {
       this._send(params)
     } else {
       const maxNumwant = this._successfulConnections > 0 ? MAX_NUMWANT : INITIAL_NUMWANT
