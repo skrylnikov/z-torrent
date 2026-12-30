@@ -174,7 +174,7 @@ impl Native {
         let mut jobs = Vec::new();
         let mut demand = Vec::new();
         let cap = self.down.rate();
-        for t in self.ordered() {
+        for t in self.ordered(true) {
             let mut p = t.progress.lock();
             if p.active.is_none() || p.error.is_some() {
                 p.budget = Budget::new(self.peer_limit, self.session_peer_limit);
@@ -198,7 +198,8 @@ impl Native {
                 p.budget.sample(rate, full, more, saturated);
             }
             let candidates = if seed {
-                known.min(4)
+                // Discovered addresses may be stale. Only live peers compete for a seed's grant.
+                0
             } else if self.web.is_some() {
                 known + t.store.layout.web_seeds.len().min(2)
             } else {

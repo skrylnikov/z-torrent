@@ -10166,7 +10166,7 @@ dependencies = [
 
 [[package]]
 name = "z-torrent-dht"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "aws-lc-rs",
@@ -10734,7 +10734,7 @@ dependencies = [
 
 [[package]]
 name = "ztorrent-rust"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "anyhow",
  "aws-lc-sys",

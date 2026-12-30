@@ -674,7 +674,7 @@ fn independent_hash_folders_can_register_while_a_scan_is_blocked() -> Result<(),
 }
 
 #[tokio::test]
-#[ignore = "local timing run, requires 1000 open files"]
+#[ignore = "local timing run"]
 async fn seed_restart_timing() -> Result<(), Error> {
     use std::time::Instant;
     let dir = Sandbox::new();
@@ -1123,5 +1123,272 @@ async fn bep38_reuses_v2_pieces_in_hybrid_downloads() -> Result<(), Error> {
     assert_eq!(fs::read(dir.0.join("root/new"))?, data);
     client.close().await;
     publisher.close().await;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stale_candidates_do_not_block_incoming_seeds() -> Result<(), Error> {
+    let dir = Sandbox::new();
+    let count = std::env::var("ZT_SEED_COUNT").map_or(8, |s| s.parse::<usize>().unwrap());
+    let owner = dir
+        .client("library")
+        .utp(false)
+        .session_peer_limit((count / 2).clamp(1, 256))
+        .read_only_seeds()
+        .build()
+        .await?;
+    let dummy = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let addr = dummy.local_addr()?;
+    tokio::spawn(async move {
+        while let Ok((socket, _)) = dummy.accept().await {
+            drop(socket);
+        }
+    });
+    #[cfg(unix)]
+    let baseline = fs::read_dir("/dev/fd").ok().map(|files| files.count());
+    let mut seeds = Vec::new();
+    let started = std::time::Instant::now();
+    for i in 0..count {
+        let path = dir.0.join(format!("library/{i}.bin"));
+        fs::write(&path, [42; 4096])?;
+        let seed = owner.seed_with(path, Version::V2, vec![]).await?;
+        seed.add_peer(addr).await?;
+        seeds.push(seed);
+    }
+    eprintln!("{count} seeds registered in {:?}", started.elapsed());
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(seeds.iter().all(|t| t.peer_candidates().unwrap() == 1));
+    #[cfg(unix)]
+    if let Ok(files) = fs::read_dir("/dev/fd") {
+        let open = files.count();
+        eprintln!("open descriptors {open}");
+        if count >= 1000 {
+            assert!(open < baseline.unwrap() + 512);
+        }
+    }
+    let reader = dir
+        .client("reader")
+        .utp(false)
+        .download_only()
+        .build()
+        .await?;
+    let mut times = vec![];
+    assert!(seeds.last().unwrap().transfer_policy()?.1 >= 1);
+    for n in 0..count.min(50) {
+        let i = count - 1 - n * count / count.min(50);
+        let start = std::time::Instant::now();
+        let copy = reader
+            .add_with(
+                seeds[i].metainfo()?.as_slice(),
+                AddOptions {
+                    peers: vec![owner.local_addr()],
+                    ..Default::default()
+                },
+            )
+            .await?;
+        assert_eq!(
+            timeout(Duration::from_secs(4), copy.read(0, 0, 4096)).await??,
+            vec![42; 4096]
+        );
+        times.push(start.elapsed());
+    }
+    times.sort();
+    eprintln!(
+        "{} verified reads, p95 {:?}",
+        times.len(),
+        times[(times.len() * 95).div_ceil(100) - 1]
+    );
+    reader.close().await;
+    owner.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn read_only_seed_refuses_replaced_file() -> Result<(), Error> {
+    let dir = Sandbox::new();
+    let owner = dir.client("library").read_only_seeds().build().await?;
+    let path = dir.0.join("library/song");
+    fs::write(&path, b"original")?;
+    let seed = owner.seed("song").await?;
+    fs::rename(&path, dir.0.join("original"))?;
+    fs::write(&path, b"replaced")?;
+    assert!(seed.read(0, 0, 8).await.is_err());
+    owner.close().await;
+    Ok(())
+}
+
+#[cfg(feature = "webrtc")]
+#[tokio::test]
+async fn passive_seeds_share_socket_and_leave_independently() -> Result<(), Error> {
+    use futures::StreamExt;
+    let dir = Sandbox::new();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let url = format!("ws://{}/", listener.local_addr()?);
+    let owner = dir
+        .client("library")
+        .trackers(true)
+        .webrtc(vec![])
+        .read_only_seeds()
+        .build()
+        .await?;
+    let mut seeds = vec![];
+    for name in ["one", "two"] {
+        fs::write(dir.0.join("library").join(name), name)?;
+        seeds.push(
+            owner
+                .seed_with(
+                    name,
+                    Version::V1,
+                    vec![
+                        url.clone(),
+                        format!("http://{}/announce", listener.local_addr()?),
+                    ],
+                )
+                .await?,
+        );
+    }
+    let (stream, _) = timeout(Duration::from_secs(5), listener.accept()).await??;
+    let mut ws = tokio_tungstenite::accept_async(stream).await?;
+    let mut hashes = std::collections::HashSet::new();
+    for event in ["started", "started", "stopped"] {
+        if event == "stopped" {
+            seeds[0].remove().await?;
+        }
+        let frame = timeout(Duration::from_secs(4), ws.next()).await?.unwrap()?;
+        let msg: serde_json::Value = serde_json::from_slice(&frame.into_data())?;
+        assert_eq!(msg["event"], event);
+        assert!(msg["offers"].is_null());
+        let hash = msg["info_hash"].as_str().unwrap().to_owned();
+        if event == "started" {
+            assert!(hashes.insert(hash));
+        } else {
+            assert!(hashes.remove(&hash));
+        }
+    }
+    // A tracker without the session header still gets both regular announces.
+    let (http, _) = timeout(Duration::from_secs(4), listener.accept()).await??;
+    http.readable().await?;
+    let mut buf = [0; 1024];
+    let len = http.try_read(&mut buf)?;
+    assert!(buf[..len].starts_with(b"GET /announce?"));
+    drop(http);
+    owner.close().await;
+    Ok(())
+}
+
+#[cfg(feature = "webrtc")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "build apps/tracker first"]
+async fn tracker_session_serves_tcp_and_webrtc() -> Result<(), Error> {
+    use std::{
+        io::{BufRead, BufReader},
+        process::{Child, Command, Stdio},
+    };
+    struct Server(Child);
+    impl Drop for Server {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let bin = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../apps/tracker/target/debug/z-torrent-tracker");
+    let launch = |port: u16| -> Result<_, Error> {
+        let mut server = Server(
+            Command::new(&bin)
+                .env("ZT_BIND", "127.0.0.1")
+                .env("PORT", port.to_string())
+                .stderr(Stdio::piped())
+                .spawn()?,
+        );
+        let line = BufReader::new(server.0.stderr.take().unwrap())
+            .lines()
+            .next()
+            .expect("tracker did not start")?;
+        let addr = line
+            .split_whitespace()
+            .last()
+            .unwrap()
+            .parse::<std::net::SocketAddr>()?;
+        Ok((server, addr))
+    };
+    let (server, addr) = launch(0)?;
+    let http = reqwest::Client::builder().no_proxy().build()?;
+    let dir = Sandbox::new();
+    let rtc = |name: &str| {
+        dir.client(name)
+            .trackers(true)
+            .utp(false)
+            .webrtc(vec![])
+            .rtc_host(std::net::Ipv4Addr::LOCALHOST)
+    };
+    let owner = rtc("library").read_only_seeds().build().await?;
+    let mut seeds = vec![];
+    let n = std::env::var("ZT_SEED_COUNT").map_or(32, |v| v.parse::<usize>().unwrap());
+    assert!((2..=100_000).contains(&n));
+    for i in 0..n {
+        let path = dir.0.join(format!("library/{i}.bin"));
+        fs::write(&path, [42; 4096])?;
+        seeds.push(
+            owner
+                .seed_with(
+                    path,
+                    Version::V2,
+                    vec![format!("http://{addr}/announce"), format!("ws://{addr}/")],
+                )
+                .await?,
+        );
+    }
+    let stats = || async {
+        let text = http
+            .get(format!("http://{addr}/stats.json"))
+            .send()
+            .await?
+            .text()
+            .await?;
+        Ok::<serde_json::Value, Error>(serde_json::from_str(&text)?)
+    };
+    let registered = || async {
+        timeout(Duration::from_secs(12), async {
+            loop {
+                let snapshot = stats().await.unwrap();
+                if snapshot["memberships"] == n && snapshot["sockets"] == 1 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await
+    };
+    registered().await?;
+    drop(server);
+    let (_restarted, _) = launch(addr.port())?;
+    registered().await?;
+    let seed = seeds.last().unwrap();
+    for (name, client, index) in [
+        ("tcp", dir.client("tcp").trackers(true).utp(false), 0),
+        ("rtc", rtc("rtc").tcp(false), 2),
+    ] {
+        let reader = client.download_only().build().await?;
+        let copy = reader.add(seed.metainfo()?.as_slice()).await?;
+        let result = timeout(Duration::from_secs(12), copy.read(0, 0, 4096)).await;
+        assert!(result.is_ok(), "failed {name} transfer");
+        assert_eq!(result??, vec![42; 4096]);
+        assert_eq!(copy.activity()?.transports[index].downloaded, 4096);
+        reader.close().await;
+    }
+    assert!(
+        http.get(format!("http://{addr}/metrics"))
+            .send()
+            .await?
+            .text()
+            .await?
+            .lines()
+            .any(|l| l.starts_with("zt_tracker_demand_total ") && !l.ends_with(" 0"))
+    );
+    seeds[0].remove().await?;
+    tokio::time::sleep(Duration::from_millis(1300)).await;
+    assert_eq!(stats().await?["activeTorrents"], n - 1);
+    owner.close().await;
     Ok(())
 }

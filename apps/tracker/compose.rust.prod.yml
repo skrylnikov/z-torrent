@@ -1,0 +1,20 @@
+services:
+  tracker:
+    image: ztorrent-tracker:rust-0.1.0
+    pull_policy: never
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    mem_limit: 512m
+    environment:
+      ZT_TRUSTED_PROXY: ${ZT_TRUSTED_PROXY:?Set the Caddy IP on caddy_network}
+    networks:
+      - caddy_network
+    labels:
+      caddy: tracker.z-torrent.xyz
+      caddy.respond: '/metrics 404'
+      caddy.reverse_proxy: '{{upstreams 8000}}'
+
+networks:
+  caddy_network:
+    external: true

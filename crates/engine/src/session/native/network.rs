@@ -48,6 +48,13 @@ pub(super) struct Addresses {
     pub blocked: HashSet<SocketAddr>,
 }
 
+#[cfg_attr(not(feature = "webrtc"), allow(dead_code))]
+pub(super) enum Notice {
+    Registered(bool),
+    Disconnected,
+    Demand(SocketAddr),
+}
+
 pub(super) enum Listener {
     Tcp(TcpListener),
     Utp(Arc<UtpSocketUdp>),
@@ -560,14 +567,8 @@ impl Native {
                 else {
                     return;
                 };
-                let torrent = client
-                    .torrents
-                    .lock()
-                    .values()
-                    .find(|t| {
-                        t.store.layout.hash == hash || t.store.layout.other_swarm() == Some(hash)
-                    })
-                    .cloned();
+                drop(_permit);
+                let torrent = client.torrents.lock().by_swarm(hash);
                 let Some(t) = torrent else { return };
                 let Some(token) = t.progress.lock().active.clone() else {
                     return;
@@ -664,8 +665,16 @@ impl Native {
         let selected = |i: usize| if rotate { &urls[i..=i] } else { &urls[..] };
         let hashes: Vec<_> = std::iter::once(l.hash).chain(l.other_swarm()).collect();
         let mut policy = t.addresses.subscribe();
-        let mut source = self.discover(&hashes, &[], selected(index), Some(t.clone()));
         let mut rtc = signaling::Peers::new(self, &hashes, selected(index), Some(t.clone()));
+        let mut notices = rtc.notices.take();
+        let mut paired = notices.is_some();
+        let mut fallback = paired.then(|| tokio::time::Instant::now() + Duration::from_secs(5));
+        let mut source = self.discover(
+            &hashes,
+            &[],
+            if paired { &[] } else { selected(index) },
+            Some(t.clone()),
+        );
         let mut channels = tokio::task::JoinSet::new();
         if let Some(web) = &self.web {
             web.start(&mut channels, self, t.clone());
@@ -676,7 +685,7 @@ impl Native {
         let mut tried = HashSet::new();
         let mut rotation = rotation::Rotation::default();
         let startup = tokio::time::Instant::now() + Duration::from_millis(500);
-        let mut probing = self.peer_limit.is_none();
+        let mut probing = self.peer_limit.is_none() && !t.store.read_only;
         let mut tick = tokio::time::interval_at(
             tokio::time::Instant::now() + Duration::from_secs(1),
             rotation::PERIOD,
@@ -717,7 +726,8 @@ impl Native {
             let limit = if seed { grant.min(4) } else { grant };
             t.candidates.store(known.len(), Ordering::Relaxed);
             let can_dial = healthy && active.len() < limit && live < grant;
-            if can_dial && self.peer_slots.available_permits() == 0 {
+            let reserve = if seed { self.session_peer_limit / 4 } else { 0 };
+            if can_dial && !seed && self.peer_slots.available_permits() == 0 {
                 retry = Some(Instant::now() + Duration::from_millis(250));
             } else if can_dial {
                 let now = Instant::now();
@@ -771,8 +781,18 @@ impl Native {
                     if active.contains(&addr) {
                         continue;
                     }
-                    let Ok(slot) = self.peer_slots.clone().try_acquire_owned() else {
-                        retry = Some(Instant::now() + Duration::from_millis(250));
+                    // Background seed probes leave room for incoming connections.
+                    let slot = self.peer_slots.clone().try_acquire_owned();
+                    let Some(slot) = slot
+                        .ok()
+                        .filter(|_| self.peer_slots.available_permits() >= reserve)
+                    else {
+                        let delay = if seed {
+                            Duration::from_millis(rand::random_range(1000..5000))
+                        } else {
+                            Duration::from_millis(250)
+                        };
+                        retry = Some(now + delay);
                         break;
                     };
                     active.insert(addr);
@@ -855,6 +875,45 @@ impl Native {
                     None
                 }
                 _=policy.changed()=>{refresh=true;None}
+                _ = async { tokio::time::sleep_until(fallback.unwrap()).await }, if fallback.is_some() => {
+                    fallback = None;
+                    paired = false;
+                    source = self.discover(&hashes, &[], selected(index), Some(t.clone()));
+                    None
+                }
+                notice = async { notices.as_mut().unwrap().recv().await }, if notices.is_some() => {
+                    match notice {
+                        Some(Notice::Demand(addr)) => {
+                            self.events.push(t.id, "peer_demand", json!({}));
+                            if ports::external(addr.ip()) && self.eligible(addr) && !policy.borrow().blocked.contains(&addr) {
+                                if let Some(candidate) = known.get_mut(&(addr, l.hash)) {
+                                    candidate.ready = Instant::now();
+                                }
+                                Some((addr, l.hash))
+                            } else { None }
+                        }
+                        Some(Notice::Disconnected) => {
+                            // Give one shared reconnect a chance before starting thousands of HTTP requests.
+                            if paired && fallback.is_none() {
+                                fallback = Some(tokio::time::Instant::now() + Duration::from_secs(5));
+                            }
+                            None
+                        }
+                        value => {
+                            if value.is_none() { notices = None; }
+                            let registered = matches!(value, Some(Notice::Registered(true)));
+                            fallback = None;
+                            if registered && let Some(url) = urls.iter().find(|url| url.starts_with("http")) {
+                                t.reports.lock().insert(Url::parse(url).unwrap(), api::TrackerState::Success);
+                            }
+                            if registered != paired {
+                                paired = registered;
+                                source = self.discover(&hashes, &[], if paired { &[] } else { selected(index) }, Some(t.clone()));
+                            }
+                            None
+                        }
+                    }
+                }
                 Some((id,hash,pc))=rtc.recv()=>{
                     let (client,job)=(self.clone(),t.clone());
                     channels.spawn(async move {

@@ -23,6 +23,8 @@ pub(super) struct Policy {
     pub limits: SeedLimits,
     pub rank: i64,
     pub seeded: u64,
+    #[serde(skip)]
+    since: Option<Instant>,
     idle: u64,
     #[serde(skip)]
     pub uploaded: u64,
@@ -31,6 +33,23 @@ pub(super) struct Policy {
 }
 
 impl Policy {
+    pub fn snapshot(&self) -> Self {
+        let mut policy = self.clone();
+        if let Some(start) = policy.since.take() {
+            let elapsed = start.elapsed().as_secs();
+            policy.seeded += elapsed;
+            policy.idle += elapsed;
+        }
+        policy
+    }
+
+    pub fn running(&mut self, running: bool) {
+        *self = self.snapshot();
+        if running && self.limits == SeedLimits::default() {
+            self.since = Some(Instant::now());
+        }
+    }
+
     fn tick(&mut self, received: u64, sent: u64) -> bool {
         self.seeded += 1;
         self.idle = if sent != self.uploaded {
@@ -50,8 +69,39 @@ impl Policy {
 }
 
 impl Native {
-    pub(super) fn ordered(&self) -> Vec<Arc<Torrent>> {
-        let mut jobs: Vec<_> = self.torrents.lock().values().cloned().collect();
+    pub(super) fn ordered(&self, balancing: bool) -> Vec<Arc<Torrent>> {
+        let mut jobs: Vec<_> = {
+            let all = self.torrents.lock();
+            let mut work: Vec<_> = all.scheduled.iter().map(|id| all[id].clone()).collect();
+            if balancing {
+                work.extend(
+                    self.busy_seeds
+                        .lock()
+                        .difference(&all.scheduled)
+                        .filter_map(|id| all.get(id).cloned()),
+                );
+            }
+            work
+        };
+        if balancing {
+            jobs.retain(|t| {
+                let mut p = t.progress.lock();
+                if p.finished() && p.peers.is_empty() {
+                    if t.store.read_only {
+                        self.busy_seeds.lock().remove(&t.id);
+                    }
+                    let grant = p.budget.target.min(self.session_peer_limit);
+                    if p.budget.grant != grant {
+                        p.budget.grant = grant;
+                        t.work.notify_waiters();
+                    }
+                    return false;
+                }
+                true
+            });
+        } else if self.download_slots.load(Ordering::Relaxed) == 0 {
+            return jobs;
+        }
         jobs.sort_by_cached_key(|t| (t.progress.lock().policy.rank, t.id));
         jobs
     }
@@ -60,7 +110,7 @@ impl Native {
     pub(super) fn schedule(self: &Arc<Self>, tick: bool) -> Result<()> {
         let slots = self.download_slots.load(Ordering::Relaxed);
         let mut running = 0;
-        for t in self.ordered() {
+        for t in self.ordered(false) {
             let mut p = t.progress.lock();
             if p.active.is_none() && !p.policy.queued {
                 continue;
@@ -136,6 +186,7 @@ impl Native {
                     eprintln!("queue update: {e}")
                 }
                 session.balance_peers();
+                session.seed_files.expire();
             }
         });
     }

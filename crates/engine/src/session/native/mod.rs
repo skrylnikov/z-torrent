@@ -89,7 +89,9 @@ pub(super) struct Native {
     catalog: Option<Arc<catalog::Catalog>>,
     #[cfg(feature = "sqlite")]
     database: Option<database::Database>,
-    torrents: Mutex<HashMap<usize, Arc<Torrent>>>,
+    torrents: Mutex<registry::Registry>,
+    seed_files: Arc<storage::SeedFiles>,
+    busy_seeds: Mutex<HashSet<usize>>,
     // Lock order: additions before mutations. Controls only need mutations.
     additions: Arc<tokio::sync::RwLock<()>>,
     folders: Mutex<HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>,
@@ -109,6 +111,8 @@ pub(super) struct Native {
     pex: bool,
     #[cfg(feature = "webrtc")]
     rtc: Option<rtc::Settings>,
+    #[cfg(feature = "webrtc")]
+    sockets: Arc<signaling::Sockets>,
     http: Option<http::Server>,
     web: Option<webseed::Client>,
     utp: Option<Arc<z_torrent_utp::UtpSocketUdp>>,

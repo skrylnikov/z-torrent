@@ -59,6 +59,7 @@ pub struct Dht {
     local: bool,
     bootstrap: Vec<String>,
     pending: Mutex<HashMap<Key, oneshot::Sender<Vec<u8>>>>,
+    seed_walks: Semaphore,
     slots: Semaphore,
     cancel: CancellationToken,
     path: Option<PathBuf>,
@@ -151,6 +152,7 @@ impl Dht {
             local,
             bootstrap,
             pending: Mutex::default(),
+            seed_walks: Semaphore::new(4),
             slots: Semaphore::new(16),
             cancel,
             path,
@@ -395,7 +397,10 @@ impl Dht {
                 _=tx.closed()=>(),
                 _=async{
                     loop{
-                        d.walk(hash,Some(&tx),announce.filter(|p|*p!=0 && !d.read_only),is_seed(),None,None).await;
+                        let seed=is_seed();
+                        let permit=if seed {Some(d.seed_walks.acquire().await.unwrap())} else {None};
+                        d.walk(hash,Some(&tx),announce.filter(|p|*p!=0 && !d.read_only),seed,None,None).await;
+                        drop(permit);
                         tokio::time::sleep(Duration::from_secs(300)).await;
                     }
                 }=>(),

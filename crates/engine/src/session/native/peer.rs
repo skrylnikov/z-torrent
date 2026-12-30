@@ -154,6 +154,7 @@ pub(super) async fn exchange(
     let super_seeding;
     // Waiting peers usually send only a bitfield and a few control messages.
     let mut out = Vec::with_capacity(256);
+    let mut last_payload = Instant::now();
     let mut interested;
     let mut partial;
     let mut dont_have = None;
@@ -165,6 +166,9 @@ pub(super) async fn exchange(
             "peer limit"
         );
         p.peers.insert(addr, traffic.clone());
+        if t.store.read_only {
+            n.busy_seeds.lock().insert(t.id);
+        }
         transport.connections.fetch_add(1, Relaxed);
         if outgoing {
             &t.diagnostics.outgoing
@@ -343,6 +347,7 @@ pub(super) async fn exchange(
                 transport.meter.record(0, upload);
                 transport.up.fetch_add(upload as u64, Relaxed);
                 t.events.traffic();
+                last_payload = Instant::now();
                 traffic.up.fetch_add(upload as u64, Relaxed);
                 upload = 0;
             }
@@ -367,6 +372,7 @@ pub(super) async fn exchange(
         let max_frame = (remote_pieces.bits.len() + 1).max(64 << 10);
         let msg = tokio::select! {
             biased;
+            _ = tokio::time::sleep_until((last_payload + Duration::from_secs(60)).into()), if !interested && !partial && (slot.is_none() || can_serve) => return Ok(()),
             Some(result) = pipe.checks.join_next(), if !pipe.checks.is_empty() => {
                 pipe.recycle(result??, &mut out);
                 continue;

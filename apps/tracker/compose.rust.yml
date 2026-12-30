@@ -1,0 +1,11 @@
+services:
+  tracker-rust:
+    build:
+      context: .
+      dockerfile: Dockerfile.rust
+    ports:
+      - '127.0.0.1:8100:8000/tcp'
+      - '127.0.0.1:8100:8000/udp'
+    read_only: true
+    cap_drop: [ALL]
+    restart: unless-stopped

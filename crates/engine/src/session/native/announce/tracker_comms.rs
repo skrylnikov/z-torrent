@@ -36,6 +36,7 @@ impl std::error::Error for AnnounceError {}
 
 #[derive(Clone)]
 pub(crate) struct TrackerHttp {
+    pub seed_requests: std::sync::Arc<tokio::sync::Semaphore>,
     pub preferences: Option<std::sync::Arc<hickory_resolver::TokioResolver>>,
     pub default: reqwest::Client,
     pub families: Option<[reqwest::Client; 2]>,
@@ -311,6 +312,11 @@ impl TrackerComms {
         tracker_url: &Url,
         event: Option<tracker_comms_http::TrackerRequestEvent>,
     ) -> anyhow::Result<Duration> {
+        let _permit = if self.stats.get().is_completed() {
+            Some(self.http.seed_requests.acquire().await?)
+        } else {
+            None
+        };
         if let (Some([v4, v6]), Some(_)) = (&self.http.families, tracker_url.domain()) {
             let (a, b) = tokio::join!(
                 self.announce_http(v4, original, tracker_url, event),
@@ -521,6 +527,11 @@ impl TrackerComms {
         use tracker_comms_udp::*;
 
         let stats = self.stats.get();
+        let _permit = if stats.is_completed() {
+            Some(self.http.seed_requests.acquire().await?)
+        } else {
+            None
+        };
         let request = AnnounceFields {
             url_data: url[url::Position::BeforePath..url::Position::AfterQuery].to_owned(),
             info_hash: self.info_hash,
@@ -659,6 +670,7 @@ async fn drains_more_than_one_channel_of_peers_and_drops_monitors() -> anyhow::R
         None,
         6881,
         TrackerHttp {
+            seed_requests: std::sync::Arc::new(tokio::sync::Semaphore::new(16)),
             preferences: Some(Arc::new(resolver)),
             default: reqwest::Client::builder()
                 .no_proxy()
@@ -730,6 +742,7 @@ async fn dual_http_announce_uses_shared_key_and_accepts_peers6_only() -> anyhow:
     let (tx, mut rx) = tokio::sync::mpsc::channel(2);
     let comms = TrackerComms {
         http: TrackerHttp {
+            seed_requests: std::sync::Arc::new(tokio::sync::Semaphore::new(16)),
             preferences: None,
             default: client(v4.local_addr()?)?,
             families: Some([client(v4.local_addr()?)?, client(v6.local_addr()?)?]),

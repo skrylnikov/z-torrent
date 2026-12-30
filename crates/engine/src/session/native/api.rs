@@ -1626,7 +1626,7 @@ impl Torrent {
         let p = t.progress.lock();
         Ok((
             p.policy.limits,
-            p.policy.seeded,
+            p.policy.snapshot().seeded,
             p.policy.rank,
             p.policy.queued,
         ))
@@ -1643,11 +1643,23 @@ impl Torrent {
             let old = p.policy.clone();
             p.policy.limits = limits;
             p.policy.rank = rank;
+            if t.store.read_only {
+                let active = p.active.is_some();
+                p.policy.running(active);
+            }
             old
         };
         if let Err(e) = session.save(&t, false) {
             t.progress.lock().policy = old;
             return Err(e);
+        }
+        if t.store.read_only {
+            let mut jobs = session.torrents.lock();
+            if limits == SeedLimits::default() {
+                jobs.scheduled.remove(&t.id);
+            } else {
+                jobs.scheduled.insert(t.id);
+            }
         }
         session.schedule(false)
     }

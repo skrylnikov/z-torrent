@@ -620,14 +620,15 @@ mod tests {
         let feeds = client.subscriptions.lock().web.clone();
         let next = &feeds["web-signed"];
         assert_eq!(next.url, "https://example.org/signed");
-        let jobs = client.torrents.lock();
-        let job = jobs
-            .values()
-            .find(|job| Some(job.store.layout.hash.as_string()) == next.previous)
-            .unwrap();
-        assert!(field(&job.raw, b"announce").is_none());
-        assert!(next.verify_update(&job.raw)?.strong);
-        drop(jobs);
+        {
+            let jobs = client.torrents.lock();
+            let job = jobs
+                .values()
+                .find(|job| Some(job.store.layout.hash.as_string()) == next.previous)
+                .unwrap();
+            assert!(field(&job.raw, b"announce").is_none());
+            assert!(next.verify_update(&job.raw)?.strong);
+        }
         client.stop().await?;
         drop(client);
         fs::remove_dir_all(dir)?;

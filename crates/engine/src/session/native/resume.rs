@@ -14,7 +14,7 @@ pub(super) struct Stamp {
 }
 
 #[cfg(windows)]
-fn stamp(file: &fs::File) -> std::io::Result<Stamp> {
+pub(super) fn stamp(file: &fs::File) -> std::io::Result<Stamp> {
     use std::os::windows::fs::MetadataExt;
     let s = file.metadata()?;
     let (dev, ino, change) = super::windows::info(file, true)?;
@@ -28,7 +28,7 @@ fn stamp(file: &fs::File) -> std::io::Result<Stamp> {
 }
 
 #[cfg(unix)]
-fn stamp(file: &fs::File) -> std::io::Result<Stamp> {
+pub(super) fn stamp(file: &fs::File) -> std::io::Result<Stamp> {
     let s = file.metadata()?;
     Ok(Stamp {
         dev: s.dev(),
@@ -56,7 +56,7 @@ fn digest(t: &Torrent, data: &[u8]) -> [u8; 32] {
 
 impl Torrent {
     pub fn track_files(&mut self) -> Result<()> {
-        self.stamps = Some(Mutex::new(
+        self.store.stamps = Some(Mutex::new(
             self.store
                 .files
                 .iter()
@@ -67,7 +67,9 @@ impl Torrent {
     }
 
     pub fn record_write(&self, pieces: std::ops::Range<usize>) {
-        let Some(stamps) = &self.stamps else { return };
+        let Some(stamps) = &self.store.stamps else {
+            return;
+        };
         self.dirty.store(true, Ordering::Relaxed);
         let mut files = stamps.lock();
         let l = &self.store.layout;
@@ -83,7 +85,7 @@ impl Torrent {
     }
 
     pub fn snapshot(&self) -> Result<Vec<u8>> {
-        let stamps = self.stamps.as_ref().context("missing file stamps")?;
+        let stamps = self.store.stamps.as_ref().context("missing file stamps")?;
         let _guard = self.writes.write();
 
         let snapshot = Snapshot {
@@ -106,7 +108,7 @@ impl Torrent {
     }
 
     pub fn restore_bits(&self, path: &Path) -> Option<Vec<Option<bool>>> {
-        let stamps = self.stamps.as_ref()?.lock();
+        let stamps = self.store.stamps.as_ref()?.lock();
         let l = &self.store.layout;
         let size = fs::metadata(path).ok()?.len();
         if size > (1024 + stamps.len() * 256 + l.count().div_ceil(8) * 4) as u64 {
@@ -117,7 +119,7 @@ impl Torrent {
         self.decode_snapshot(&raw)
     }
     pub fn decode_snapshot(&self, raw: &[u8]) -> Option<Vec<Option<bool>>> {
-        let stamps = self.stamps.as_ref()?.lock();
+        let stamps = self.store.stamps.as_ref()?.lock();
         let l = &self.store.layout;
         let (data, checksum) = raw.split_at_checked(raw.len().checked_sub(32)?)?;
         if checksum != digest(self, data) {

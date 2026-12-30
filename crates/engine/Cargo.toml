@@ -1,6 +1,6 @@
 [package]
 name = "ztorrent-rust"
-version = "0.6.1"
+version = "0.6.2"
 authors = ["Dmitriy Skrylnikov <skrylnikovd@ya.ru>"]
 edition = "2024"
 license = "MIT"
@@ -37,7 +37,7 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 libc = "0.2"
 memmap2 = { version = "0.9", optional = true }
 librqbit-core = { version = "9.1.0", default-features = false, features = ["sha1-ring"] }
-z-torrent-dht = { version = "0.1.0", path = "../dht" }
+z-torrent-dht = { version = "0.1.1", path = "../dht" }
 librqbit-lsd = { version = "9.1.0", default-features = false }
 backon = "1.5"
 bencode = { package = "librqbit-bencode", version = "9.1.0", default-features = false }

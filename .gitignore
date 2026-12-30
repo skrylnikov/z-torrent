@@ -28,3 +28,5 @@ examples/sintel-web/playwright/.cache
 /tests/native/__pycache__/
 /benchmarks/native/__pycache__/
 /experiments/blood/.blood/
+
+/apps/tracker/target/

@@ -1,0 +1,12 @@
+# Build context: apps/tracker
+FROM rust:1.101-bookworm AS build
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY src ./src
+RUN cargo build --locked --release
+
+FROM debian:bookworm-slim
+COPY --from=build /src/target/release/z-torrent-tracker /usr/local/bin/
+USER 65534:65534
+EXPOSE 8000/tcp 8000/udp
+ENTRYPOINT ["/usr/local/bin/z-torrent-tracker"]

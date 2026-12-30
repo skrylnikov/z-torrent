@@ -2,6 +2,55 @@ use super::*;
 
 pub(super) const DEFAULT_PIECE_LENGTH: u32 = 256 << 10;
 
+#[derive(Default)]
+pub(super) struct Registry {
+    jobs: HashMap<usize, Arc<Torrent>>,
+    swarms: HashMap<Id20, usize>,
+    pub encrypted: HashMap<[u8; 20], Id20>,
+    paths: HashSet<PathBuf>,
+    pub scheduled: HashSet<usize>,
+}
+
+impl std::ops::Deref for Registry {
+    type Target = HashMap<usize, Arc<Torrent>>;
+    fn deref(&self) -> &Self::Target {
+        &self.jobs
+    }
+}
+
+impl Registry {
+    pub fn by_swarm(&self, hash: Id20) -> Option<Arc<Torrent>> {
+        self.swarms
+            .get(&hash)
+            .and_then(|id| self.jobs.get(id))
+            .cloned()
+    }
+
+    fn index(&mut self, t: &Torrent, disk: bool, add: bool) {
+        let l = &t.store.layout;
+        for hash in std::iter::once(l.hash).chain(l.other_swarm()) {
+            let key = mse::swarm_key(hash);
+            if add {
+                self.swarms.insert(hash, t.id);
+                self.encrypted.insert(key, hash);
+            } else {
+                self.swarms.remove(&hash);
+                self.encrypted.remove(&key);
+            }
+        }
+        if disk {
+            for file in &l.files {
+                let path = l.folder.join(&file.path);
+                if add {
+                    self.paths.insert(path);
+                } else {
+                    self.paths.remove(&path);
+                }
+            }
+        }
+    }
+}
+
 impl Native {
     pub(super) fn save(&self, t: &Torrent, new: bool) -> Result<()> {
         if self.state.is_none() {
@@ -38,7 +87,7 @@ impl Native {
             &l.base
         };
         Ok(Options {
-            policy: p.policy.clone(),
+            policy: p.policy.snapshot(),
             reserved_id: None,
             seed_resume: None,
             reuse_feed: None,
@@ -125,28 +174,24 @@ impl Native {
             // Wait for removal to drain writes and finish deleting old paths.
             let _guard = self.mutation().await?;
             let torrents = self.torrents.lock();
-            if let Some(t) = torrents
-                .values()
-                .find(|t| t.store.layout.hash == layout.hash)
-            {
+            if let Some(id) = torrents.swarms.get(&layout.hash) {
                 ensure!(opts.seed_resume.is_none(), "seed already registered");
-                return Ok(t.clone());
+                return Ok(torrents[id].clone());
             }
+            ensure!(
+                !layout
+                    .other_swarm()
+                    .is_some_and(|h| torrents.swarms.contains_key(&h)),
+                "swarm already registered"
+            );
             if matches!(self.backend, chunks::Backend::Disk) {
-                let paths: HashSet<_> = layout
-                    .files
-                    .iter()
-                    .map(|f| layout.folder.join(&f.path))
-                    .collect();
-                for t in torrents.values() {
-                    let l = &t.store.layout;
-                    ensure!(
-                        !l.files
-                            .iter()
-                            .any(|f| paths.contains(&l.folder.join(&f.path))),
-                        "output path already in use"
-                    );
-                }
+                ensure!(
+                    layout
+                        .files
+                        .iter()
+                        .all(|f| !torrents.paths.contains(&layout.folder.join(&f.path))),
+                    "output path already in use"
+                );
             }
         }
         if let Some(files) = &opts.selected {
@@ -204,7 +249,7 @@ impl Native {
         }
         torrent.memory = self.memory.clone();
         torrent.events = self.events.clone();
-        if self.fast_resume || torrent.store.read_only {
+        if self.fast_resume && !torrent.store.read_only {
             torrent.track_files()?;
         }
         #[cfg(feature = "sqlite")]
@@ -268,6 +313,9 @@ impl Native {
             (torrent, addition)
         };
         let _guard = self.mutation().await?;
+        if torrent.store.read_only {
+            torrent.store.cache = Some(self.seed_files.clone());
+        }
         if self.super_seed {
             let p = torrent.progress.get_mut();
             if !p.verified.is_empty() && p.verified.iter().all(|v| *v) {
@@ -276,16 +324,28 @@ impl Native {
         }
         let t = Arc::new(torrent);
         if !opts.paused {
-            if self.download_slots.load(Ordering::Relaxed) > 0 {
+            if !t.store.read_only && self.download_slots.load(Ordering::Relaxed) > 0 {
                 t.progress.lock().policy.queued = true;
             } else {
                 t.progress.lock().active = Some(t.removed.child_token());
             }
         }
+        if t.store.read_only {
+            t.progress.lock().policy.running(!opts.paused);
+        }
         if previous.is_none() {
             self.save(&t, true)?;
         }
-        self.torrents.lock().insert(id, t.clone());
+        {
+            let mut jobs = self.torrents.lock();
+            jobs.index(&t, matches!(self.backend, chunks::Backend::Disk), true);
+            if !t.store.read_only
+                || t.progress.lock().policy.limits != policy::SeedLimits::default()
+            {
+                jobs.scheduled.insert(id);
+            }
+            jobs.jobs.insert(id, t.clone());
+        }
         self.events.push(id,"added",json!({"hash":t.store.layout.hash.as_string(),"finished":t.progress.lock().finished(),"paused":opts.paused}));
         if t.progress.lock().policy.queued {
             self.schedule(false)?;
@@ -326,7 +386,10 @@ impl Native {
                 let _ = fs::remove_file(path.with_extension("ztresume"));
                 let _ = fs::remove_file(path.with_extension("torrent"));
             }
-            jobs.remove(&id);
+            jobs.index(&t, matches!(self.backend, chunks::Backend::Disk), false);
+            jobs.scheduled.remove(&id);
+            self.busy_seeds.lock().remove(&id);
+            jobs.jobs.remove(&id);
         }
         self.events.push(id, "removed", json!({}));
         // Wait for ongoing positional writes before the same paths can be reused.

@@ -204,9 +204,8 @@ impl Server {
         let t = n
             .torrents
             .lock()
-            .values()
-            .find(|t| t.store.layout.hash.as_string() == hash)
-            .cloned()
+            .by_swarm(hash.parse().map_err(|_| missing)?)
+            .filter(|t| t.store.layout.hash.as_string() == hash)
             .ok_or(missing)?;
         let mut pathbuf = PathBuf::new();
         for part in path.split('/') {

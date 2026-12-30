@@ -18,6 +18,7 @@ type Peer = (Id20, Id20, Channel);
 
 pub(super) struct Peers {
     pub id: Id20,
+    pub notices: Option<tokio::sync::mpsc::Receiver<network::Notice>>,
     rx: mpsc::Receiver<Peer>,
     _tasks: JoinSet<()>,
 }
@@ -36,6 +37,7 @@ impl Peers {
     ) -> Self {
         let (tx, rx) = mpsc::channel(8);
         let mut tasks = JoinSet::new();
+        let mut notices = None;
         // A metadata-only connection can still be closing when add starts the swarm.
         let id = if torrent.is_some() {
             n.id
@@ -61,7 +63,39 @@ impl Peers {
                 .take(4)
             {
                 for &swarm in hashes {
+                    let library = if hashes.len() == 1
+                        && torrent
+                            .as_ref()
+                            .is_some_and(|t| t.store.read_only && !t.store.layout.private)
+                        && paired(&url, urls)
+                        && n.upload_slots > 0
+                        && n.announce != 0
+                        && (n.tcp || n.utp.is_some())
+                    {
+                        let (notify, rx) = mpsc::channel(8);
+                        notices = Some(rx);
+                        Some((
+                            notify,
+                            Library {
+                                port: n.announce,
+                                bind: n.listen.ip(),
+                                tcp: n.tcp,
+                                utp: n.utp.is_some(),
+                                upload: n.up.rate().map_or(0, NonZeroU32::get),
+                                limit: n.session_peer_limit,
+                                slots: n.peer_slots.clone(),
+                            },
+                        ))
+                    } else {
+                        None
+                    };
                     let tracker = Tracker {
+                        library,
+                        sockets: if torrent.as_ref().is_some_and(|t| !t.store.layout.private) {
+                            n.sockets.clone()
+                        } else {
+                            Arc::default()
+                        },
                         playback: settings.low_latency && torrent.is_some(),
                         swarm,
                         settings: settings.clone(),
@@ -71,7 +105,8 @@ impl Peers {
                         hash: binary(&swarm.0),
                         id,
                     };
-                    tasks.spawn(tracker.run(url.clone(), defer));
+                    let delay = defer && tracker.library.is_none();
+                    tasks.spawn(tracker.run(url.clone(), delay));
                 }
             }
         }
@@ -79,6 +114,7 @@ impl Peers {
             id,
             rx,
             _tasks: tasks,
+            notices,
         }
     }
 }
@@ -92,7 +128,63 @@ fn decode_id(value: &Value) -> Option<Id20> {
     chars.next().is_none().then(|| Id20::new(bytes))
 }
 
+// Combine only the exact root WS and /announce pair. Never suppress passkey or third-party URLs.
+fn paired(ws: &Url, urls: &[String]) -> bool {
+    if urls.len() != 2
+        || ws.path() != "/"
+        || ws.query().is_some()
+        || ws.fragment().is_some()
+        || !ws.username().is_empty()
+        || ws.password().is_some()
+    {
+        return false;
+    }
+    let mut http = ws.clone();
+    if http
+        .set_scheme(if ws.scheme() == "wss" {
+            "https"
+        } else {
+            "http"
+        })
+        .is_err()
+    {
+        return false;
+    }
+    http.set_path("/announce");
+    urls.iter().any(|u| u == http.as_str())
+}
+
+#[derive(Clone)]
+struct Library {
+    bind: std::net::IpAddr,
+    port: u16,
+    tcp: bool,
+    utp: bool,
+    upload: u32,
+    limit: usize,
+    slots: Arc<Semaphore>,
+}
+
+impl Library {
+    fn connections(&self) -> u32 {
+        (self.limit - self.slots.available_permits()).min(u32::MAX as usize) as u32
+    }
+}
+
+type Channels = HashMap<(Url, bool), mpsc::WeakSender<Command>>;
+#[derive(Default)]
+pub(super) struct Sockets(Mutex<Channels>);
+
+type Ready = tokio::sync::oneshot::Sender<(std::net::Ipv4Addr, bool)>;
+
+enum Command {
+    Join(Id20, mpsc::Sender<Value>, Ready),
+    Send(Value),
+}
+
 struct Tracker {
+    library: Option<(mpsc::Sender<network::Notice>, Library)>,
+    sockets: Arc<Sockets>,
     playback: bool,
     down: Arc<Limit>,
     settings: Settings,
@@ -172,7 +264,11 @@ impl Tracker {
         loop {
             let start = Instant::now();
             self.settings.host = host;
-            if let Err(error) = self.session(&url).await {
+            let result = self.session(&url).await;
+            if let Some((tx, _)) = &self.library {
+                let _ = tx.send(network::Notice::Disconnected).await;
+            }
+            if let Err(error) = result {
                 let reason = error
                     .downcast_ref::<api::TrackerFailure>()
                     .copied()
@@ -209,7 +305,12 @@ impl Tracker {
     }
 
     async fn offer(&self, available: bool) -> Option<(Offer, String)> {
-        if !available {
+        if !available
+            || self
+                .torrent
+                .as_ref()
+                .is_some_and(|t| t.progress.lock().bytes == t.store.layout.size)
+        {
             return None;
         }
         let mut pc = self.settings.peer(true).ok()?;
@@ -235,44 +336,44 @@ impl Tracker {
     }
 
     async fn session(&mut self, url: &Url) -> Result<()> {
-        let config = WebSocketConfig::default()
-            .max_message_size(Some(65536))
-            .max_frame_size(Some(65536));
-        let (mut ws, _) = timeout(GATHER, async {
-            if !self.settings.public_trackers_only {
-                return Ok::<_, anyhow::Error>(
-                    connect_async_with_config(url.as_str(), Some(config), true).await?,
-                );
+        let socket = {
+            let mut sockets = self.sockets.0.lock();
+            let library = self.library.as_ref().map(|(_, advert)| advert.clone());
+            let key = (url.clone(), library.is_some());
+            if let Some(tx) = sockets
+                .get(&key)
+                .and_then(|tx| tx.upgrade())
+                .filter(|tx| !tx.is_closed())
+            {
+                tx
+            } else {
+                sockets.retain(|_, tx| tx.strong_count() > 0);
+                let (tx, rx) = mpsc::channel(256);
+                sockets.insert(key, tx.downgrade());
+                let url = url.clone();
+                let public_only = self.settings.public_trackers_only;
+                let id = self.id;
+                tokio::spawn(async move {
+                    if dispatch(&url, public_only, id, library, rx).await.is_err() {
+                        tracing::debug!("WebTorrent connection ended");
+                    }
+                });
+                tx
             }
-            let host = url
-                .host_str()
-                .context("missing tracker host")?
-                .trim_matches(['[', ']']);
-            let port = url
-                .port_or_known_default()
-                .context("missing tracker port")?;
-            let addresses: Vec<_> = tokio::net::lookup_host((host, port))
-                .await?
-                .filter(|a| ports::external(a.ip()))
-                .collect();
-            let stream = tokio::net::TcpStream::connect(addresses.as_slice()).await?;
-            stream.set_nodelay(true)?;
-            Ok(tokio_tungstenite::client_async_tls_with_config(
-                url.as_str(),
-                stream,
-                Some(config),
-                None,
-            )
-            .await?)
-        })
-        .await
-        .context(api::TrackerFailure::Timeout)??;
-        if self.settings.host.is_none() {
-            let local = ws.get_ref().get_ref().local_addr()?.ip().to_canonical();
-            self.settings.host = Some(match local {
-                std::net::IpAddr::V4(ip) if !ip.is_loopback() => ip,
-                _ => recovery::default_ipv4().unwrap_or(std::net::Ipv4Addr::LOCALHOST),
-            });
+        };
+        let (tx, mut incoming) = mpsc::channel(8);
+        let (host, local) = tokio::sync::oneshot::channel();
+        socket
+            .send(Command::Join(self.swarm, tx, host))
+            .await
+            .map_err(|_| anyhow::anyhow!("tracker disconnected"))?;
+        let (host, batch) = local.await?;
+        self.settings.host.get_or_insert(host);
+        if let Some((tx, _)) = &self.library {
+            tx.send(network::Notice::Registered(batch)).await?;
+            if batch {
+                self.report(url, api::TrackerState::Success);
+            }
         }
         let mut active = HashMap::<Id20, (Id20, Weak<rtc::Signals>)>::new();
         // Keep receiving ICE candidates and answers during local gathering.
@@ -288,7 +389,7 @@ impl Tracker {
             active.retain(|_, (_, h)| h.strong_count() != 0);
             let expires = pending.iter().map(|o| o.expires).min().unwrap_or(next);
             let msg = tokio::select! {
-                _ = sleep_until(next.into()), if offers.is_empty() => {
+                _ = sleep_until(next.into()), if !batch && offers.is_empty() => {
                     offers.push(self.offer(pending.is_empty()));
                     continue;
                 }
@@ -319,7 +420,7 @@ impl Tracker {
                         msg["offers"] = json!([{"offer_id":binary(&offer.id.0),"offer":{"type":"offer","sdp":sdp}}]);
                         pending.push(offer);
                     }
-                    timeout(GATHER,ws.send(Message::text(msg.to_string()))).await??;
+                    timeout(GATHER,socket.send(Command::Send(msg))).await?.map_err(|_|anyhow::anyhow!("tracker disconnected"))?;
                     next = Instant::now() + interval;
                     continue;
                 }
@@ -332,7 +433,7 @@ impl Tracker {
                     complete = true;
                     let mut msg = self.announce();
                     msg["event"] = json!("completed");
-                    timeout(GATHER,ws.send(Message::text(msg.to_string()))).await??;
+                    timeout(GATHER,socket.send(Command::Send(msg))).await?.map_err(|_|anyhow::anyhow!("tracker disconnected"))?;
                     continue;
                 }
                 Some(result) = answers.next(), if !answers.is_empty() => {
@@ -341,23 +442,24 @@ impl Tracker {
                         msg["to_peer_id"] = json!(binary(&remote.0));
                         msg["offer_id"] = json!(binary(&offer.0));
                         msg["answer"] = json!({"type":"answer","sdp":sdp});
-                        timeout(GATHER,ws.send(Message::text(msg.to_string()))).await??;
+                        timeout(GATHER,socket.send(Command::Send(msg))).await?.map_err(|_|anyhow::anyhow!("tracker disconnected"))?;
                         let _ = self.tx.try_send((remote,self.swarm,pc));
                     }
                     continue;
                 }
-                frame = ws.next() => {
-                    let frame = frame.context("tracker closed")??;
-                    match frame {
-                        Message::Text(_) | Message::Binary(_) => serde_json::from_slice::<Value>(&frame.into_data())?,
-                        Message::Close(_) => return Ok(()),
-                        _ => continue,
-                    }
-                },
+                frame = incoming.recv() => frame.context("tracker closed")?,
             };
             if !msg["failure reason"].is_null() {
                 return Err(anyhow::anyhow!("tracker rejected announce")
                     .context(api::TrackerFailure::Rejected));
+            }
+            if batch
+                && msg["action"] == "demand"
+                && let Some((tx, _)) = &self.library
+                && let Some(addr) = msg["peer"].as_str().and_then(|a| a.parse().ok())
+            {
+                let _ = tx.try_send(network::Notice::Demand(addr));
+                continue;
             }
             if msg["action"] != "announce" || msg["info_hash"] != self.hash {
                 continue;
@@ -411,9 +513,224 @@ impl Tracker {
     }
 }
 
+// One transport per public tracker and session. Private swarms and metadata lookups stay isolated.
+async fn dispatch(
+    url: &Url,
+    public_only: bool,
+    id: Id20,
+    library: Option<Library>,
+    mut commands: mpsc::Receiver<Command>,
+) -> Result<()> {
+    let config = WebSocketConfig::default()
+        .max_message_size(Some(65536))
+        .max_frame_size(Some(65536));
+    let (mut ws, response) = timeout(GATHER, async {
+        if !public_only && library.is_none() {
+            return Ok::<_, anyhow::Error>(
+                connect_async_with_config(url.as_str(), Some(config), true).await?,
+            );
+        }
+        let host = url
+            .host_str()
+            .context("missing tracker host")?
+            .trim_matches(['[', ']']);
+        let port = url
+            .port_or_known_default()
+            .context("missing tracker port")?;
+        let addresses: Vec<_> = tokio::net::lookup_host((host, port))
+            .await?
+            .filter(|a| !public_only || ports::external(a.ip()))
+            .filter(|a| {
+                library.as_ref().is_none_or(|l| {
+                    (l.bind.is_ipv6() && l.bind.is_unspecified()) || a.is_ipv4() == l.bind.is_ipv4()
+                })
+            })
+            .collect();
+        let stream = if let Some(l) = &library
+            && !l.bind.is_unspecified()
+        {
+            let mut last = None;
+            for addr in addresses {
+                let socket = if addr.is_ipv4() {
+                    tokio::net::TcpSocket::new_v4()?
+                } else {
+                    tokio::net::TcpSocket::new_v6()?
+                };
+                socket.bind((l.bind, 0).into())?;
+                last = Some(socket.connect(addr).await);
+                if matches!(last, Some(Ok(_))) {
+                    break;
+                }
+            }
+            last.context("no compatible tracker address")??
+        } else {
+            tokio::net::TcpStream::connect(addresses.as_slice()).await?
+        };
+        stream.set_nodelay(true)?;
+        Ok(tokio_tungstenite::client_async_tls_with_config(
+            url.as_str(),
+            stream,
+            Some(config),
+            None,
+        )
+        .await?)
+    })
+    .await
+    .context(api::TrackerFailure::Timeout)??;
+
+    let local = ws.get_ref().get_ref().local_addr()?.ip().to_canonical();
+    let host = match local {
+        std::net::IpAddr::V4(ip) if !ip.is_loopback() => ip,
+        _ => recovery::default_ipv4().unwrap_or(std::net::Ipv4Addr::LOCALHOST),
+    };
+
+    let batch = if let Some(library) = &library
+        && response
+            .headers()
+            .get("x-ztorrent-session")
+            .is_some_and(|v| v == "1")
+    {
+        let hello = json!({"action":"hello","version":1,"peer_id":binary(&id.0),"port":library.port,"tcp":library.tcp,"utp":library.utp,"streaming":true,"upload_bps":library.upload,"connections":library.connections()});
+        timeout(GATHER, ws.send(Message::text(hello.to_string()))).await??;
+        let reply = timeout(Duration::from_secs(4), ws.next())
+            .await?
+            .context("no session response")??;
+        let ready: Value = serde_json::from_slice(&reply.into_data())?;
+        ensure!(
+            ready["action"] == "ready" && ready["version"] == 1,
+            "unsupported session"
+        );
+        true
+    } else {
+        false
+    };
+    let mut additions = Vec::<(Id20, Ready)>::new();
+    let mut pending = std::collections::VecDeque::new();
+    let mut heartbeat = tokio::time::interval(Duration::from_secs(30));
+    let mut pong = Instant::now();
+    let mut flush = tokio::time::interval(Duration::from_millis(20));
+    flush.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut routes = HashMap::<Id20, mpsc::Sender<Value>>::new();
+    let mut cleanup = tokio::time::interval(Duration::from_secs(1));
+    loop {
+        let msg = tokio::select! {
+            _ = heartbeat.tick(), if batch => {
+                ensure!(pong.elapsed() < Duration::from_secs(75), "missing heartbeat");
+                let load = library.as_ref().unwrap().connections().to_be_bytes();
+                timeout(GATHER, ws.send(Message::Ping(load.to_vec().into()))).await??;
+                continue;
+            }
+            _ = flush.tick(), if !additions.is_empty() => {
+                let mut bytes = Vec::with_capacity(1 + additions.len() * 20);
+                bytes.push(1);
+                let mut acks = Vec::with_capacity(additions.len());
+                for (id, ready) in additions.drain(..) {
+                    if !ready.is_closed() {
+                        bytes.extend(id.0);
+                        acks.push(ready);
+                    }
+                }
+                if !acks.is_empty() {
+                    timeout(GATHER, ws.send(Message::Binary(bytes.into()))).await??;
+                    pending.push_back((Instant::now(), acks));
+                }
+                continue;
+            }
+            command = commands.recv(), if additions.len() < 2048 && pending.len() < 8 => match command {
+                None => return Ok(()),
+                Some(Command::Join(hash, tx, ready)) => {
+                    if batch {
+                        additions.push((hash, ready));
+                        routes.insert(hash, tx);
+                    } else if ready.send((host, false)).is_ok() {
+                        routes.insert(hash, tx);
+                    }
+                    continue;
+                }
+                Some(Command::Send(msg)) => msg,
+            },
+            _ = cleanup.tick() => {
+                if let Some((start, _)) = pending.front() {
+                    ensure!(start.elapsed() < GATHER, "session ack timeout");
+                }
+                let closed: Vec<_> = routes.iter().filter(|(_, tx)| tx.is_closed()).map(|(h, _)| *h).collect();
+                for hash in &closed {
+                    routes.remove(hash);
+                }
+                if batch {
+                    for chunk in closed.chunks(2048) {
+                        let mut bytes = vec![2];
+                        for hash in chunk {
+                            bytes.extend(hash.0);
+                        }
+                        timeout(GATHER, ws.send(Message::Binary(bytes.into()))).await??;
+                    }
+                } else {
+                    for hash in closed {
+                        let stop = json!({"action":"announce","peer_id":binary(&id.0),"info_hash":binary(&hash.0),"event":"stopped","numwant":0,"left":0});
+                        timeout(GATHER, ws.send(Message::text(stop.to_string()))).await??;
+                    }
+                }
+                continue;
+            }
+            frame = ws.next() => {
+                let frame = frame.context("tracker closed")??;
+                let value = match frame {
+                    Message::Text(_) | Message::Binary(_) => serde_json::from_slice::<Value>(&frame.into_data())?,
+                    Message::Pong(_) => { pong = Instant::now(); continue; }
+                    Message::Close(_) => return Ok(()),
+                    _ => continue,
+                };
+                if batch && value["action"] == "ack" {
+                    if value["op"] == 1 {
+                        let (_, acks) = pending.pop_front().context("unexpected ack")?;
+                        ensure!(value["count"] == acks.len(), "incomplete registration");
+                        let mut failed = value["failed"].as_array().into_iter().flatten().peekable();
+                        for (i, ready) in acks.into_iter().enumerate() {
+                            if failed.next_if(|index| **index == i).is_none() {
+                                let _ = ready.send((host, true));
+                            }
+                        }
+                    }
+                    continue;
+                }
+                if let Some(tx) = decode_id(&value["info_hash"]).and_then(|h| routes.get(&h)) {
+                    let _ = tx.try_send(value);
+                } else if value["info_hash"].is_null() && !value["failure reason"].is_null() {
+                    for tx in routes.values() {
+                        let _ = tx.try_send(json!({"failure reason": "session rejected"}));
+                    }
+                    return Ok(());
+                }
+                continue;
+            }
+        };
+        timeout(GATHER, ws.send(Message::text(msg.to_string()))).await??;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_combine_public_tracker_pair() {
+        let ws = Url::parse("wss://tracker.example/").unwrap();
+        let http = "https://tracker.example/announce";
+        let accepts = |url: &str| paired(&ws, &[ws.to_string(), url.to_owned()]);
+        assert!(accepts(http));
+        assert!(!accepts("http://tracker.example/announce"));
+        assert!(!accepts("https://tracker.example/announce?passkey=abc"));
+        assert!(!accepts("https://other.example/announce"));
+        assert!(!paired(
+            &ws,
+            &[
+                ws.to_string(),
+                http.into(),
+                "udp://tracker.example:8080".into()
+            ]
+        ));
+    }
 
     #[tokio::test]
     async fn unanswered_download_offer_gets_one_early_retry() -> Result<()> {

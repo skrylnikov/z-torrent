@@ -514,7 +514,62 @@ impl Layout {
     }
 }
 
+type CachedFile = (Instant, resume::Stamp, Arc<File>);
+
+#[derive(Default)]
+pub(super) struct SeedFiles(Mutex<HashMap<PathBuf, CachedFile>>);
+
+impl SeedFiles {
+    pub fn expire(&self) {
+        self.0
+            .lock()
+            .retain(|_, (used, ..)| used.elapsed() < Duration::from_secs(60));
+    }
+}
+
+impl Store {
+    fn open_read_only(&self, index: usize) -> std::io::Result<Arc<File>> {
+        let path = self.layout.folder.join(&self.layout.files[index].path);
+        let expected = self.stamps.as_ref().expect("verified seed").lock()[index];
+        if let Some(cache) = &self.cache
+            && let Some((used, stamp, file)) = cache.0.lock().get_mut(&path)
+            && *stamp == expected
+        {
+            *used = Instant::now();
+            return Ok(file.clone());
+        }
+        let parent = path.parent().unwrap();
+        if parent.canonicalize()? != parent {
+            return Err(std::io::Error::other("redirected seed parent"));
+        }
+        let file = Arc::new(
+            OpenOptions::new()
+                .read(true)
+                .custom_flags(OPEN_FLAGS)
+                .open(&path)?,
+        );
+        if resume::stamp(&file)? != expected {
+            return Err(std::io::Error::other("seed file changed"));
+        }
+        if let Some(cache) = &self.cache {
+            let mut files = cache.0.lock();
+            if files.len() >= 512
+                && let Some(old) = files
+                    .iter()
+                    .min_by_key(|(_, v)| v.0)
+                    .map(|(k, _)| k.clone())
+            {
+                files.remove(&old);
+            }
+            files.insert(path, (Instant::now(), expected, file.clone()));
+        }
+        Ok(file)
+    }
+}
+
 pub(super) struct Store {
+    pub stamps: Option<Mutex<Vec<resume::Stamp>>>,
+    pub cache: Option<Arc<SeedFiles>>,
     pub read_only: bool,
     chunks: Option<chunks::Chunks>,
     pub layout: Layout,
@@ -567,6 +622,8 @@ impl Store {
     pub fn custom(layout: Layout, chunks: chunks::Chunks) -> Self {
         Self {
             layout,
+            stamps: None,
+            cache: None,
             read_only: false,
             chunks: Some(chunks),
             files: Vec::new(),
@@ -584,6 +641,7 @@ impl Store {
     }
     fn open_files(root: &Path, layout: Layout, overwrite: bool, seed: bool) -> Result<Self> {
         let mut files = Vec::new();
+        let mut stamps = Vec::new();
         let mut unique = HashSet::new();
         for entry in &layout.files {
             let path = layout.folder.join(&entry.path);
@@ -630,11 +688,17 @@ impl Store {
                 stat.len() <= entry.length as u64 && (!seed || stat.len() == entry.length as u64),
                 "existing file exceeds declared length"
             );
-            files.push(file);
+            if seed {
+                stamps.push(resume::stamp(&file)?);
+            } else {
+                files.push(file);
+            }
         }
         Ok(Self {
             #[cfg(feature = "bench")]
             writer: BenchWriter::configured(&layout, overwrite)?,
+            stamps: seed.then(|| Mutex::new(stamps)),
+            cache: seed.then(Arc::default),
             read_only: seed,
             chunks: None,
             layout,
@@ -649,10 +713,16 @@ impl Store {
             buf.fill(0);
         }
         self.layout.ranges(offset, buf.len(), |i, pos, range| {
+            if self.read_only {
+                return self.open_read_only(i)?.read_exact_at(&mut buf[range], pos);
+            }
             self.files[i].read_exact_at(&mut buf[range], pos)
         })
     }
     pub fn write(&self, offset: usize, buf: &[u8]) -> std::io::Result<()> {
+        if self.read_only {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
         if let Some(chunks) = &self.chunks {
             return chunks.write(&self.layout, offset, buf);
         }

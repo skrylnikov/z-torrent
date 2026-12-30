@@ -3457,3 +3457,33 @@ the output change alone. The six output comparisons have median paired
 speed changes between −0.95% and +1.15%. All six 95% percentile bootstrap
 intervals include zero (5,000 resamples of pairs per group). Small
 regressions remain possible.
+
+## Idle read-only seed libraries
+
+Run from the repository root on a machine that allows loopback TCP connections.
+
+```sh
+for count in 1000 10000 50000; do
+  ZT_SEED_COUNT=$count cargo test --locked --manifest-path crates/engine/Cargo.toml \
+    --features sqlite,webrtc --test client stale_candidates_do_not_block_incoming_seeds \
+    -- --nocapture || break
+done
+```
+
+The test creates one 4 KiB file per v2 seed and supplies each with a local endpoint
+that closes connections immediately. The session has 256 peer slots at these sizes.
+After two seconds the test samples the process descriptor count where available,
+then downloads and verifies 50 evenly spaced files, starting with the last seed.
+Latency includes adding metainfo to the reader and reading the complete file
+over a direct TCP connection. DHT, trackers, WebRTC signaling and uTP are disabled
+for this test. Registration time includes generating the fixture files.
+
+|  Seeds | Registration | Open descriptors before reads | Verified reads |     p95 |
+| -----: | -----------: | ----------------------------: | -------------: | ------: |
+|  1,000 |       1.20 s |                             9 |          50/50 | 3.28 ms |
+| 10,000 |       4.58 s |                             9 |          50/50 | 1.08 ms |
+| 50,000 |      38.77 s |                             9 |          50/50 | 8.43 ms |
+
+One macOS arm64 debug run with concurrent build activity. Use the results to
+check reachability and descriptor growth. Real file layouts, public discovery
+and network latency require separate measurements.

@@ -1,6 +1,6 @@
 [package]
 name = "z-torrent-dht"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 license = "MIT"
 description = "Dual-stack BitTorrent DHT for Z-Torrent"

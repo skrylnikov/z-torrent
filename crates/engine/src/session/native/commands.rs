@@ -227,9 +227,12 @@ impl Native {
                 {
                     let mut p = t.progress.lock();
                     p.policy.queued = false;
+                    if t.store.read_only {
+                        p.policy.running(resume);
+                    }
                     if resume {
                         p.error = None;
-                        if self.download_slots.load(Ordering::Relaxed) == 0 {
+                        if t.store.read_only || self.download_slots.load(Ordering::Relaxed) == 0 {
                             p.active = Some(t.removed.child_token());
                         } else {
                             p.policy.queued = true;

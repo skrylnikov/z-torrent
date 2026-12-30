@@ -8,7 +8,7 @@ Use Rust 2024 (tested with Rust 1.95). For a local checkout replace the crate ve
 
 ```toml
 [dependencies]
-ztorrent-rust = "0.6.1"
+ztorrent-rust = "0.6.2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "net"] }
 ```
 
@@ -79,6 +79,8 @@ Share the result of `torrent.magnet()` or `torrent.metainfo()`. The client conti
 ## Read-only seeds and restart
 
 Use `ClientBuilder::read_only_seeds()` for immutable files, including hard links. This applies to newly created seeds. The setting is saved with each seed in `state_dir`. The client refuses to delete these files. Keep the originals unchanged while the session is running. On restart, changed pieces must verify before the seed can start. A mismatch fails restoration.
+
+Large read-only libraries share a bounded file cache and keep idle torrents discoverable. Enable the `webrtc` feature and configure `ClientBuilder::webrtc` for batch registration. A complete public seed with one swarm ID, uploads enabled and exactly the matching tracker pair `https://tracker.z-torrent.xyz/announce` and `wss://tracker.z-torrent.xyz/` can share a single library connection. Other hosts supporting the same protocol work with the same URL pattern. Ordinary announces resume if the tracker lacks the extension or the connection stays down for five seconds.
 
 ### Initial seeding (BEP 16)
 

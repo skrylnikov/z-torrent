@@ -67,6 +67,10 @@ impl Dh {
     }
 }
 
+pub(super) fn swarm_key(hash_id: Id20) -> [u8; 20] {
+    hash(b"req2", &hash_id.0, &[])
+}
+
 fn hash(prefix: &[u8], data: &[u8], suffix: &[u8]) -> [u8; 20] {
     Sha1::new()
         .chain_update(prefix)
@@ -260,12 +264,9 @@ impl Stream {
         let swarm = n
             .torrents
             .lock()
-            .values()
-            .flat_map(|t| {
-                let l = &t.store.layout;
-                std::iter::once(l.hash).chain(l.other_swarm())
-            })
-            .find(|h| hash(b"req2", &h.0, &[]) == key)
+            .encrypted
+            .get(&key)
+            .copied()
             .context("unknown MSE swarm")?;
         stream.pair = Some(Box::new(Pair {
             rx: Cipher::new(b"keyA", &secret[..], swarm),

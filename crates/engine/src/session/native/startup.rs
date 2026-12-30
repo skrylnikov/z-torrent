@@ -45,6 +45,7 @@ impl announce::TrackerHttp {
             });
         let family = (bind.is_ipv4() || !bind.is_unspecified()).then_some(bind.is_ipv6());
         Ok(Self {
+            seed_requests: Arc::new(Semaphore::new(16)),
             preferences: if preferences && !proxy {
                 announce::preferences::system()
             } else {
@@ -287,6 +288,8 @@ impl Native {
             },
             state,
             torrents: Mutex::default(),
+            seed_files: Arc::default(),
+            busy_seeds: Mutex::default(),
             stopped: Default::default(),
             additions: Arc::default(),
             folders: Mutex::default(),
@@ -314,6 +317,8 @@ impl Native {
             pex: cfg.ut_pex.unwrap_or(true),
             #[cfg(feature = "webrtc")]
             rtc,
+            #[cfg(feature = "webrtc")]
+            sockets: Default::default(),
             http: http.as_ref().map(|(server, _)| server.clone()),
             web,
             utp,
