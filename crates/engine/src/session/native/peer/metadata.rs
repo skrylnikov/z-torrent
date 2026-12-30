@@ -6,9 +6,8 @@ const META_MAX: usize = 8 << 20;
 async fn fetch_layers(
     socket: &mut Stream,
     input: &mut BytesMut,
-    info: &[u8],
+    tree: &v2::Tree,
 ) -> Result<v2::Layers> {
-    let tree = v2::Tree::parse(info)?;
     let mut layers = v2::Layers::new();
     for (f, hash) in tree.files.iter().zip(&tree.roots) {
         let Some(hash) = hash else { continue };
@@ -69,13 +68,14 @@ pub(in crate::session::native) async fn metadata_on(
 ) -> Result<Vec<u8>> {
     let upgrade = magnet.as_id32().map(v2::swarm).filter(|h| *h != hash);
     let (_, features) = connect(&mut socket, hash, id, expected, upgrade).await?;
-    fetch_metadata(socket, features, magnet).await
+    fetch_metadata(socket, features, magnet, None).await
 }
 
 pub(in crate::session::native) async fn fetch_metadata(
     mut socket: Stream,
     features: Features,
     magnet: &Magnet,
+    origin: Option<(&Native, SocketAddr)>,
 ) -> Result<Vec<u8>> {
     ensure!(features.extended, "peer lacks BEP 10");
     let mut input = BytesMut::new();
@@ -136,7 +136,24 @@ pub(in crate::session::native) async fn fetch_metadata(
                         );
                     }
                     if int(&info, b"meta version") == Some(2) {
-                        let layers = fetch_layers(&mut socket, &mut input, &info).await?;
+                        let tree = v2::Tree::parse(&info)?;
+                        // A btih-only handshake stays on v1. Use the verified info
+                        // dictionary to reconnect to the same peer for BEP 52 hashes.
+                        if magnet.as_id32().is_none()
+                            && let Some((client, addr)) = origin
+                            && tree.files.iter().any(|file| file.length > tree.piece)
+                        {
+                            let hash = v2::swarm(Id32::new(sha2::Sha256::digest(&info).into()));
+                            drop(socket);
+                            let (stream, (_, features)) =
+                                client.dial(addr, hash, None, None, None).await?;
+                            socket = stream;
+                            input.clear();
+                            if features.fast {
+                                socket.send_in_place(&mut [0, 0, 0, 1, 15]).await?;
+                            }
+                        }
+                        let layers = fetch_layers(&mut socket, &mut input, &tree).await?;
                         return Ok(v2::envelope(&info, &magnet.trackers, &layers));
                     }
                     return Ok(storage::envelope(&info, &magnet.trackers));
@@ -178,8 +195,9 @@ mod tests {
                 peer.write_all(&vec![value; len]).await.unwrap();
             }
         };
+        let tree = v2::Tree::parse(info).unwrap();
         let (layers, ()) = timeout(Duration::from_secs(2), async {
-            tokio::join!(fetch_layers(&mut socket, &mut input, info), reply)
+            tokio::join!(fetch_layers(&mut socket, &mut input, &tree), reply)
         })
         .await
         .unwrap();

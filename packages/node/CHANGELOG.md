@@ -1,5 +1,11 @@
 ## [2.8.5](https://github.com/webtorrent/webtorrent/compare/v2.8.4...v2.8.5) (2025-11-30)
 
+## 0.6.4
+
+### Patch Changes
+
+- Fix v2-only uploads to libtorrent peers that request a padded final block. With @z-torrent/native 0.6.4, Rust also retrieves hybrid piece layers when given only a btih magnet.
+
 ## 0.6.3
 
 ### Patch Changes

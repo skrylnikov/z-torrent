@@ -1127,17 +1127,33 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
 
     wire.on('request', (index, offset, length, cb) => {
       if (length > MAX_BLOCK_LENGTH) return wire.destroy()
+      const size = index === this.pieces.length - 1 ? this.lastPieceLength : this.pieceLength
+      const end = offset + length
       if (
         index < 0 ||
         index >= this.pieces.length ||
         this.pieces[index] ||
         offset < 0 ||
         length <= 0 ||
-        offset + length >
-          (index === this.pieces.length - 1 ? this.lastPieceLength : this.pieceLength) ||
+        offset >= size ||
+        (end > size &&
+          (this.version !== 'v2' ||
+            length > Piece.BLOCK_LENGTH ||
+            end > Math.ceil(size / Piece.BLOCK_LENGTH) * Piece.BLOCK_LENGTH)) ||
         (this.#superSeed && !this.#superSeed.request(wire, index))
       ) {
         return cb(new Error('Requested block unavailable'), null)
+      }
+      if (end > size) {
+        // libtorrent can request the complete final block of a v2-only torrent.
+        const available = size - offset
+        return this.store!.get(index, { offset, length: available }, (err, chunk) => {
+          if (err || chunk?.length !== available)
+            return cb(err ?? new Error('Incomplete chunk read'), null)
+          const block = new Uint8Array(length)
+          block.set(chunk)
+          cb(null, block)
+        })
       }
       if (
         useCachedPiece &&

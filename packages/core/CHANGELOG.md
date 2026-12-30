@@ -1,5 +1,11 @@
 # @z-torrent/core
 
+## 0.6.4
+
+### Patch Changes
+
+- Serve v2-only peers that request a full final block by zero-padding the response. File sizes and verified data stay unchanged.
+
 ## 0.6.3
 
 ### Patch Changes

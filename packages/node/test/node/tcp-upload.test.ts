@@ -5,6 +5,7 @@ import { setImmediate } from 'node:timers/promises'
 import { expect, onTestFinished, test, vi } from 'vitest'
 
 import { Peer, type Torrent } from '@z-torrent/core'
+import { MemoryChunkStore } from '@z-torrent/core/utils'
 import { fixtures } from '@z-torrent/fixtures'
 import Wire from '@z-torrent/core/protocol'
 
@@ -51,6 +52,39 @@ test('TCP upload reuses cached piece bytes for concurrent and repeated blocks', 
   await expect(request(wire, last, torrent.lastPieceLength - 1, 2)).rejects.toThrow('unavailable')
   await expect(request(wire, 0, -1, 4096)).rejects.toThrow('unavailable')
 })
+
+test.each(['v2', 'hybrid'] as const)(
+  '%s bounds reads at the final partial block',
+  async (protocolVersion) => {
+    const client = new ZTorrent({ ...LOCAL_CLIENT_OPTIONS, utp: false })
+    const wire = new Wire('tcpIncoming')
+    onTestFinished(async () => {
+      wire.destroy()
+      await new Promise<void>((resolve) => client.destroy(resolve))
+    })
+    const block = 16384
+    const torrent = client.seed(Buffer.alloc(3 * block + 17, 42), {
+      name: 'tail.bin',
+      store: MemoryChunkStore,
+      protocolVersion,
+      pieceLength: 2 * block,
+      announce: [],
+    })
+    await waitForEvent(torrent, 'seed')
+    torrent.handleWire(wire)
+    await Promise.resolve()
+    expect(torrent.lastPieceLength).toBe(block + 17)
+    await expect(request(wire, 1, block, 17)).resolves.toEqual(new Uint8Array(17).fill(42))
+    if (protocolVersion === 'v2') {
+      const padded = await request(wire, 1, block, block)
+      expect(padded).toEqual(new Uint8Array(block).fill(42, 0, 17))
+    } else {
+      await expect(request(wire, 1, block, block)).rejects.toThrow('unavailable')
+    }
+    await expect(request(wire, 1, block + 1, block)).rejects.toThrow('unavailable')
+    await expect(request(wire, 1, block + 17, 1)).rejects.toThrow('unavailable')
+  }
+)
 
 test.each([
   ['tcpOutgoing', 0, 4096],

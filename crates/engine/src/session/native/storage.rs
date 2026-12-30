@@ -459,6 +459,21 @@ impl Layout {
             .as_ref()
             .map_or_else(|| self.len(i), |v| self.piece.min(v.end - i * self.piece))
     }
+
+    pub fn valid_request(&self, i: usize, offset: usize, length: usize) -> bool {
+        if i >= self.count() || !(1..=BLOCK).contains(&length) {
+            return false;
+        }
+        let size = self.wire_len(i);
+        // libtorrent can request the complete final block of a v2-only torrent.
+        let limit = if self.hashes.is_empty() {
+            size.next_multiple_of(BLOCK)
+        } else {
+            size
+        };
+        offset < size && length <= limit - offset
+    }
+
     pub fn valid(&self, i: usize, data: &[u8]) -> bool {
         if data.len() != self.len(i) {
             return false;

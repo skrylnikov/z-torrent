@@ -192,7 +192,7 @@ impl Native {
         }
     }
 
-    async fn dial(
+    pub(super) async fn dial(
         &self,
         addr: SocketAddr,
         hash: Id20,
@@ -521,7 +521,7 @@ impl Native {
             let utp = socket.transport() == "utp";
             exchanges.fetch_add(1, Ordering::Relaxed);
             let _exchange = Exchange(exchanges);
-            let result = peer::fetch_metadata(socket, features, magnet).await;
+            let result = peer::fetch_metadata(socket, features, magnet, Some((self, addr))).await;
             if result.is_err()
                 && let Some(route) = self.routes.lock().get_mut(&addr)
             {

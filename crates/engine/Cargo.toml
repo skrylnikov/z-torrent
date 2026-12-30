@@ -1,6 +1,6 @@
 [package]
 name = "ztorrent-rust"
-version = "0.6.3"
+version = "0.6.4"
 authors = ["Dmitriy Skrylnikov <skrylnikovd@ya.ru>"]
 edition = "2024"
 license = "MIT"

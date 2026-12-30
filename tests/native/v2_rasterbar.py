@@ -29,6 +29,10 @@ def transfer(root, version, transport):
             if version == "hybrid":
                 magnet += "&xt=urn:btih:" + addr["hash"]
             with Session(root / "rust", **options) as client:
+                if version == "hybrid" and transport == "tcp":
+                    raw = client.call("resolve", magnet="magnet:?xt=urn:btih:" + addr["hash"],
+                                      peers=[f"127.0.0.1:{addr['port']}"], timeout_ms=7000)
+                    assert client.call("inspect", raw)["hash_v2"] == addr["v2"]
                 job = client.call("add", magnet=magnet, peers=[f"127.0.0.1:{addr['port']}"], timeout_ms=7000)
                 client.call("wait", id=job["id"], timeout_ms=8000)
                 assert job["version"] == version

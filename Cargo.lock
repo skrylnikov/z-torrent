@@ -10130,7 +10130,7 @@ dependencies = [
 
 [[package]]
 name = "z-torrent-desktop"
-version = "0.6.1"
+version = "0.6.4"
 dependencies = [
  "axum",
  "block2 0.6.2",
@@ -10188,7 +10188,7 @@ dependencies = [
 
 [[package]]
 name = "z-torrent-server"
-version = "0.6.1"
+version = "0.6.4"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -10734,7 +10734,7 @@ dependencies = [
 
 [[package]]
 name = "ztorrent-rust"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "anyhow",
  "aws-lc-sys",

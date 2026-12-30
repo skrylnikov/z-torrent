@@ -1,5 +1,11 @@
 # @z-torrent/browser
 
+## 0.6.4
+
+### Patch Changes
+
+- Use Core 0.6.4 to serve padded final blocks to v2-only peers.
+
 ## 0.6.3
 
 ### Patch Changes

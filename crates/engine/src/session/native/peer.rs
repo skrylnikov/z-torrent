@@ -530,10 +530,7 @@ pub(super) async fn exchange(
             [13..=17, ..] => bail!("invalid or unnegotiated Fast message"),
             [6, ..] if msg.len() == 13 => {
                 let (i, off, len) = (word(&msg, 1), word(&msg, 5), word(&msg, 9));
-                ensure!(
-                    i < l.count() && (1..=BLOCK).contains(&len) && off + len <= l.wire_len(i),
-                    "invalid request"
-                );
+                ensure!(l.valid_request(i, off, len), "invalid request");
                 t.diagnostics.requests.fetch_add(1, Relaxed);
                 let allowed = (can_serve || rights.granted.contains(&i)) && {
                     let mut p = t.progress.lock();

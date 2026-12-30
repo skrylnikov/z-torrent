@@ -73,6 +73,21 @@ def fast(root):
     print("BEP 6 availability, suggestions, allowed fast, rejection and choke passed", flush=True)
 
 
+def v2_tail(root):
+    data = os.urandom(3 * BLOCK + 17)
+    with Session(root / "tail", **LOCAL) as client, ExitStack() as stack:
+        (root / "tail/x").write_bytes(data)
+        job = client.call("seed", path="x", version="v2", piece_length=2 * BLOCK)
+        sock, stream = connect(stack, client, bytes.fromhex(job["hash_v2"])[:20])
+        sock.sendall(msg(15) + msg(2))
+        packet(stream, 1)
+        for length in (17, BLOCK):
+            sock.sendall(msg(6, struct.pack(">III", 1, BLOCK, length)))
+            assert packet(stream, 7)[8:] == data[-17:].ljust(length, b"\0")
+        assert (root / "tail/x").read_bytes() == data
+    print("BEP 52 short and padded final block passed", flush=True)
+
+
 def pex(root):
     data = os.urandom(BLOCK)
     meta, digest = fixture(data, BLOCK)
@@ -235,5 +250,5 @@ if __name__ == "__main__":
         node(Path(sys.argv[1]), sys.argv[2])
     else:
         with tempfile.TemporaryDirectory() as tmp:
-            for test in (fast, pex, pmp, mse, fallback):
+            for test in (fast, v2_tail, pex, pmp, mse, fallback):
                 test(Path(tmp))
