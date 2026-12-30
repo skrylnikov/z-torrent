@@ -8,7 +8,7 @@ Use Rust 2024 (tested with Rust 1.95). For a local checkout replace the crate ve
 
 ```toml
 [dependencies]
-ztorrent-rust = "0.6.0"
+ztorrent-rust = "0.6.1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "net"] }
 ```
 

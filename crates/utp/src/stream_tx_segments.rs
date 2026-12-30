@@ -13,11 +13,7 @@
 // 2. They are iterated to be sent via iter_mut_for_sending(), and marked as sent (if sent).
 // 3. Once they are delivered as indicated by ACK, remove_up_to_ack() is called.
 //
-// The last segment MAY be an MTU probe, where we try to send a segment larger than
-// a known working size, in attempt to increase throughput. If it's not delivered in time,
-// it's removed and will need to be requeued again.
-//
-// The downside is no new segments can be enqueued while an MTU probe is outstanding.
+// Only probe padding may change on retransmission. Sequence numbers identify whole packets.
 use std::{
     collections::VecDeque,
     time::{Duration, Instant},
@@ -40,7 +36,7 @@ pub struct Segment {
     is_delivered: bool,
     sent: SentStatus,
 
-    is_mtu_probe: bool,
+    padding: usize,
 
     // IsLost() from rfc6675
     is_lost: bool,
@@ -83,8 +79,8 @@ impl Segment {
         }
     }
 
-    pub fn is_mtu_probe(&self) -> bool {
-        self.is_mtu_probe
+    fn wire_size(&self) -> usize {
+        self.payload_size + self.padding
     }
 
     fn last_sent(&self) -> Option<Instant> {
@@ -144,8 +140,18 @@ impl SegmentForSending<'_> {
         self.seq_nr
     }
 
-    pub fn is_mtu_probe(&self) -> bool {
-        self.segment.is_mtu_probe()
+    pub fn wire_size(&self) -> usize {
+        self.segment.wire_size()
+    }
+
+    pub fn padding(&self) -> usize {
+        self.segment.padding
+    }
+
+    pub fn strip_padding(&mut self) -> usize {
+        let size = self.segment.wire_size();
+        self.segment.padding = 0;
+        size
     }
 
     pub fn is_delivered(&self) -> bool {
@@ -201,7 +207,7 @@ pub struct OnAckResult {
     // Counts a delivery once, even when a cumulative ACK follows a SACK.
     pub delivered_bytes: usize,
 
-    pub max_acked_payload_size: usize,
+    pub max_acked_size: usize,
 
     // How many segments in TX queue were marked delivered by SACK.
     pub newly_sacked_segment_count: usize,
@@ -246,16 +252,6 @@ impl std::fmt::Debug for Pipe {
             self.recalc_timer.map(|t| Instant::now() - t)
         )
     }
-}
-
-#[derive(Debug)]
-pub enum PopExpiredProbe {
-    Expired {
-        rewind_to: SeqNr,
-        payload_size: usize,
-    },
-    NotExpired,
-    Empty,
 }
 
 impl Segments {
@@ -319,17 +315,18 @@ impl Segments {
         self.segments.is_empty()
     }
 
-    /// Enqueue a segment for sending at the end. If it's an MTU probe, mtu_probe_expiry is not None.
-    /// Returns if the segment was enqueued or not.
-    ///
-    /// TODO: if there's an outstanding MTU probe, don't allow enqueueing
-    #[must_use]
-    pub fn enqueue(&mut self, payload_len: usize, is_mtu_probe: bool) -> bool {
+    pub fn probe_pending(&self) -> bool {
+        self.segments
+            .back()
+            .is_some_and(|s| s.padding > 0 && !s.is_delivered)
+    }
+
+    pub fn enqueue(&mut self, payload_len: usize, padding: usize) {
         self.segments.push_back(Segment {
             payload_size: payload_len,
             payload_offset_absolute: self.offset,
             is_delivered: false,
-            is_mtu_probe,
+            padding,
             sent: SentStatus::NotSent,
             is_lost: false,
             is_expired: false,
@@ -337,50 +334,6 @@ impl Segments {
         });
         self.offset += payload_len as u64;
         self.len_bytes += payload_len;
-        true
-    }
-
-    fn remove_last_probe(&mut self) -> usize {
-        let probe = self.segments.pop_back().expect("pending MTU probe");
-        self.len_bytes -= probe.payload_size;
-        self.offset = probe.payload_offset_absolute;
-        probe.payload_size
-    }
-
-    pub fn pop_mtu_probe(&mut self, seq_nr: SeqNr) -> bool {
-        let last_segment_seq_nr = self.snd_una + self.segments.len() as u16 - 1;
-        if last_segment_seq_nr == seq_nr
-            && self
-                .segments
-                .back()
-                .is_some_and(|s| s.is_mtu_probe && !s.is_delivered)
-        {
-            self.remove_last_probe();
-            return true;
-        }
-        false
-    }
-
-    /// Try to pop an MTU probe if it's expired.
-    pub fn pop_expired_mtu_probe(
-        &mut self,
-        retransmit_timed_out: bool,
-        max_probe_retransmissions: usize,
-    ) -> PopExpiredProbe {
-        let Some(probe) = self
-            .segments
-            .back()
-            .filter(|s| s.is_mtu_probe && !s.is_delivered)
-        else {
-            return PopExpiredProbe::Empty;
-        };
-        if !retransmit_timed_out || probe.retransmit_count() < max_probe_retransmissions {
-            return PopExpiredProbe::NotExpired;
-        }
-        PopExpiredProbe::Expired {
-            payload_size: self.remove_last_probe(),
-            rewind_to: self.snd_una + self.segments.len() as u16 - 1,
-        }
     }
 
     #[allow(unused)]
@@ -396,7 +349,7 @@ impl Segments {
         let mut payload_size = 0;
         let mut newly_sacked_segment_count: usize = 0;
         let mut newly_sacked_byte_count: usize = 0;
-        let mut max_acked_payload_size: usize = 0;
+        let mut max_acked_size: usize = 0;
 
         let mut new_rtt: Option<Duration> = None;
 
@@ -412,7 +365,7 @@ impl Segments {
                 payload_size += segment.payload_size;
                 self.snd_una += 1;
                 self.len_bytes -= segment.payload_size;
-                max_acked_payload_size = max_acked_payload_size.max(segment.payload_size);
+                max_acked_size = max_acked_size.max(segment.wire_size());
             }
         }
 
@@ -429,7 +382,7 @@ impl Segments {
                     if !segment.is_delivered && is_sacked {
                         segment.is_delivered = true;
                         segment.update_rtt(now, &mut new_rtt);
-                        max_acked_payload_size = max_acked_payload_size.max(segment.payload_size);
+                        max_acked_size = max_acked_size.max(segment.wire_size());
                         newly_sacked_segment_count += 1;
                         newly_sacked_byte_count += segment.payload_size;
                         if segment.last_sent().is_some() {
@@ -478,7 +431,7 @@ impl Segments {
             acked_segments_count: removed,
             acked_bytes: payload_size,
             delivered_bytes,
-            max_acked_payload_size,
+            max_acked_size,
             newly_sacked_segment_count,
             newly_sacked_byte_count,
             new_rtt,
@@ -494,7 +447,7 @@ impl Segments {
         self.segments
             .iter()
             .take(take)
-            .map(|s| if s.is_delivered { 0 } else { s.payload_size })
+            .map(|s| if s.is_delivered { 0 } else { s.wire_size() })
             .sum()
     }
 
@@ -537,7 +490,7 @@ impl Segments {
             segment.has_sacks_after_it = delivered_segs > 0 || self.last_sack_empty;
 
             if seq_nr <= high_rxt {
-                pipe += segment.payload_size;
+                pipe += segment.wire_size();
             }
 
             segment.is_expired = now - last_sent >= expiry_threshold;
@@ -552,7 +505,7 @@ impl Segments {
             };
 
             if !segment.is_lost {
-                pipe += segment.payload_size;
+                pipe += segment.wire_size();
             }
 
             if !segment.is_expired && !segment.is_lost {
@@ -607,7 +560,7 @@ mod tests {
     fn make_segments(start_seq_nr: u16, count: u16) -> Segments {
         let mut ftx = Segments::new(start_seq_nr.into());
         for _ in 0..count {
-            assert!(ftx.enqueue(1, false));
+            ftx.enqueue(1, 0);
         }
 
         ftx
@@ -632,26 +585,6 @@ mod tests {
         assert!(queue.iter_mut_for_sending(None).next().unwrap().is_lost());
         let ack = queue.remove_up_to_ack(now, &make_sack_header(1, []));
         assert_eq!(ack.delivered_bytes, 1);
-    }
-
-    #[test]
-    fn failed_mtu_probe_reuses_the_original_bytes() {
-        for timeout in [false, true] {
-            let mut queue = make_segments(10, 2);
-            assert!(queue.enqueue(991, true));
-            if timeout {
-                assert!(matches!(
-                    queue.pop_expired_mtu_probe(true, 0),
-                    super::PopExpiredProbe::Expired { .. }
-                ));
-            } else {
-                assert!(queue.pop_mtu_probe(12.into()));
-            }
-            assert_eq!(queue.total_len_bytes(), 2);
-            assert!(queue.enqueue(528, false));
-            let retry = queue.iter_mut_for_sending(Some(12.into())).next().unwrap();
-            assert_eq!(retry.payload_offset(), 2);
-        }
     }
 
     fn make_sack_header(ack_nr: u16, acked: impl IntoIterator<Item = usize>) -> UtpHeader {
@@ -805,9 +738,9 @@ mod tests {
     #[test]
     fn test_iter_mut_offsets() {
         let mut segs = Segments::new(0.into());
-        assert!(segs.enqueue(1, false));
-        assert!(segs.enqueue(2, false));
-        assert!(segs.enqueue(3, false));
+        segs.enqueue(1, 0);
+        segs.enqueue(2, 0);
+        segs.enqueue(3, 0);
 
         assert_eq!(
             segs.iter_mut_for_sending(None)
@@ -835,7 +768,7 @@ mod tests {
             vec![(1, 0, 2), (2, 2, 3)]
         );
 
-        assert!(segs.enqueue(4, false));
+        segs.enqueue(4, 0);
         assert_eq!(
             segs.iter_mut_for_sending(None)
                 .map(|s| (s.seq_nr().0, s.payload_offset(), s.payload_size()))

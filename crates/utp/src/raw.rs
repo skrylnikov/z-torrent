@@ -137,6 +137,21 @@ impl UtpHeader {
         Ok(offset)
     }
 
+    pub(crate) fn serialize_data(&self, buffer: &mut [u8], padding: usize) -> crate::Result<usize> {
+        let len = self.serialize(buffer)?;
+        if padding == 0 {
+            return Ok(len);
+        }
+        // BEP 29 peers skip unknown extensions. Padding never becomes stream data.
+        const EXT_PADDING: u8 = 255;
+        debug_assert_eq!(len, UTP_HEADER as usize);
+        debug_assert!((2..=crate::mtu::MAX_PADDING).contains(&padding));
+        buffer[1] = EXT_PADDING;
+        buffer[len] = NO_NEXT_EXT;
+        buffer[len + 1] = (padding - 2) as u8;
+        Ok(len + padding)
+    }
+
     pub fn serialize_with_payload(
         &self,
         out_buf: &mut [u8],

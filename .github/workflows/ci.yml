@@ -15,6 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: cargo check --locked -p z-torrent-utp --all-features --all-targets
+      - run: cargo test --locked -p z-torrent-utp
       - run: cargo test --locked --manifest-path crates/engine/Cargo.toml --features bench,sqlite
       - name: Test native scheduler and events over loopback
         run: |
@@ -23,6 +25,7 @@ jobs:
           cp crates/engine/target/debug/libztorrent_rust.so native/dist/libztorrent_rust_native.so
           export ZT_RUST_NATIVE_ONLY=1
           python3 tests/native/scheduler.py
+          python3 tests/native/streaming.py
           python3 tests/native/events.py
 
   check:

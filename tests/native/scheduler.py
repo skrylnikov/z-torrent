@@ -59,7 +59,7 @@ class Peer:
 
 @contextmanager
 def swarm(root, count, peers=2, fast_extension=False, piece_length=BLOCK, extended=False,
-          playback_bps=None, rebuffer_ms=None, **options):
+          playback_bps=None, rebuffer_ms=None, buffer_bytes=None, **options):
     data = os.urandom(count * BLOCK)
     meta, digest = fixture(data, piece_length)
     with ExitStack() as stack:
@@ -71,7 +71,7 @@ def swarm(root, count, peers=2, fast_extension=False, piece_length=BLOCK, extend
             sock.settimeout(4)
             listeners.append(sock)
         client = stack.enter_context(Session(root, **LOCAL, playback_bps=playback_bps,
-                                             rebuffer_ms=rebuffer_ms))
+                                             rebuffer_ms=rebuffer_ms, buffer_bytes=buffer_bytes))
         addrs = [f"127.0.0.1:{s.getsockname()[1]}" for s in listeners]
         job = client.call("add", meta, peers=addrs, **options)
         wires = [Peer(stack, s.accept()[0], digest, fast_extension=fast_extension,

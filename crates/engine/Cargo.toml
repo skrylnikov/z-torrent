@@ -1,6 +1,6 @@
 [package]
 name = "ztorrent-rust"
-version = "0.6.0"
+version = "0.6.1"
 authors = ["Dmitriy Skrylnikov <skrylnikovd@ya.ru>"]
 edition = "2024"
 license = "MIT"
@@ -45,7 +45,7 @@ itertools = "0.15"
 librqbit-dualstack-sockets = "0.7"
 tracing = "0.1"
 librqbit-upnp = "9.1.0"
-z-torrent-utp = { version = "0.1.0", path = "../utp" }
+z-torrent-utp = { version = "0.1.1", path = "../utp" }
 mime_guess = "2"
 percent-encoding = "2"
 nix = { version = "0.30", features = ["uio"], optional = true }

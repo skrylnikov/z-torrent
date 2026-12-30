@@ -270,7 +270,7 @@ impl Picker {
         verified: &[bool],
         available: impl Fn(usize) -> bool,
         retry: &mut Option<Instant>,
-    ) -> Option<usize> {
+    ) -> Option<(usize, Option<Instant>)> {
         // Retire completed prefixes once instead of rescanning them on every block refill.
         // File selection rebuilds the priority list and verified pieces never revert.
         for spans in [&mut self.priority, &mut self.critical] {
@@ -336,7 +336,7 @@ impl Picker {
                 }
                 self.backups += 1;
                 flight.start_backup(addr, now);
-                return Some(i);
+                return Some((i, None));
             }
         }
         // A spare peer can rescue a stalled read even before the endgame.
@@ -399,7 +399,7 @@ impl Picker {
                 } else {
                     self.backups += 1;
                     flight.start_backup(addr, now);
-                    return Some(i);
+                    return Some((i, None));
                 }
             }
         }
@@ -415,12 +415,16 @@ impl Picker {
             })
         })?;
         let now = Instant::now();
+        let mut next_prefetch = None;
         if urgent.is_none()
             && self.reads.is_empty()
-            && let Some(at) = self.ahead.prefetch_retry(verified, now)
+            && let Some((at, interval)) = self.ahead.prefetch_slot(verified, now)
         {
-            *retry = Some(retry.map_or(at, |prev| at.min(prev)));
-            return None;
+            if at > now {
+                *retry = Some(retry.map_or(at, |prev| at.min(prev)));
+                return None;
+            }
+            next_prefetch = Some(now + interval);
         }
         if preferred.is_none() {
             self.cursor = (i + 1) % wanted.len();
@@ -438,7 +442,7 @@ impl Picker {
                 writing: false,
             },
         );
-        Some(i)
+        Some((i, next_prefetch))
     }
 
     pub fn track_partial(
@@ -879,6 +883,7 @@ mod tests {
                 |i| i == index,
                 &mut None,
             )
+            .map(|(i, _)| i)
         };
         for i in 0..3 {
             assert_eq!(pick(&mut picker, 0, i), Some(i));
@@ -912,6 +917,7 @@ mod tests {
                 |i| i == 0,
                 &mut None,
             )
+            .map(|(i, _)| i)
         };
         assert_eq!(pick(&mut picker, 0), Some(0));
         assert_eq!(pick(&mut picker, 1), None);
@@ -941,6 +947,7 @@ mod tests {
         let addr = Endpoint::Ip("127.0.0.1:1".parse().unwrap());
         let pick = |p: &mut Picker, wanted: &[bool]| {
             p.pick(addr, None, wanted, &verified, |_| true, &mut None)
+                .map(|(i, _)| i)
         };
         assert_eq!(pick(&mut p, &[true; 3]), Some(1));
         let wanted = [true, false, true];

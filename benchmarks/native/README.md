@@ -2424,8 +2424,8 @@ losses. Fixed profiles disable jitter and loss.
 
 #### µTP fast start
 
-The local transport keeps MTU probes at the end of a flight so a failed
-probe can be split safely. It uses the available send window to schedule
+These results predate [padded MTU probes](../../crates/utp/README.md).
+The local transport uses the available send window to schedule
 the probe and limits the 5 ms delayed ACK timer to the first 64 KiB received
 per connection. Set `ZT_STREAM_UTP_FAST_START` to `off` (default), `receiver`,
 `seed` or `both` for the Rust benchmark.

@@ -1,5 +1,11 @@
 # @z-torrent/browser
 
+## 0.6.1
+
+### Patch Changes
+
+- Keep HEAD, range and no-store responses out of the service worker cache. Try other tabs when the requesting tab cannot serve a file and preserve unrelated caches.
+
 ## 0.6.0
 
 ### Minor Changes

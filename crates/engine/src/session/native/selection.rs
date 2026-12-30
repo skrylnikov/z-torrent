@@ -229,7 +229,11 @@ impl Ahead {
 
     // Share one prefetch budget across all peers. A partial first piece
     // still has to be verified before it counts toward the playback buffer.
-    pub fn prefetch_retry(&mut self, verified: &[bool], now: Instant) -> Option<Instant> {
+    pub fn prefetch_slot(
+        &mut self,
+        verified: &[bool],
+        now: Instant,
+    ) -> Option<(Instant, Duration)> {
         let w = self.window.as_mut()?;
         let rate = w.media_rate.or(self.playback_bps)?;
         if now >= w.expires
@@ -239,12 +243,14 @@ impl Ahead {
             w.prefetch_at = now;
             return None;
         }
-        if w.prefetch_at > now {
-            return Some(w.prefetch_at.min(w.expires));
+        let interval = Duration::from_secs_f64(0.8 * w.piece as f64 / f64::from(rate));
+        Some((w.prefetch_at.min(w.expires), interval))
+    }
+
+    pub fn prefetch_started(&mut self, next: Instant) {
+        if let Some(w) = &mut self.window {
+            w.prefetch_at = next;
         }
-        // Grow the reserve at 25% above the consumption rate without banking idle time.
-        w.prefetch_at = now + Duration::from_secs_f64(0.8 * w.piece as f64 / f64::from(rate));
-        None
     }
 
     pub fn distant(&self) -> Option<Range<usize>> {
@@ -301,25 +307,33 @@ mod tests {
         let mut ahead = playback_window(now);
         let mut verified = [true; 601];
         verified[50] = false;
-        assert_eq!(ahead.prefetch_retry(&verified, now), None);
+        assert_eq!(ahead.prefetch_slot(&verified, now), None);
         verified[50] = true;
-        assert_eq!(ahead.prefetch_retry(&verified, now), None);
-        let due = now + Duration::from_millis(80);
-        assert_eq!(ahead.prefetch_retry(&verified, now), Some(due));
-        assert_eq!(ahead.prefetch_retry(&verified, due), None);
+        let interval = Duration::from_millis(80);
+        let due = now + interval;
+        // A failed buffer reservation must leave the same slot available.
+        for _ in 0..2 {
+            assert_eq!(ahead.prefetch_slot(&verified, now), Some((now, interval)));
+        }
+        ahead.prefetch_started(due);
+        assert_eq!(ahead.prefetch_slot(&verified, now), Some((due, interval)));
         ahead.playback_bps = None;
-        assert_eq!(ahead.prefetch_retry(&verified, due), None);
+        assert_eq!(ahead.prefetch_slot(&verified, due), None);
         let window = ahead.window.as_mut().unwrap();
         window.media_rate = Some(1000);
         window.next = 99;
-        window.expires = due + Duration::from_millis(10);
-        verified[0] = false;
-        assert_eq!(ahead.prefetch_retry(&verified, due), None);
-        verified[0] = true;
-        assert_eq!(ahead.prefetch_retry(&verified, due), None);
         let expires = due + Duration::from_millis(10);
-        assert_eq!(ahead.prefetch_retry(&verified, due), Some(expires));
-        assert_eq!(ahead.prefetch_retry(&verified, expires), None);
+        window.expires = expires;
+        verified[0] = false;
+        assert_eq!(ahead.prefetch_slot(&verified, due), None);
+        verified[0] = true;
+        assert_eq!(ahead.prefetch_slot(&verified, due), Some((due, interval)));
+        ahead.prefetch_started(due + interval);
+        assert_eq!(
+            ahead.prefetch_slot(&verified, due),
+            Some((expires, interval))
+        );
+        assert_eq!(ahead.prefetch_slot(&verified, expires), None);
     }
 
     #[test]

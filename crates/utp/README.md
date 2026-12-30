@@ -18,8 +18,13 @@ individual ACK contributes at most one segment to this increase. Higher
 delay suspends the extra growth. A retransmission timeout or a loss that
 leaves at least ten segments permanently ends the adjustment for the stream.
 
-MTU probes go at the end of a flight so a failed probe can be split without
-renumbering later packets. With fast start, once 1200 bytes of payload fit
+MTU probes carry a normal data segment and a skippable [BEP 29 extension](https://www.bittorrent.org/beps/bep_0029.html#extension)
+(type 255) with up to 255 bytes of zero padding. After a local size error or
+the configured number of unacknowledged retries, the sender drops only the
+extension. The sequence number and data stay identical even if the original
+packet arrived and its ACK was lost. Each direction learns its own MTU.
+
+With fast start, once 1200 bytes of payload fit
 and the configured ceiling is within 256 bytes, the next probe tries the
 ceiling. A failed probe at or above that 1200-byte floor ends the search
 at the last working size.
@@ -28,8 +33,7 @@ In both modes each connection queues at most 256 incoming datagrams for
 dispatch. Overflow drops a datagram without blocking other peers. Recovery
 counts distinct SACKed segments beyond a gap and uses the last available
 full segment of the window for a second loss. It includes the last sent
-segment in flight estimates and rewinds both queue length and offset on
-failed MTU probes. During shutdown a dropped reader can advertise up to
+segment in flight estimates. During shutdown a dropped reader can advertise up to
 two segments of free space so libutp can send its FIN.
 
 `SocketOpts::congestion.kind` selects the local sender's controller. The

@@ -669,12 +669,15 @@ impl Torrent {
             &mut deadline,
         );
         *retry = deadline.map(Retry::At);
-        let i = picked?;
+        let (i, next_prefetch) = picked?;
         let Some(buffer) = self.memory.acquire(self.store.layout.len(i)) else {
             p.picker.finish(i, addr, true);
             *retry = Some(Retry::Buffer(self.store.layout.len(i)));
             return None;
         };
+        if let Some(next) = next_prefetch {
+            p.picker.ahead.prefetch_started(next);
+        }
         if last_free && p.picker.free == 0 && p.peers.len() > 1 {
             self.work.notify_waiters();
         }

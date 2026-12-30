@@ -1,5 +1,11 @@
 ## [2.8.5](https://github.com/webtorrent/webtorrent/compare/v2.8.4...v2.8.5) (2025-11-30)
 
+## 0.6.1
+
+### Patch Changes
+
+- Use @z-torrent/native 0.6.1 for safer µTP retries and faster read-ahead when piece buffers are busy.
+
 ## 0.6.0
 
 ### Minor Changes

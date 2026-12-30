@@ -4,8 +4,7 @@ const DOCUMENT_TIMEOUT = 15000
 const ASSET_TIMEOUT = 30000
 // Cache version — BUMP this when changing SW caching logic, response handling,
 // or any behavior that cached responses depend on. Old caches are cleaned on activate.
-// Bump when changing SW behavior so old caches are discarded on activate.
-const CACHE_VERSION = 8
+const CACHE_VERSION = 9
 const CACHE_NAME = `z-torrent-v${CACHE_VERSION}`
 /** Window clients with an active cancel/keepalive fetch (tab owns z-torrent). */
 const activeClients = new Set<string>()
@@ -17,7 +16,11 @@ sw.addEventListener('activate', (event) => {
     caches
       .keys()
       .then((names) =>
-        Promise.all(names.filter((name) => name !== CACHE_NAME).map((name) => caches.delete(name)))
+        Promise.all(
+          names
+            .filter((name) => /^z-torrent-v\d+$/.test(name) && name !== CACHE_NAME)
+            .map((name) => caches.delete(name))
+        )
       )
   )
 })
@@ -97,14 +100,20 @@ function rewriteRootRelativePath(request: Request): string | null {
 
 async function serveFromCache(event: FetchEvent, url?: string): Promise<Response> {
   const requestUrl = url ?? event.request.url
-  const cacheKey = new Request(requestUrl, { method: 'GET' })
+  if (event.request.method !== 'GET' || event.request.headers.has('range')) {
+    return serve(event, requestUrl)
+  }
+  const cacheKey = new Request(requestUrl)
   const cache = await caches.open(CACHE_NAME)
   const cached = await cache.match(cacheKey)
   if (cached) return cached
 
   const response = await serve(event, requestUrl)
 
-  if (response.status >= 200 && response.status < 300 && response.status !== 206) {
+  if (
+    response.status === 200 &&
+    !/\bno-store\b/i.test(response.headers.get('cache-control') ?? '')
+  ) {
     const ct = response.headers.get('Content-Type') ?? ''
     const isStream = ct.includes('text/html') && response.body !== null
     if (!isStream) {
@@ -114,6 +123,79 @@ async function serveFromCache(event: FetchEvent, url?: string): Promise<Response
   }
 
   return response
+}
+
+type WindowReply = {
+  data: { status: number; headers: Record<string, string>; body: unknown }
+  port: MessagePort
+}
+
+function releasePort(port: MessagePort): void {
+  port.onmessage = null
+  port.postMessage(false)
+  port.close()
+}
+
+function requestFromWindows(
+  windows: readonly WindowClient[],
+  clientId: string,
+  request: object,
+  timeout: number
+): Promise<WindowReply> {
+  return new Promise((resolve, reject) => {
+    const ports = new Set<MessagePort>()
+    const owner = windows.find((client) => client.id === clientId)
+    let fallback: ReturnType<typeof setTimeout> | undefined
+    let failure: WindowReply | undefined
+    const pending = new Set(windows)
+    let missing: ReturnType<typeof setTimeout> | undefined
+    const deadline = setTimeout(() => finish(failure), timeout)
+
+    function finish(reply?: WindowReply): void {
+      clearTimeout(deadline)
+      clearTimeout(missing)
+      clearTimeout(fallback)
+      for (const port of ports) {
+        if (port !== reply?.port) releasePort(port)
+      }
+      if (reply) resolve(reply)
+      else reject(new Error('Client response timeout'))
+    }
+
+    function query(client: WindowClient): void {
+      const { port1: port, port2 } = new MessageChannel()
+      ports.add(port)
+      port.onmessage = ({ data }: MessageEvent<WindowReply['data']>): void => {
+        port.onmessage = null
+        const reply = { data, port }
+        if (data.status !== 404 && data.status < 500) return finish(reply)
+        // Another window may own this torrent. Keep one error for the all-missing case.
+        failure ??= reply
+        pending.delete(client)
+        if (!pending.size) return finish(failure)
+        if (fallback !== undefined) queryOthers()
+        // Unrelated windows may have no listener at all.
+        if (!missing && ![...pending].some((window) => activeClients.has(window.id))) {
+          missing = setTimeout(() => finish(failure), CLIENT_RETRY_DELAY * CLIENT_RETRY_ATTEMPTS)
+        }
+      }
+      client.postMessage(request, [port2])
+    }
+
+    function queryOthers(): void {
+      clearTimeout(fallback)
+      fallback = undefined
+      for (const client of windows) if (client !== owner) query(client)
+    }
+
+    if (owner) {
+      query(owner)
+      // A controlled tab may have no BrowserServer listener.
+      if (windows.length > 1) fallback = setTimeout(queryOthers, CLIENT_RETRY_DELAY)
+    } else {
+      queryOthers()
+    }
+  })
 }
 
 async function serve(event: FetchEvent, url?: string): Promise<Response> {
@@ -152,100 +234,71 @@ async function serve(event: FetchEvent, url?: string): Promise<Response> {
 
   const timeout = destination === 'document' ? DOCUMENT_TIMEOUT : ASSET_TIMEOUT
 
-  const [data, port] = await new Promise<
-    [data: { status: number; headers: Record<string, string>; body: unknown }, MessagePort]
-  >((resolve, reject) => {
-    const timer = setTimeout(() => {
-      console.warn(
-        '[z-torrent SW] 503 "Client response timeout" — no response within',
-        timeout,
-        'ms, url=',
-        requestUrl,
-        'clients=',
-        clientlist.length
-      )
-      reject(new Error('Client response timeout'))
-    }, timeout)
-    for (const client of clientlist) {
-      const messageChannel = new MessageChannel()
-      const { port1, port2 } = messageChannel
-      port1.onmessage = ({ data: msgData }) => {
-        clearTimeout(timer)
-        resolve([
-          msgData as { status: number; headers: Record<string, string>; body: unknown },
-          port1,
-        ])
-      }
-      client.postMessage(
-        {
-          url: requestUrl,
-          method,
-          headers: headerRecord,
-          scope: sw.registration.scope,
-          destination,
-          type: 'z-torrent',
-        },
-        [port2]
-      )
-    }
-  })
+  const { data, port } = await requestFromWindows(
+    clientlist,
+    event.clientId,
+    {
+      url: requestUrl,
+      method,
+      headers: headerRecord,
+      scope: sw.registration.scope,
+      destination,
+      type: 'z-torrent',
+    },
+    timeout
+  )
 
   let timeOut: ReturnType<typeof setTimeout> | null = null
   const cleanup = (): void => {
-    port.postMessage(false)
+    releasePort(port)
     if (timeOut) clearTimeout(timeOut)
-    port.onmessage = null
   }
 
   const headers = normalizeSwResponseContentType(requestUrl, data.headers)
   delete headers['Transfer-Encoding']
 
-  if (data.body !== 'STREAM') {
+  if (method === 'HEAD' || data.body !== 'STREAM') {
     cleanup()
-    return new Response(data.body as string | ReadableStream<Uint8Array>, {
+    return new Response(method === 'HEAD' || data.body === false ? null : (data.body as BodyInit), {
       status: data.status,
       headers,
     })
   }
 
-  return new Promise<Response>((resolve) => {
-    let receivedData = false
+  let receivedData = false
 
-    const stream = new ReadableStream({
-      pull(controller) {
-        return new Promise<void>((pullResolve) => {
-          port.onmessage = ({ data: chunk }) => {
-            if (chunk) {
-              receivedData = true
-              controller.enqueue(chunk as Uint8Array)
+  const stream = new ReadableStream({
+    pull(controller) {
+      return new Promise<void>((pullResolve) => {
+        port.onmessage = ({ data: chunk }) => {
+          if (timeOut) clearTimeout(timeOut)
+          if (chunk) {
+            receivedData = true
+            controller.enqueue(chunk as Uint8Array)
+          } else {
+            cleanup()
+            if (!receivedData) {
+              controller.error(new Error('Empty stream'))
             } else {
-              cleanup()
-              if (!receivedData) {
-                controller.error(new Error('Empty stream'))
-              } else {
-                controller.close()
-              }
+              controller.close()
             }
+          }
+          pullResolve()
+        }
+        if (activeClients.size === 0) {
+          timeOut = setTimeout(() => {
+            cleanup()
+            controller.error(new Error('Stream response timeout'))
             pullResolve()
-          }
-          if (activeClients.size === 0) {
-            if (timeOut) clearTimeout(timeOut)
-            timeOut = setTimeout(
-              () => {
-                cleanup()
-                pullResolve()
-              },
-              destination === 'document' ? DOCUMENT_TIMEOUT : ASSET_TIMEOUT
-            )
-          }
-          port.postMessage(true)
-        })
-      },
-      cancel() {
-        cleanup()
-      },
-    })
-
-    resolve(new Response(stream, { status: data.status, headers }))
+          }, timeout)
+        }
+        port.postMessage(true)
+      })
+    },
+    cancel() {
+      cleanup()
+    },
   })
+
+  return new Response(stream, { status: data.status, headers })
 }

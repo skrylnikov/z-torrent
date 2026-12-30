@@ -37,7 +37,7 @@ use crate::{
     stream::UtpStream,
     stream_rx::{AssemblerAddRemoveResult, UserRx},
     stream_tx::{UserTx, UtpStreamWriteHalf},
-    stream_tx_segments::{OnAckResult, PopExpiredProbe, Segments},
+    stream_tx_segments::{OnAckResult, Segments},
     traits::{Transport, UtpEnvironment},
     utils::{DropGuardSendBeforeDeath, update_optional_waker},
 };
@@ -185,6 +185,7 @@ struct VirtualSocket<T, Env> {
     user_tx_segments: Segments,
 
     segment_sizes: SegmentSizes,
+    receive_mss: usize,
 
     rtte: RttEstimator,
     congestion_controller: Box<dyn CongestionController>,
@@ -262,8 +263,8 @@ macro_rules! send_data {
             $header.timestamp_microseconds =
                 ($self.env.now() - $self.socket_created).as_micros() as u32;
 
-            let mut h = [0u8; UTP_HEADER as usize];
-            let hlen = $header.serialize(&mut h)?;
+            let mut h = [0u8; UTP_HEADER as usize + crate::mtu::MAX_PADDING];
+            let plen = $segment_iter_item.payload_size();
 
             // The key optimization here is that we only lock the consumer but nothing else.
             // There's 0 chance consumer will be locked by anyone so there's no contention -
@@ -271,19 +272,37 @@ macro_rules! send_data {
             {
                 let g = $self.user_tx.consumer.lock();
                 let offset = $segment_iter_item.payload_offset();
-                let plen = $segment_iter_item.payload_size();
+
                 let (first, second) = g.as_slices();
                 let [first, second] =
                     crate::utils::prepare_2_ioslices(first, second, offset, plen)?;
-                let bufs = [
-                    IoSlice::new(&h[..hlen]),
-                    IoSlice::new(first),
-                    IoSlice::new(second),
-                ];
-                $self.this_poll.transport_pending = $self
-                    .socket
-                    .try_poll_send_to_vectored($cx, &bufs, $self.remote, hlen + plen)
-                    .map_err(Error::Send)?;
+                loop {
+                    let padding = $segment_iter_item.padding();
+                    let hlen = $header.serialize_data(&mut h, padding)?;
+                    let bufs = [
+                        IoSlice::new(&h[..hlen]),
+                        IoSlice::new(first),
+                        IoSlice::new(second),
+                    ];
+                    match $self.socket.try_poll_send_to_vectored(
+                        $cx,
+                        &bufs,
+                        $self.remote,
+                        hlen + plen,
+                    ) {
+                        Ok(pending) => {
+                            $self.this_poll.transport_pending = pending;
+                            break;
+                        }
+                        Err(e) if padding > 0 && e.raw_os_error() == Some(libc::EMSGSIZE) => {
+                            $self
+                                .segment_sizes
+                                .on_probe_failed($segment_iter_item.strip_padding());
+                            $self.segment_sizes.disarm_cooldown();
+                        }
+                        Err(e) => return Err(Error::Send(e)),
+                    }
+                }
             }
 
             if $self.this_poll.transport_pending {
@@ -297,7 +316,7 @@ macro_rules! send_data {
             on_packet_sent!($self, $header);
 
             #[cfg(feature = "per-connection-metrics")]
-            $self.metrics.sent_bytes.increment(len as u64);
+            $self.metrics.sent_bytes.increment(plen as u64);
 
             if $segment_iter_item.seq_nr() > $self.last_sent_seq_nr {
                 $self.last_sent_seq_nr = $segment_iter_item.seq_nr();
@@ -349,13 +368,14 @@ impl<T: Transport, Env: UtpEnvironment> VirtualSocket<T, Env> {
     // TODO: implement this better
     // https://datatracker.ietf.org/doc/html/rfc9293#section-3.8.6.2.2
     fn rx_window(&self) -> u32 {
-        let rmss = u32::from(self.segment_sizes.mss());
+        let mut rmss = self.receive_mss as u32;
         let mut wnd = self.user_rx.remaining_rx_window() as u32;
         if self.user_rx.is_reader_dropped() {
             if !self.state.is_local_fin_or_later() {
                 return 0;
             }
             // libutp queues FIN behind data and needs a full packet of credit to send it.
+            rmss = rmss.max(u32::from(self.segment_sizes.mss()));
             wnd = wnd.min(2 * rmss);
         }
         wnd - wnd % rmss
@@ -376,6 +396,12 @@ impl<T: Transport, Env: UtpEnvironment> VirtualSocket<T, Env> {
 
             let seg = self.user_tx_segments.iter_mut_for_sending(None).next();
             if let Some(mut seg) = seg {
+                let probing = seg.padding() > 0;
+                if probing
+                    && seg.retransmit_count() >= self.socket_opts.mtu_probe_max_retransmissions
+                {
+                    self.segment_sizes.on_probe_failed(seg.strip_padding());
+                }
                 if send_data!(self, cx, header, seg)? {
                     trace!(
                         %header.seq_nr,
@@ -387,7 +413,7 @@ impl<T: Transport, Env: UtpEnvironment> VirtualSocket<T, Env> {
                     // RTO triggers a bunch of behaviors to reduce congestion and slow everything down.
                     // However for MTU probes we don't need that as they are presumably lost not due to
                     // congestion, but due to them being too large.
-                    if !seg.is_mtu_probe() {
+                    if !probing {
                         self.congestion_controller
                             .on_retransmission_timeout(self.this_poll.now);
                         self.rtte.on_rto_timeout();
@@ -515,8 +541,8 @@ impl<T: Transport, Env: UtpEnvironment> VirtualSocket<T, Env> {
                     );
                     rec.high_rxt = seg.seq_nr();
                     rec.increment_total_transmitted_segments();
-                    rec.pipe_estimate.pipe += seg.payload_size();
-                    cwnd = cwnd.saturating_sub(seg.payload_size());
+                    rec.pipe_estimate.pipe += seg.wire_size();
+                    cwnd = cwnd.saturating_sub(seg.wire_size());
                     sent += 1;
                 } else {
                     return Ok(());
@@ -576,8 +602,6 @@ impl<T: Transport, Env: UtpEnvironment> VirtualSocket<T, Env> {
 
         let mut sent_count = 0;
 
-        let mut message_too_long = None;
-
         // The initial RTO estimate is not a path RTT. Leave the first flight unpaced.
         let rate = match self.socket_opts.congestion.kind {
             _ if !self.rtte.has_sample() => 0.,
@@ -600,7 +624,7 @@ impl<T: Transport, Env: UtpEnvironment> VirtualSocket<T, Env> {
             .user_tx_segments
             .iter_mut_for_sending(Some(self.last_sent_seq_nr + 1))
         {
-            if remaining_cwnd < item.payload_size() {
+            if remaining_cwnd < item.wire_size() {
                 METRICS.send_window_exhausted.increment(1);
                 trace_every_ms!(100, "remote recv window exhausted");
                 break;
@@ -611,54 +635,24 @@ impl<T: Transport, Env: UtpEnvironment> VirtualSocket<T, Env> {
                 self.pace_wakeup = Some(self.next_send);
                 break;
             }
-            match send_data!(self, cx, header, item) {
-                Ok(true) => {
-                    trace!(
-                        %header.seq_nr,
-                        %header.ack_nr,
-                        payload_size = item.payload_size(),
-                        remaining_cwnd,
-                        "sent ST_DATA"
-                    );
-                    if paced {
-                        // Allow up to two milliseconds of catch-up after a late Tokio wakeup.
-                        let now = self.this_poll.now;
-                        let debt =
-                            Duration::from_secs_f64((item.payload_size() as f64 / rate).min(1.));
-                        self.next_send = self.next_send.max(now - Duration::from_millis(2)) + debt;
-                    }
-                    remaining_cwnd -= item.payload_size();
-                    sent_count += 1;
-                }
-                // Transport was pending, need to retry
-                Ok(false) => {
-                    break;
-                }
-                // If we couldn't send due to message size, we need to tweak MTU if possible and then retry.
-                Err(Error::Send(source)) if source.raw_os_error() == Some(libc::EMSGSIZE) => {
-                    let seq_nr = item.seq_nr();
-                    let size = item.payload_size();
-                    debug!(
-                        ?seq_nr,
-                        payload_size = size,
-                        "got message too long (EMSGSIZE): {source:#}"
-                    );
-                    message_too_long = Some((seq_nr, size));
-                    break;
-                }
-                Err(e) => return Err(e),
+            if !send_data!(self, cx, header, item)? {
+                break;
             }
-        }
-
-        if let Some((seq_nr, size)) = message_too_long {
-            if self.user_tx_segments.pop_mtu_probe(seq_nr) {
-                debug!("popped too large MTU probe, will retry");
-                self.segment_sizes.on_probe_failed(size);
-                self.segment_sizes.disarm_cooldown();
-                self.this_poll.restart = true;
-            } else {
-                return Err(Error::BugEmsgSizeNoProbe);
+            trace!(
+                %header.seq_nr,
+                %header.ack_nr,
+                payload_size = item.payload_size(),
+                remaining_cwnd,
+                "sent ST_DATA"
+            );
+            if paced {
+                // Allow up to two milliseconds of catch-up after a late Tokio wakeup.
+                let now = self.this_poll.now;
+                let debt = Duration::from_secs_f64((item.wire_size() as f64 / rate).min(1.));
+                self.next_send = self.next_send.max(now - Duration::from_millis(2)) + debt;
             }
+            remaining_cwnd -= item.wire_size();
+            sent_count += 1;
         }
 
         if sent_count == 0 {
@@ -842,34 +836,8 @@ impl<T: Transport, Env: UtpEnvironment> VirtualSocket<T, Env> {
             return Ok(());
         }
 
-        match self.user_tx_segments.pop_expired_mtu_probe(
-            // The retransmission timer belongs to the oldest outstanding segment.
-            self.timers.retransmit.expired(self.this_poll.now)
-                && self.user_tx_segments.total_len_packets() == 1,
-            self.socket_opts.mtu_probe_max_retransmissions,
-        ) {
-            PopExpiredProbe::Expired {
-                rewind_to,
-                payload_size,
-            } => {
-                debug!(payload_size, ?self.last_sent_seq_nr, ?rewind_to, "MTU probe expired");
-                // In case the retransmit timer expired, this is not "real" expiry, but expiry due to us sending
-                // too large segment. So ignore the retransmit timer, pretend it didn't fire.
-                self.timers.retransmit.turn_off("MTU probe is not real RTO");
-                self.rto_retransmissions = 0;
-
-                // Discard the pipe estimate for the discarded probe before resegmentation.
-                self.recovery.on_rto_timeout(self.last_sent_seq_nr);
-                if self.last_sent_seq_nr > rewind_to {
-                    self.last_sent_seq_nr = rewind_to;
-                }
-                self.segment_sizes.on_probe_failed(payload_size);
-            }
-            PopExpiredProbe::NotExpired => {
-                trace!("MTU probe hasnt expired yet");
-                return Ok(());
-            }
-            PopExpiredProbe::Empty => {}
+        if self.user_tx_segments.probe_pending() {
+            return Ok(());
         }
 
         let segmented_len = self.user_tx_segments.total_len_bytes();
@@ -903,7 +871,7 @@ impl<T: Transport, Env: UtpEnvironment> VirtualSocket<T, Env> {
         };
         while remaining > 0 && remote_window_remaining > 0 {
             let ss = self.segment_sizes.next_segment_size(probe_window);
-            let min_ss = self.segment_sizes.mss();
+
             let max_payload_size = (ss as usize).min(remote_window_remaining);
             let payload_size = max_payload_size.min(remaining);
 
@@ -918,17 +886,15 @@ impl<T: Transport, Env: UtpEnvironment> VirtualSocket<T, Env> {
                 }
             }
 
-            let is_mtu_probe = payload_size > min_ss as usize;
+            let (payload_size, padding) = self.segment_sizes.split_probe(payload_size);
 
-            if !self.user_tx_segments.enqueue(payload_size, is_mtu_probe) {
-                return Err(Error::BugCantEnqueue);
-            }
+            self.user_tx_segments.enqueue(payload_size, padding);
             remaining -= payload_size;
             probe_window = probe_window.saturating_sub(payload_size);
             remote_window_remaining -= payload_size;
             trace!(bytes = payload_size, "segmented");
 
-            if is_mtu_probe {
+            if padding > 0 {
                 trace!(payload_size, "MTU probing, not segmenting more data");
                 break;
             }
@@ -1227,7 +1193,7 @@ impl<T: Transport, Env: UtpEnvironment> VirtualSocket<T, Env> {
                 .remove_up_to_ack(self.this_poll.now, &msg.header),
         };
         self.segment_sizes
-            .on_payload_delivered(result.on_ack_result.max_acked_payload_size);
+            .on_payload_delivered(result.on_ack_result.max_acked_size);
         self.congestion_controller
             .set_mss(self.segment_sizes.mss() as usize);
 
@@ -1311,10 +1277,8 @@ impl<T: Transport, Env: UtpEnvironment> VirtualSocket<T, Env> {
                 let assembler_was_empty = self.user_rx.assembler_empty();
                 let hdr = msg.header;
 
-                self.segment_sizes.on_payload_delivered(msg.payload().len());
-                self.congestion_controller
-                    .set_mss(self.segment_sizes.mss() as usize);
-
+                // The reverse path can have a different MTU.
+                self.receive_mss = self.receive_mss.max(msg.payload().len());
                 match self.user_rx.add_remove(cx, msg, offset as usize)? {
                     AssemblerAddRemoveResult::Consumed {
                         sequence_numbers,
@@ -1412,8 +1376,7 @@ impl<T: Transport, Env: UtpEnvironment> VirtualSocket<T, Env> {
     /// Return whether to send ACK immediately due to the amount of unacknowledged data.
     /// https://datatracker.ietf.org/doc/html/rfc9293#section-3.8.6.3
     fn immediate_ack_to_transmit(&self) -> bool {
-        self.consumed_but_unacked_bytes
-            >= IMMEDIATE_ACK_EVERY_RMSS * self.segment_sizes.mss() as usize
+        self.consumed_but_unacked_bytes >= IMMEDIATE_ACK_EVERY_RMSS * self.receive_mss
     }
 
     fn force_immediate_ack(&mut self, reason: &'static str) {
@@ -1778,6 +1741,7 @@ impl<T: Transport, E: UtpEnvironment> UtpStreamStarter<T, E> {
         let vsock = VirtualSocket {
             state,
             segment_sizes: ss,
+            receive_mss: usize::from(ss.mss()),
             env,
             socket_opts: socket.opts().clone(),
             next_send: now,

@@ -1,5 +1,11 @@
 # @z-torrent/core
 
+## 0.6.1
+
+### Patch Changes
+
+- Keep Core in sync with the Browser and Node 0.6.1 releases. No Core API changes.
+
 ## 0.6.0
 
 ### Minor Changes

@@ -3,6 +3,8 @@
 // delivered payloads so far. Binary searches (probes) the payload size until convergence.
 use crate::constants::{IPV4_HEADER, IPV6_HEADER, UDP_HEADER, UTP_HEADER};
 
+pub(crate) const MAX_PADDING: usize = 2 + u8::MAX as usize;
+
 #[derive(Clone, Copy, Debug)]
 pub struct SegmentSizes {
     // The minimum uTP payload size that we know can go through the link.
@@ -79,7 +81,7 @@ impl SegmentSizes {
 
     pub(crate) fn next_segment_size(&mut self, probe_window: usize) -> u16 {
         if self.cooldown_remaining_packets == 0 {
-            // A failed probe must remain last so it can be split without renumbering later data.
+            // Keep a single probe at the end of the flight.
             let probe = self.next_probe();
             if probe_window >= self.min_ss as usize + probe as usize {
                 return self.min_ss;
@@ -91,9 +93,14 @@ impl SegmentSizes {
         self.min_ss
     }
 
-    #[cfg(test)]
-    pub fn set_probe_expiry_cooldown_max_packets(&mut self, new_value: u16) {
-        self.cooldown_max_packets = new_value
+    // A probe adds a skippable extension. Even a one-byte MTU increase needs two header bytes.
+    pub(crate) fn split_probe(&self, size: usize) -> (usize, usize) {
+        let mss = usize::from(self.min_ss);
+        if size <= mss {
+            return (size, 0);
+        }
+        let padding = (size - mss).max(2);
+        (size - padding, padding)
     }
 
     fn next_probe(&self) -> u16 {
@@ -101,7 +108,8 @@ impl SegmentSizes {
         if self.fast_start && self.min_ss >= 1200 && self.max_ss - self.min_ss <= 256 {
             return self.max_ss;
         }
-        (self.min_ss + (self.max_ss - self.min_ss) / 2 + 1).min(self.max_ss)
+        let step = ((self.max_ss - self.min_ss) / 2 + 1).min(MAX_PADDING as u16);
+        self.min_ss.saturating_add(step).min(self.max_ss)
     }
 
     pub fn is_probing(&self) -> bool {

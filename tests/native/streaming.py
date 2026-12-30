@@ -261,6 +261,28 @@ def playback_pacing(root):
     print("Verified buffer slows prefetch and a seek bypasses the timer", flush=True)
 
 
+def playback_buffer_retry(root):
+    with swarm(root, 32, playback_bps=BLOCK, buffer_bytes=BLOCK) as (client, tid, wires, data):
+        source, peer = wires
+        source.socket.sendall(msg(5, b"\xff\xf0\x00\x00") + msg(1))
+        for _ in range(11):
+            source.reply(source.request(), data)
+        pending = source.request()
+        assert pending[0] == 11
+        assert client.call("read", id=tid, file=0, offset=0, length=BLOCK) == data[:BLOCK]
+        waits = client.call("info")["memory"]["waits"]
+        peer.socket.sendall(msg(5, b"\x00\x0f\xff\xff") + msg(1))
+        deadline = time.monotonic() + 2
+        while client.call("info")["memory"]["waits"] == waits:
+            assert time.monotonic() < deadline
+            time.sleep(0.005)
+        # Releasing the sole buffer must not cost an extra 800 ms prefetch interval.
+        peer.socket.settimeout(0.5)
+        source.reply(pending, data)
+        assert peer.request()[0] == 12
+    print("A failed buffer reservation leaves the prefetch slot available", flush=True)
+
+
 def playback_seek(root):
     data = os.urandom(300 * BLOCK)
     meta, _ = fixture(data, BLOCK)
@@ -414,6 +436,7 @@ if __name__ == "__main__":
         playback_refill(Path(tmp) / "refill")
         playback_order(Path(tmp) / "playback-order")
         playback_pacing(Path(tmp) / "playback-pacing")
+        playback_buffer_retry(Path(tmp) / "buffer-retry")
         playback_seek(Path(tmp) / "playback-seek")
         errors(Path(tmp) / "errors")
         large_pieces(Path(tmp) / "large")
