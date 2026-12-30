@@ -38,7 +38,7 @@ Limits per process are 100,000 WebSockets, 100,000 IDs per socket, 1,000 peers p
 
 ## Caddy deployment
 
-Build from the repository root with `docker build --platform linux/amd64 -t ztorrent-tracker:rust-0.1.0 -f apps/tracker/Dockerfile.rust apps/tracker`. Transfer the exact image with `docker image save` and `docker image load`. [The production Compose file](compose.rust.prod.yml) expects that local image, a shared `caddy_network` and the proxy address supplied in `ZT_TRUSTED_PROXY`. Recheck that address whenever Caddy is recreated. The proxy serves HTTPS and WSS. Metrics and UDP remain internal to the Docker network. The memory limit is 512 MiB. Size it for the expected peer population before attempting the million-swarm load test.
+Build from the repository root with `docker build --platform linux/amd64 -t ztorrent-tracker:rust-0.1.0 -f apps/tracker/Dockerfile.rust apps/tracker`. Transfer the exact image with `docker image save` and `docker image load`. [The production Compose file](compose.rust.prod.yml) expects that local image, a shared `caddy_network` and the proxy address supplied in `ZT_TRUSTED_PROXY`. Recheck that address whenever Caddy is recreated. The proxy serves HTTPS and WSS. Metrics and UDP remain internal to the Docker network. The Compose files raise the open-file soft limit to 131,072. Check it after container recreation. The production memory limit is 512 MiB. Size it for the expected peer population before attempting the million-swarm load test.
 
 ## Rollout and rollback
 

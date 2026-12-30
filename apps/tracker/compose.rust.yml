@@ -8,4 +8,8 @@ services:
       - '127.0.0.1:8100:8000/udp'
     read_only: true
     cap_drop: [ALL]
+    ulimits:
+      nofile:
+        soft: 131072
+        hard: 524288
     restart: unless-stopped
