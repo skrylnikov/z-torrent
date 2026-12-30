@@ -1,7 +1,7 @@
 //! SQLite-backed signed BEP 46 subscriptions and web feeds.
 use super::*;
 pub(super) mod web;
-use update::{Source, update_hash};
+use update::{Source, TorrentUpdate, update_hash};
 use z_torrent_dht::item::{Item, Signature};
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -196,7 +196,7 @@ impl Native {
                 let hash = update_hash(&item).context("invalid subscription hash")?;
                 self.updates
                     .lock()
-                    .insert(item.target(), (record.seq, hash));
+                    .insert(item.target(), (record.seq, hash.to_vec()));
                 self.subscriptions.lock().records.insert(id.clone(), record);
                 topics.push((id, item));
             }
@@ -288,23 +288,21 @@ impl Native {
     }
 
     async fn queue_version(self: &Arc<Self>, r: &mut Record, mut opts: Options) -> Result<usize> {
-        let hash = r.hash();
         let source = r.source()?;
-        source.accept(self, &r.uri, &r.item()?)?;
-        let uri = Source::pinned(&r.uri, &hash)?;
+        let TorrentUpdate { hash, magnet, .. } = source.accept(self, &r.uri, &r.item()?)?;
         let existing = self
             .torrents
             .lock()
             .values()
-            .find(|t| t.store.layout.hash.as_string() == hash)
+            .find(|t| t.store.layout.matches_update(&hash))
             .map(|t| t.id);
         let id = if let Some(id) = existing {
             id
         } else {
-            let (raw, peer, files) = self.resolve(&uri, &[]).await?;
+            let (raw, peer, files) = self.resolve(&magnet, &[]).await?;
             let layout = Layout::parse(&raw, &self.root)?;
             ensure!(
-                !layout.private && layout.hash.as_string() == hash,
+                !layout.private && layout.matches_update(&hash),
                 "unexpected or private subscription metadata"
             );
             opts.reuse_feed = r.queued.clone();

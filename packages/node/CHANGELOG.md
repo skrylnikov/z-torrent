@@ -1,5 +1,11 @@
 ## [2.8.5](https://github.com/webtorrent/webtorrent/compare/v2.8.4...v2.8.5) (2025-11-30)
 
+## 0.6.3
+
+### Patch Changes
+
+- Publish, resolve and follow v2-only torrents using a 32-byte ih extension to BEP 46. Use the full infoHashV2 for v2-only torrents and the v1 hash for hybrids. The Rust backend requires @z-torrent/native 0.6.3 for this extension.
+
 ## 0.6.2
 
 ### Patch Changes

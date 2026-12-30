@@ -993,6 +993,17 @@ impl Torrent {
         Ok(self.job()?.store.layout.hash.as_string())
     }
 
+    /// Bencoded BEP 46 value for signing. Uses the full SHA-256 only for v2-only torrents.
+    pub fn update_value(&self) -> Result<Vec<u8>> {
+        let job = self.job()?;
+        let layout = &job.store.layout;
+        ensure!(!layout.private, "cannot publish a private torrent");
+        Ok(match &layout.v2 {
+            Some(v2) if layout.hashes.is_empty() => update_value(v2.id.0),
+            _ => update_value(layout.hash.0),
+        })
+    }
+
     /// Read static metadata once when opening an inspector.
     pub fn info(&self) -> Result<TorrentInfo> {
         let job = self.job()?;
@@ -2079,8 +2090,8 @@ async fn catalog_reads_metadata_without_adding_a_job() -> Result<()> {
 #[cfg(all(test, feature = "sqlite"))]
 #[tokio::test]
 async fn signed_subscriptions() -> Result<()> {
-    use super::{CancellationToken, Dht, Id20, update::Source};
-    use sha1::{Digest, Sha1};
+    use super::{CancellationToken, Dht, update::Source};
+    use ring::signature::{Ed25519KeyPair, KeyPair};
     use std::{fs, time::Duration};
     let root = std::env::temp_dir().join(format!("zt-sub-{:032x}", rand::random::<u128>()));
     let cancel = CancellationToken::new();
@@ -2108,64 +2119,46 @@ async fn signed_subscriptions() -> Result<()> {
     };
     let publisher = builder("seed").build().await?;
     let client = open().await?;
-    let key = "faf3e98d96766a39608b11c39abdfccaa6582bc61b4af8e44c317b2acdbd233a";
+    let signer = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
+    let key = hex::encode(signer.public_key());
     let uri = format!("magnet:?xs=urn:btpk:{key}&s=61&dn=Example");
     let source = Source::parse(&uri)?.unwrap();
     let id = hex::encode(source.target());
     let mut versions = Vec::new();
-    let signatures = [
-        "567ca8535a81ac5309548db46c80f91644c945ef0a0ea2d0afc6ba3c0f48a2658db955e81f387f00ac38662b52ac0eb6eac1b3399e346a6b1c29c0c6b96ecd0f",
-        "2478cbefac8388899d761d2aa0edaa583c4f19a7fffe1b6e167415787bbbcfdc3d4702442bf9fed99217c0154efb81a4d9a267e08a2cecfea3d0612a37e12d07",
-        "e7e60f726503dbfb7a3758ba8d06d5aec71082efe3e694ca6347a311e9c8fb6cafb496bf3d3aa93c9ab48f79a172de34b25764ca992e14d13594268b82ef2402",
-    ];
-    for (n, sig) in signatures.iter().enumerate() {
+    for (n, version) in [Version::V1, Version::Hybrid, Version::V2]
+        .into_iter()
+        .enumerate()
+    {
         // All three nodes share the router's per-IP request budget.
         tokio::time::sleep(Duration::from_millis(1100)).await;
         let seq = (n + 1) as u64;
-        let mut info = b"d6:lengthi1e4:name1:x12:piece lengthi16384e6:pieces20:".to_vec();
-        info.extend(Sha1::digest(seq.to_string()));
-        info.push(b'e');
-        let hash: [u8; 20] = Sha1::digest(&info).into();
-        let item = DhtItem::signed(
-            update_value(hash),
-            DhtSignature {
-                key: source.key,
-                salt: b"a".to_vec(),
-                seq,
-                sig: hex::decode(sig)?.try_into().unwrap(),
-            },
-        )?;
-        let raw = [b"d4:info".as_slice(), &info, b"e"].concat();
         let dir = root.join("seed").join(seq.to_string());
         fs::create_dir_all(&dir)?;
         fs::write(dir.join("x"), seq.to_string())?;
-        publisher
-            .add_labeled(
-                raw.as_slice(),
-                AddOptions {
-                    overwrite: true,
-                    ..Default::default()
-                },
-                vec![],
-                Some(seq.to_string()),
-            )
-            .await?
-            .wait()
-            .await?;
-        versions.push(item);
+        let seed = publisher.seed_with(dir.join("x"), version, vec![]).await?;
+        seed.wait().await?;
+        let value = seed.update_value()?;
+        let hash = crate::meta::blob(&value, b"ih").unwrap();
+        assert_eq!(hash.len(), if version == Version::V2 { 32 } else { 20 });
+        let hash = hex::encode(hash);
+        let sig = signer.sign(&signing_bytes(&value, &source.salt, seq)?);
+        versions.push(DhtItem::signed(
+            value,
+            DhtSignature {
+                key: source.key,
+                salt: source.salt.clone(),
+                seq,
+                sig: sig.as_ref().try_into()?,
+            },
+        )?);
+        let swarm = seed.job()?.store.layout.hash;
         let deadline = Duration::from_secs(12);
         tokio::time::timeout(deadline, async {
             use futures::StreamExt;
             loop {
                 if tokio::time::timeout(
                     Duration::from_millis(100),
-                    client
-                        .0
-                        .dht
-                        .first()
-                        .unwrap()
-                        .get_peers(Id20::new(hash), None)
-                        .next(),
+                    client.0.dht.first().unwrap().get_peers(swarm, None).next(),
                 )
                 .await
                 .is_ok()
@@ -2205,8 +2198,9 @@ async fn signed_subscriptions() -> Result<()> {
         })
         .await??;
         assert!(!client.subscriptions()[0].pending);
+        assert_eq!(client.subscriptions()[0].hash, hash);
         assert_eq!(
-            fs::read_to_string(root.join("downloads").join(hex::encode(hash)).join("x"))?,
+            fs::read_to_string(root.join("downloads").join(hash).join("x"))?,
             seq.to_string()
         );
     }
@@ -2215,6 +2209,8 @@ async fn signed_subscriptions() -> Result<()> {
     let restored = open().await?;
     assert_eq!(restored.queue_snapshot().len(), 3);
     assert!(restored.subscriptions()[0].automatic);
+    assert_eq!(restored.subscriptions()[0].hash.len(), 64);
+    assert!(!restored.subscriptions()[0].pending);
     assert!(source.accept(&restored.0, &uri, &versions[0]).is_err());
     restored.subscription_action(&id, "unsubscribe").await?;
     assert!(restored.subscriptions().is_empty());

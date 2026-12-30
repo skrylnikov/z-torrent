@@ -8,7 +8,7 @@ Use Rust 2024 (tested with Rust 1.95). For a local checkout replace the crate ve
 
 ```toml
 [dependencies]
-ztorrent-rust = "0.6.2"
+ztorrent-rust = "0.6.3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "net"] }
 ```
 
@@ -42,7 +42,9 @@ Use `client.dht_scrape(hash).await?` to estimate seed and non-seed counts from B
 
 For BEP 44, pass one bencoded value to `DhtItem::immutable` or sign the result of `signing_bytes(&value, &salt, seq)` externally and use `DhtItem::signed`. Publish with `client.dht_put(&item, cas).await?` and read with `client.dht_get(item.target(), &salt).await?`. Use an empty salt for immutable values.
 
-For BEP 46, sign the dictionary returned by `update_value(info_hash)`. Use `client.resolve_update(uri).await?` to check a publisher's current version. Calling `client.add(uri).await?` resolves that version once. The native Node.js client offers `dhtGet`, `dhtPut`, `publishUpdate` and `resolveUpdate`. Keep the signing key outside the session. Values expire, so applications should republish active records periodically and retain the last accepted sequence number across restarts.
+For BEP 46, use `torrent.update_value()?` as the value for `signing_bytes`. It selects the 20-byte v1 hash for v1 and hybrid torrents. For v2-only torrents it writes the full 32-byte SHA-256 in `ih`, an extension that requires a compatible reader. With an external info hash, use `update_value(info_hash)` with a 20- or 32-byte array. The truncated v2 swarm ID would be interpreted as a v1 hash.
+
+Use `client.resolve_update(uri).await?` to check a publisher's current version. Calling `client.add(uri).await?` resolves that version once. The native Node.js client offers `dhtGet`, `dhtPut`, `publishUpdate` and `resolveUpdate`. Keep the signing key outside the session. Values expire, so applications should republish active records periodically and retain the last accepted sequence number across restarts.
 
 ### Persistent BEP 46 subscriptions
 

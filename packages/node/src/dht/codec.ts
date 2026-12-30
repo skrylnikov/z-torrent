@@ -145,8 +145,11 @@ export function decodeValue(data: Buffer): DhtValue {
 
 function unpackValue(data: Buffer): DhtValue {
   if (data[0]! >= 48 && data[0]! <= 57) return data.subarray(data.indexOf(58) + 1)
-  if (data.length === 29 && data.subarray(0, 8).equals(Buffer.from('d2:ih20:')))
-    return { ih: data.subarray(8, 28) }
+  if (
+    (data.length === 29 && data.subarray(0, 8).equals(Buffer.from('d2:ih20:'))) ||
+    (data.length === 41 && data.subarray(0, 8).equals(Buffer.from('d2:ih32:')))
+  )
+    return { ih: data.subarray(8, -1) }
   return { encoded: data }
 }
 

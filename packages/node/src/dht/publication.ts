@@ -1,5 +1,7 @@
 import { createPublicKey, verify } from 'node:crypto'
 
+import { encodeValue } from './codec.js'
+
 export interface DhtPublication {
   /** Keep this signed revision available by refreshing it hourly. */
   republish?: boolean
@@ -47,8 +49,9 @@ export async function signItem(value: Uint8Array, publication: DhtPublication): 
 }
 
 export function updateValue(hash: string): Buffer {
-  if (!/^[a-f0-9]{40}$/i.test(hash)) throw new Error('Expected a 20-byte info hash')
-  return Buffer.concat([Buffer.from('d2:ih20:'), Buffer.from(hash, 'hex'), Buffer.from('e')])
+  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(hash))
+    throw new Error('Expected a 20-byte or 32-byte info hash')
+  return encodeValue({ ih: Buffer.from(hash, 'hex') })
 }
 
 export function updateMagnet(publication: DhtPublication): string {

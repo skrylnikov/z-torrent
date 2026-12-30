@@ -457,7 +457,7 @@ export class NativeClient extends EventEmitter {
   /** Stop hourly refreshes by the DHT target returned from dhtPut or publishUpdate. */
   readonly stopRepublishing = this.#publisher.stop
 
-  /** Publish a signed BEP 46 pointer to a 20-byte swarm ID. */
+  /** Publish a BEP 46 pointer using the v1 hash or the full hash for v2-only torrents. */
   async publishUpdate(
     hash: string,
     publication: DhtPublication

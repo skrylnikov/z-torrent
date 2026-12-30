@@ -3,6 +3,8 @@ use super::*;
 use url::Url;
 use z_torrent_dht::item::{Item, Signature, mutable_target};
 
+pub(super) type Revisions = HashMap<[u8; 20], (u64, Vec<u8>)>;
+
 #[derive(Debug, serde::Serialize)]
 pub struct TorrentUpdate {
     pub hash: String,
@@ -10,9 +12,11 @@ pub struct TorrentUpdate {
     pub magnet: String,
 }
 
-/// Bencoded BEP 46 value. Sign with BEP 44 signing_bytes before publication.
-pub fn update_value(hash: [u8; 20]) -> Vec<u8> {
-    let mut value = b"d2:ih20:".to_vec();
+/// BEP 46 uses the v1 hash for v1 and hybrid torrents. The v2-only extension
+/// uses the full 32-byte SHA-256. Sign with BEP 44 signing_bytes before publication.
+pub fn update_value<const N: usize>(hash: [u8; N]) -> Vec<u8> {
+    const { assert!(N == 20 || N == 32) }
+    let mut value = format!("d2:ih{N}:").into_bytes();
     value.extend(hash);
     value.push(b'e');
     value
@@ -57,7 +61,12 @@ impl Source {
     }
 
     pub fn pinned(uri: &str, hash: &str) -> Result<String> {
-        let mut url = Url::parse(&format!("magnet:?xt=urn:btih:{hash}"))?;
+        let topic = if hash.len() == 64 {
+            "btmh:1220"
+        } else {
+            "btih:"
+        };
+        let mut url = Url::parse(&format!("magnet:?xt=urn:{topic}{hash}"))?;
         for (k, v) in Url::parse(uri)?.query_pairs() {
             if matches!(k.as_ref(), "dn" | "tr" | "so" | "ws" | "x.pe") {
                 url.query_pairs_mut().append_pair(&k, &v);
@@ -93,27 +102,25 @@ impl Source {
             .filter(|a| a.key == self.key && a.salt == self.salt)
             .context("unexpected update publisher")?;
         let hash = update_hash(item).context("invalid BEP 46 info hash")?;
-        client.check_public_hash(hash)?;
+        client.check_public_hash(Id20::from_bytes(&hash[..20])?)?;
         {
             let mut versions = client.updates.lock();
             if let Some((seq, old)) = versions.get(&target) {
                 ensure!(
-                    auth.seq > *seq || (auth.seq == *seq && *old == hash),
+                    auth.seq > *seq || (auth.seq == *seq && old == hash),
                     "stale or conflicting update"
                 );
             } else {
                 ensure!(versions.len() < 1024, "update lookup limit reached");
             }
-            versions.insert(target, (auth.seq, hash));
+            versions.insert(target, (auth.seq, hash.to_vec()));
         }
-        Ok((hash.as_string(), auth.seq))
+        Ok((hex::encode(hash), auth.seq))
     }
 }
 
-pub(super) fn update_hash(item: &Item) -> Option<Id20> {
-    Some(Id20::new(
-        crate::meta::blob(item.value(), b"ih")?.try_into().ok()?,
-    ))
+pub(super) fn update_hash(item: &Item) -> Option<&[u8]> {
+    crate::meta::blob(item.value(), b"ih").filter(|h| matches!(h.len(), 20 | 32))
 }
 
 impl Native {
@@ -155,7 +162,8 @@ impl Native {
                     let Some(client) = client.upgrade() else {
                         return;
                     };
-                    let pointer = item.value().len() == 29 && item.value().starts_with(b"d2:ih20:");
+                    let pointer =
+                        update_hash(&item).is_some_and(|h| item.value().len() == h.len() + 9);
                     let update = pointer.then(|| source.revision(&client, &item)).transpose();
                     if let Ok(revision) = update {
                         client.events.push(
@@ -184,12 +192,13 @@ impl Native {
             !topic || item.signature().is_some(),
             "topic requires a signed item"
         );
-        if let Some(hash) = update_hash(item) {
-            self.check_public_hash(hash)?;
+        let pointer = update_hash(item);
+        if let Some(hash) = pointer {
+            self.check_public_hash(Id20::from_bytes(&hash[..20])?)?;
         }
         let stored = self.dht_node()?.put_item(item, cas).await?;
         if item.signature().is_some()
-            && (topic || update_hash(item).is_some())
+            && (topic || pointer.is_some())
             && let Some(dht) = self.dht.first()
             && let Ok(topic) = dht.subscribe_topic(item.clone())
         {

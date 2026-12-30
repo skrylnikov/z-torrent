@@ -88,6 +88,26 @@ test('BEP 46 pins a selected feed revision and resolves a later update independe
   ).rejects.toThrow(/301/)
 })
 
+test('BEP 46 fetches a v2-only torrent with the full signed SHA-256', async () => {
+  const server = await router()
+  const writer = client(server)
+  const reader = client(server, true)
+  const data = Buffer.alloc(32769, 7)
+  const seed = writer.seed(data, { name: 'v2.bin', protocolVersion: 'v2', announce: [] })
+  await waitForEvent(seed, 'seed')
+  const hash = seed.infoHashV2
+  expect(hash).toHaveLength(64)
+  const { magnet } = await writer.publishUpdate(hash, publisher())
+  const uri = magnet + '&x.pe=127.0.0.1:' + writer.torrentPort
+  const revision = await reader.resolveUpdate(uri)
+  expect(revision.hash).toBe(hash)
+  expect(new URL(revision.magnet).searchParams.get('xt')).toBe('urn:btmh:1220' + hash)
+  const copy = reader.add(uri, { store: MemoryChunkStore })
+  await waitForEvent(copy, 'done')
+  expect(copy.infoHashV2).toBe(hash)
+  expect(Buffer.from(await copy.files[0]!.arrayBuffer()).equals(data)).toBe(true)
+})
+
 test('BEP 46 rejects stale and conflicting signed records from other nodes', async () => {
   const publication = publisher()
   const reader = client(await router(), true)
@@ -95,6 +115,8 @@ test('BEP 46 rejects stale and conflicting signed records from other nodes', asy
     [3, 'ab'.repeat(20), false],
     [2, 'ab'.repeat(20), true],
     [3, 'cd'.repeat(20), true],
+    [4, 'ab'.repeat(32), false],
+    [4, 'ab'.repeat(20) + 'cd'.repeat(12), true],
   ] as const) {
     const server = await router()
     const { magnet } = await client(server).publishUpdate(hash, { ...publication, seq })
@@ -109,6 +131,9 @@ test('BEP 46 validates signatures, private hashes and ambiguous magnets', async 
   const writer = client(await router())
   const pub = publisher()
   const hash = '01'.repeat(20)
+  for (const invalid of ['ab'.repeat(21), 'ab'.repeat(31), 'zz'.repeat(32)]) {
+    await expect(writer.publishUpdate(invalid, pub)).rejects.toThrow(/info hash/)
+  }
   await expect(writer.publishUpdate(hash, { ...pub, sign: publisher().sign })).rejects.toThrow(
     /signature/
   )
@@ -119,12 +144,14 @@ test('BEP 46 validates signatures, private hashes and ambiguous magnets', async 
   await expect(writer.resolveUpdate(uri)).rejects.toThrow(/No verified/)
   const secret = writer.seed(Buffer.from('secret'), {
     name: 'secret',
+    protocolVersion: 'hybrid',
     private: true,
     announce: [],
     store: MemoryChunkStore,
   })
   await waitForEvent(secret, 'seed')
   await expect(writer.publishUpdate(secret.infoHash, pub)).rejects.toThrow(/private/)
+  await expect(writer.publishUpdate(secret.infoHashV2, pub)).rejects.toThrow(/private/)
 })
 
 test('subscriptions skip repeats, retry errors and stop during an outstanding lookup', async () => {

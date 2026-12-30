@@ -82,7 +82,7 @@ try {
       if (seq === 2) pushed.resolve(hash)
     }
   )
-  const secondHash = randomBytes(20).toString('hex')
+  const secondHash = randomBytes(32).toString('hex')
   const subscribed = await Promise.race([initial.promise, delay(5000, null, { ref: false })])
   assert.equal(subscribed, firstHash)
   mock.timers.enable({ apis: ['setTimeout'] })
@@ -99,6 +99,7 @@ try {
     assert.equal(update, secondHash)
     const nextRevision = await waitValue(advanced.promise)
     assert.equal(nextRevision?.hash, secondHash)
+    assert.equal(new URL(nextRevision.magnet).searchParams.get('xt'), 'urn:btmh:1220' + secondHash)
     assert.equal(new URL(nextRevision.magnet).searchParams.get('dn'), 'topic')
     stopRevision()
     const refreshed = wait(js, 'put')
@@ -194,12 +195,20 @@ try {
   assert.equal(fromRust.id, sample.id)
   assert.ok(fromRust.samples.includes(seed.infoHash))
   await assert.rejects(reader.dhtSample('127.0.0.1:' + port, 'invalid'), /40 hex digits/)
-  const next = randomBytes(20).toString('hex')
+  const v2 = writer.seed(data, { name: 'next.bin', protocolVersion: 'v2', announce: [] })
+  await wait(v2, 'seed')
+  const next = v2.infoHashV2
+  assert.equal(next.length, 64)
   await writer.publishUpdate(next, { ...publication, seq: 2, cas: 1 })
   const updated = await reader.resolveUpdate(magnet)
   assert.equal(updated.hash, next)
+  assert.equal(updated.magnet, 'magnet:?xt=urn:btmh:1220' + next)
   assert.equal(updated.seq, 2)
   assert.equal(copy.infoHash, seed.infoHash)
+  const nextCopy = reader.add(magnet, { peers: ['127.0.0.1:' + writer.torrentPort] })
+  await wait(nextCopy, 'done')
+  assert.equal(nextCopy.infoHashV2, next)
+  assert.deepEqual(Buffer.from(await nextCopy.files[0].arrayBuffer()), data)
   await assert.rejects(writer.publishUpdate(seed.infoHash, publication), /302/)
   console.log(
     'BEP 44 JS interop, signed BEP 46 magnet transfer, BEP 50 push and BEP 51 JS ↔ Rust passed'

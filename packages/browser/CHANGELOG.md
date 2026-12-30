@@ -1,5 +1,11 @@
 # @z-torrent/browser
 
+## 0.6.3
+
+### Patch Changes
+
+- Keep Browser in sync with Core 0.6.3. Browser DHT support is unchanged.
+
 ## 0.6.2
 
 ### Patch Changes

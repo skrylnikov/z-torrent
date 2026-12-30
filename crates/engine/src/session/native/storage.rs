@@ -229,6 +229,14 @@ pub(super) fn list(mut raw: &[u8], mut visit: impl FnMut(&[u8]) -> Result<()>) -
 }
 
 impl Layout {
+    pub fn matches_update(&self, hash: &str) -> bool {
+        if hash.len() == 64 {
+            self.v2.as_ref().is_some_and(|v| v.id.as_string() == hash)
+        } else {
+            !self.hashes.is_empty() && self.hash.as_string() == hash
+        }
+    }
+
     pub fn related(&self, other: &Self, previous_feed: Option<&str>) -> bool {
         !other.private
             && (self.hints.similar.contains(&other.hash)
@@ -236,7 +244,7 @@ impl Layout {
                 || !self.hints.collections.is_disjoint(&other.hints.collections)
                 || (self.feed.is_some()
                     && other.feed.is_some()
-                    && previous_feed.is_some_and(|h| h == other.hash.as_string())))
+                    && previous_feed.is_some_and(|h| other.matches_update(h))))
     }
 
     pub fn parse(raw: &[u8], root: &Path) -> Result<Self> {

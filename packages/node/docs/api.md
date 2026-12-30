@@ -419,12 +419,19 @@ import { sign } from 'node:crypto'
 // publicKey and privateKey are an existing Ed25519 KeyObject pair.
 const key = publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('hex')
 const publication = { key, seq: 1, sign: (bytes) => sign(null, bytes, privateKey) }
-const { magnet } = await client.publishUpdate(torrent.infoHash, publication)
+const infoHash = torrent.version === 'v2' ? torrent.infoHashV2 : torrent.infoHash
+const { magnet } = await client.publishUpdate(infoHash, publication)
 const revision = await reader.resolveUpdate(magnet)
 const copy = reader.add(magnet)
 ```
 
-`publishUpdate` accepts a 40-digit hexadecimal swarm ID. It returns the DHT target
+For v1 and hybrid torrents, pass the 40-digit v1 hash to `publishUpdate`.
+For v2-only torrents, pass the full 64-digit `infoHashV2`. The 40-digit swarm ID
+would be interpreted as a v1 hash. The v2 extension stores 32 bytes in `ih`
+and resolves to `xt=urn:btmh:1220…`. Clients limited to the 20-byte BEP 46
+format cannot follow these revisions.
+
+`publishUpdate` returns the DHT target
 `hash`, the number of successful writes `stored` and the stable publisher `magnet`.
 The signing callback may return a promise. Supply `salt` as up to 64 bytes in hex.
 Increase `seq` on each update. Optional `cas` specifies the expected previous sequence.
@@ -442,7 +449,7 @@ Both Node engines support opt-in hourly refreshes following
 [BEP 44](https://www.bittorrent.org/beps/bep_0044.html). The default is a single write.
 
 ```js
-const update = await client.publishUpdate(torrent.infoHash, { ...publication, republish: true })
+const update = await client.publishUpdate(infoHash, { ...publication, republish: true })
 const item = await client.dhtPut(Buffer.from('5:hello'), { republish: true })
 
 // Later, call client.stopRepublishing(update.hash) or client.stopRepublishing(item.hash).

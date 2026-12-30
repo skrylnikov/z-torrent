@@ -107,7 +107,7 @@ republication of BEP 44 and BEP 46 items in either Node engine.
 
 See the [Node client API](../api.md#signed-torrent-updates) for publishing and
 resolving BEP 46 magnets. The standalone JS DHT accepts the signed dictionary
-`{ ih: Buffer }` for a 20-byte info hash in addition to byte-string BEP 44 values.
+`{ ih: Buffer }` for a 20-byte v1 hash or a full 32-byte v2 hash (extension).
 It verifies mutable records with Ed25519 by default. A BEP 46 result exposes
 `v.ih`. Byte-string results retain a Buffer in `v`. Other signed values expose
 `v.encoded` with the original canonical bencode. To publish an integer, list

@@ -1,5 +1,11 @@
 # @z-torrent/publish
 
+## 0.2.8
+
+### Patch Changes
+
+- Update the Node and Core dependencies to 0.6.3.
+
 ## 0.2.7
 
 ### Patch Changes

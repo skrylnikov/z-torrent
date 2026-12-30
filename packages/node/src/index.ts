@@ -109,7 +109,7 @@ export class ZTorrent extends ZTorrentCore {
   /** Stop hourly refreshes by the DHT target returned from dhtPut or publishUpdate. */
   readonly stopRepublishing = this.#publisher.stop
 
-  /** Publish a signed BEP 46 pointer to a public torrent. */
+  /** Publish a BEP 46 pointer using the v1 hash or the full hash for v2-only torrents. */
   async publishUpdate(
     hash: string,
     publication: DhtPublication

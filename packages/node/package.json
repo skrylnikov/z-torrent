@@ -1,7 +1,7 @@
 {
   "name": "@z-torrent/node",
   "description": "Streaming torrent client for Node.js (Z-Torrent)",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "author": "Dmitriy Skrylnikov <skrylnikovd@ya.ru>",
   "type": "module",
   "bugs": {
@@ -21,7 +21,7 @@
   "peerDependencies": {
     "@silentbot1/nat-api": "^0.4.9",
     "@thaunknown/simple-peer": "^10.1.0",
-    "@z-torrent/native": "^0.6.0",
+    "@z-torrent/native": "^0.6.3",
     "socks": "^2.8.7",
     "utp-native": "^2.5.3"
   },

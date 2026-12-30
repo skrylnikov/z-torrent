@@ -1,5 +1,11 @@
 # @z-torrent/core
 
+## 0.6.3
+
+### Patch Changes
+
+- Keep Core in sync with Node 0.6.3. No Core API changes.
+
 ## 0.6.2
 
 ### Patch Changes

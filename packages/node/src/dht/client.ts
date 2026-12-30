@@ -362,7 +362,7 @@ export class DHT extends EventEmitter {
       else if (
         !('ih' in v) ||
         !Buffer.isBuffer(v.ih) ||
-        v.ih.length !== 20 ||
+        (v.ih.length !== 20 && v.ih.length !== 32) ||
         Object.keys(v).length !== 1
       )
         throw new Error('Invalid BEP 46 value')

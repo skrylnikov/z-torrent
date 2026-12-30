@@ -6,10 +6,11 @@ export function pinnedRevision(magnet: string, hash: string, seq: number): Revis
   const extras = new URLSearchParams()
   for (const [name, value] of new URL(magnet).searchParams)
     if (['dn', 'tr', 'so', 'ws', 'x.pe'].includes(name)) extras.append(name, value)
+  const topic = hash.length === 64 ? 'btmh:1220' : 'btih:'
   return {
     hash,
     seq,
-    magnet: 'magnet:?xt=urn:btih:' + hash + (extras.size ? '&' + extras.toString() : ''),
+    magnet: `magnet:?xt=urn:${topic}${hash}` + (extras.size ? '&' + extras.toString() : ''),
   }
 }
 

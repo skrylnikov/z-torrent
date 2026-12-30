@@ -128,7 +128,7 @@ pub(super) struct Native {
     item_watches: Mutex<HashMap<u64, tokio_util::sync::DropGuard>>,
     #[cfg(feature = "sqlite")]
     subscriptions: Mutex<subscriptions::Subscriptions>,
-    updates: Mutex<HashMap<[u8; 20], (u64, Id20)>>,
+    updates: Mutex<update::Revisions>,
     read_only_seeds: bool,
     public_trackers_only: bool,
     tracker_retries: Arc<announce::Retries>,
