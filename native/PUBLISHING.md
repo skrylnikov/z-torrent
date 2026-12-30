@@ -49,6 +49,8 @@ For distribution, pin toolchains and dependencies, inventory third-party license
 
 The [Rust crate](../crates/engine/README.md) ships the safe Tokio API and the managed C ABI in a single package. The default build produces an rlib and cdylib without libdatachannel. Managed WebRTC uses the Rust `webrtc` feature. The old single-peer exports have been removed. Announce this breaking C ABI change in the next release and ship the matching header. Document the removal of the `rqbit` feature and the [state migration procedure](SESSION.md) in the release notes.
 
+Publish the matching workspace `z-torrent-utp` and `z-torrent-dht` versions before packaging `ztorrent-rust` for crates.io. Cargo uses registry versions for path dependencies in published packages.
+
 Check the default package from the repository root with Python 3.11+ and Cargo. The script runs `cargo package`, copies the verified sources outside the checkout and executes the public API tests as a separate consumer. It reuses the Cargo build cache.
 
 ```sh

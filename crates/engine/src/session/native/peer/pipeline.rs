@@ -142,6 +142,7 @@ pub(in crate::session::native) type Verified = Vec<usize>;
 #[derive(Default)]
 pub(super) struct Pipeline {
     pieces: Vec<Download>,
+    first_ogg_piece: bool,
     seen_demand: usize,
     pub(super) draining: bool,
     pub(super) pending: usize,
@@ -154,9 +155,17 @@ pub(super) struct Pipeline {
 }
 
 impl Pipeline {
-    pub(super) fn new(playback: bool) -> Self {
+    pub(super) fn new(n: &Native, layout: &Layout) -> Self {
         let mut pipe = Self::default();
-        pipe.window.playback = playback;
+        pipe.window.playback = n.playback_bps.is_some();
+        // A peer can fill its first queue before the player sends its first HTTP request.
+        if n.http.is_some()
+            && let [file] = layout.files.as_slice()
+            && mime_guess::from_path(&file.path).first_raw() == Some("audio/ogg")
+        {
+            pipe.window.start_small();
+            pipe.first_ogg_piece = layout.piece < 64 << 10;
+        }
         pipe
     }
 
@@ -202,6 +211,9 @@ impl Pipeline {
                 .is_some_and(|p| p.lease.reported_progress)
         {
             max_pieces = 2;
+        }
+        if self.first_ogg_piece {
+            max_pieces = 1;
         }
         while self.pending < self.window.target() {
             let needs_piece = self
@@ -431,6 +443,7 @@ impl Pipeline {
         l: &Layout,
         out: &mut Vec<u8>,
     ) -> Result<()> {
+        self.first_ogg_piece = false;
         if l.size < 8 << 20 || l.piece < MIN_BATCH_PIECE {
             if let Some(result) = piece.verify()? {
                 self.verified(result, out);

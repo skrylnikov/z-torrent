@@ -8,7 +8,7 @@ Use Rust 2024 (tested with Rust 1.95). For a local checkout replace the crate ve
 
 ```toml
 [dependencies]
-ztorrent-rust = "0.5.0"
+ztorrent-rust = "0.6.0"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "net"] }
 ```
 
@@ -70,7 +70,9 @@ For BEP 45, pass distinct local IP addresses to `ClientBuilder::dht_bind`. Each 
 
 ## Seed and stream
 
-`client.seed("example.bin")` creates a v1 torrent under the configured root. Use `seed_with` to choose `Version::V2` or `Version::Hybrid` and set trackers. Share the result of `torrent.magnet()` or `torrent.metainfo()`. The client continues seeding after completion. Call `client.shutdown().await?` before exiting, including when sharing an `Arc<Client>`. A successful shutdown can be repeated safely. If saving fails, retry shutdown after fixing the storage error. The client stays closed to new work. Dropping the client alone cancels activity without a final checkpoint.
+`client.seed("example.bin")` creates a v1 torrent under the configured root. Use `seed_with` to choose `Version::V2` or `Version::Hybrid` and set trackers. Both use 256 KiB pieces. For new audio releases, `client.seed_with_piece_length("track.opus", Version::V2, vec![], 32 << 10).await?` lets a reader verify the first 32 KiB sooner. Read in 32 KiB chunks to avoid waiting for additional pieces at startup. Smaller pieces increase metadata size. Changing the piece length changes the info hash, so preserve the original length when recreating an existing torrent.
+
+Share the result of `torrent.magnet()` or `torrent.metainfo()`. The client continues seeding after completion. Call `client.shutdown().await?` before exiting, including when sharing an `Arc<Client>`. A successful shutdown can be repeated safely. If saving fails, retry shutdown after fixing the storage error. The client stays closed to new work. Dropping the client alone cancels activity without a final checkpoint.
 
 `torrent.read(file_index, offset, length).await` waits for verified pieces and returns up to 8 MiB. File indices start at zero. Use `select_files` and `select_pieces` to change the selection. Removing a torrent keeps its files. Closing the client cancels waiting reads and saves fast-resume checkpoints when a separate state directory is configured.
 
@@ -88,6 +90,7 @@ Applications with their own database can save the bytes from `torrent.seed_check
 
 ## Metadata and playback
 
+- `torrent.playback(file)?.read(offset, length, bytes_per_second).await?` supplies a consumption rate. When the next ten seconds after the read are fully verified, the receiver starts new speculative pieces at about 1.25 times that rate across all peers. A gap restores normal request scheduling. This estimates the reserve on disk or in memory from the read cursor. It cannot see decoded media in the player.
 - `client.prepare_magnet(uri, None)?.resolve().await?` retains the responding peer for registration. Save `resolved.metainfo()` before calling `resolved.register(...)`. For custom peer lists use `resolve_metainfo` and carry the returned peer into `AddOptions::peers`.
 - Check a cached v1 torrent with `Client::cached_metainfo` or a v2-only torrent with `Client::verified_v2_metainfo`. Both rebuild the tracker list from the supplied magnet. Register the returned bytes directly to skip network lookup.
 - For independent disk registrations, pass the lowercase 40-character swarm hash as the subfolder to `add_labeled` under the session root. Conflicting registrations stay serialized.
@@ -98,6 +101,20 @@ Applications with their own database can save the bytes from `torrent.seed_check
 - `public_trackers_only()` filters tracker IP addresses and DNS results and disables HTTP tracker redirects and proxies. It does not filter peers, web seeds or ICE servers.
 
 ## Connection recovery and diagnostics
+
+In a local build, use `Client::builder().utp(true).utp_fast_start(true)` to
+opt into faster µTP startup. The receiver reduces its delayed ACK timer from
+40 to 5 ms during the first 64 KiB of each connection. The sender starts with ten
+segments, slows window growth when RTT rises and limits MTU probes. Either peer can enable this
+independently. The setting defaults to false and leaves transport selection,
+TCP and WebRTC unchanged. Early packet counts can increase.
+
+`Client::builder().utp(true).utp_hybrid(true)` enables the experimental
+[hybrid controller](../utp/README.md) for local uploads. It starts with CUBIC
+and can switch to paced BBR after 64 KiB on loss or sustained RTT growth.
+It defaults to false and works with either fast start setting. To test a
+download, enable it on the seed. It can increase queueing and reduce the
+throughput of competing TCP flows.
 
 The client restarts peer discovery, active connections, pending magnet lookups and enabled port forwarding after a monitoring gap of at least 15 seconds or two consecutive samples confirming a change in the local IPv4 or IPv6 source address. Route checks use local UDP sockets without sending packets. A Wi-Fi switch that keeps the same addresses can go unnoticed. Paused and queued torrents retain their state.
 

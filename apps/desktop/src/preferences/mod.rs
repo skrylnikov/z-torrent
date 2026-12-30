@@ -442,6 +442,12 @@ impl Desktop {
                 cx,
             ))
             .child(self.toggle(tr!("µTP в дополнение к TCP", "µTP alongside TCP"), p.utp, |p, v| p.utp = v, cx))
+            .when(p.utp, |d| d.child(self.toggle(
+                tr!("Быстрый старт µTP", "µTP fast start"),
+                p.utp_fast_start,
+                |p, v| p.utp_fast_start = v,
+                cx,
+            )))
             .child(self.toggle(
                 tr!("Загрузка с веб-сидов", "Download from web seeds"),
                 p.web_seeds,

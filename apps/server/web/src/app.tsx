@@ -326,6 +326,7 @@ export function App(): React.JSX.Element {
       'dht',
       'catalog_mib',
       'utp',
+      'utp_fast_start',
       'webrtc',
       'web_seeds',
       'pex',

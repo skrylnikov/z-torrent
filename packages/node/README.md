@@ -186,6 +186,8 @@ Rust selection resolves `native.addonPath`, then `ZTORRENT_NODE_ADDON`, then a l
 | [BEP 34 tracker preferences](docs/tracker/README.md#dns-tracker-preferences) | `tracker: { dnsPreferences: true }`  | `tracker: { dnsPreferences: true }`                  |
 | [Read-only DHT](docs/dht/README.md)                                          | `dht: { readOnly: true }`            | `native: { dht_read_only: true }`                    |
 | Bind DHT to local IPs                                                        | `dht: { bindAddress: ip }`           | `native: { dht_bind: [ip1, ip2] }`                   |
+| µTP fast start                                                               | Unavailable                          | `utp: true, native: { utp_fast_start: true }`        |
+| µTP hybrid sender (experimental)                                             | Unavailable                          | `utp: true, native: { utp_hybrid: true }`            |
 | Initial super-seeding                                                        | `superSeed: true` on add or seed     | `native: { super_seed: true }` on the client         |
 | [Tracker scrape](docs/tracker/README.md)                                     | Standalone tracker `Client.scrape()` | `client.trackerScrape(announce, hashes)` for HTTP(S) |
 | [DHT scrape](docs/dht/README.md#dht-scrapes)                                 | `client.dhtScrape(hash)`             | `client.dhtScrape(hash)`                             |

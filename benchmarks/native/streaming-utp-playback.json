@@ -1,0 +1,123 @@
+{
+  "build": "release",
+  "macos_arm64_sha256": {
+    "before": "37526d4a96699c983cc835bda3f61a35895406f889c17729c913bee728428040",
+    "after": "f6a2836bd7bb2ff0ecf2579c7725372c7f90fd40ea32d7dbcf1555618e1dfe0e"
+  },
+  "utp_fast_start": "both",
+  "utp_hybrid": "seed",
+  "piece_bytes": 262144,
+  "playback_bps": 524288,
+  "media_seconds": 8,
+  "verified_bytes": 4194304,
+  "profiles": {
+    "lte": {
+      "before": [
+        {
+          "seed": 1,
+          "received_bytes": 18874368,
+          "start_ms": 695,
+          "stalls": 0,
+          "stalled_ms": 0,
+          "seek_ms": 429
+        },
+        {
+          "seed": 2,
+          "received_bytes": 18661376,
+          "start_ms": 643,
+          "stalls": 0,
+          "stalled_ms": 0,
+          "seek_ms": 864
+        },
+        {
+          "seed": 3,
+          "received_bytes": 15319040,
+          "start_ms": 1786,
+          "stalls": 1,
+          "stalled_ms": 123,
+          "seek_ms": 587
+        }
+      ],
+      "after": [
+        {
+          "seed": 1,
+          "received_bytes": 11517952,
+          "start_ms": 686,
+          "stalls": 0,
+          "stalled_ms": 0,
+          "seek_ms": 286
+        },
+        {
+          "seed": 2,
+          "received_bytes": 11796480,
+          "start_ms": 636,
+          "stalls": 0,
+          "stalled_ms": 0,
+          "seek_ms": 523
+        },
+        {
+          "seed": 3,
+          "received_bytes": 11534336,
+          "start_ms": 1803,
+          "stalls": 1,
+          "stalled_ms": 189,
+          "seek_ms": 257
+        }
+      ]
+    },
+    "lte-weak": {
+      "before": [
+        {
+          "seed": 1,
+          "received_bytes": 5079040,
+          "start_ms": 1538,
+          "stalls": 1,
+          "stalled_ms": 20,
+          "seek_ms": 1534
+        },
+        {
+          "seed": 2,
+          "received_bytes": 5079040,
+          "start_ms": 1597,
+          "stalls": 2,
+          "stalled_ms": 106,
+          "seek_ms": 1371
+        },
+        {
+          "seed": 3,
+          "received_bytes": 4456448,
+          "start_ms": 3038,
+          "stalls": 9,
+          "stalled_ms": 2453,
+          "seek_ms": 1322
+        }
+      ],
+      "after": [
+        {
+          "seed": 1,
+          "received_bytes": 4882432,
+          "start_ms": 1981,
+          "stalls": 3,
+          "stalled_ms": 430,
+          "seek_ms": 1339
+        },
+        {
+          "seed": 2,
+          "received_bytes": 4636672,
+          "start_ms": 1393,
+          "stalls": 2,
+          "stalled_ms": 60,
+          "seek_ms": 1043
+        },
+        {
+          "seed": 3,
+          "received_bytes": 4456448,
+          "start_ms": 3064,
+          "stalls": 9,
+          "stalled_ms": 2577,
+          "seek_ms": 1265
+        }
+      ]
+    }
+  }
+}

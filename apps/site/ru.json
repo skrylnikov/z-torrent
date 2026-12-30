@@ -50,7 +50,7 @@
   "Test setup and limitations": "Методика и ограничения",
   "Each pair used the same client at both ends in separate processes. The order rotated on every round.": "На обоих концах соединения работал один и тот же клиент в отдельных процессах. Порядок клиентов менялся в каждом раунде.",
   "CPU cost combines sender and receiver process time per MiB. Transfer timing excludes seed preparation, startup, shutdown, durable flushes and the independent integrity check. Both Rust paths include receiver registration. Other clients start at peer connection.": "Время CPU на МиБ суммируется для отправителя и получателя. Время передачи исключает подготовку раздачи, запуск, завершение работы, сброс данных на диск и независимую проверку целостности. Оба варианта на Rust учитывают регистрацию получателя. Для остальных клиентов отсчёт начинается с подключения пира.",
-  "Node 26.15.1, WebTorrent 3.0.21, Rakshasa 0.16.31 and libtorrent-rasterbar 2.1.3. The tuned profile uses a 100 ms receiver tick and a 256 KiB seed send buffer low watermark.": "Node 26.15.1, WebTorrent 3.0.21, Rakshasa 0.16.31 и libtorrent-rasterbar 2.1.3. В оптимизированном профиле интервал обработки на приёмнике составляет 100 мс, а нижний порог буфера отправки у сида — 256 КиБ.",
+  "Node 26.15.1 and WebTorrent 3.0.21. The tuned profile uses a 100 ms receiver tick and a 256 KiB seed send buffer low watermark.": "Node 26.15.1 и WebTorrent 3.0.21. В оптимизированном профиле интервал обработки на приёмнике составляет 100 мс, а нижний порог буфера отправки у сида — 256 КиБ.",
   "Download samples ↓": "Скачать замеры ↓",
   "Benchmark runner ↗": "Код тестов ↗",
   "C binaries ↗": "Библиотеки C ↗"

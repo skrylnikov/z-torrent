@@ -493,7 +493,7 @@ impl Torrent {
             return Ok(Vec::new());
         }
         let start = f.offset + offset;
-        self.await_range(file, start, len, media.is_some(), media)
+        self.await_range(file, start, len, media.is_some(), media, None)
             .await?;
         let mut buf = vec![0; len];
         self.memory.read(self, start, &mut buf)?;
@@ -531,6 +531,7 @@ impl Torrent {
         len: usize,
         streaming: bool,
         mut media: Option<&mut api::Playback>,
+        mut probe: Option<Range<usize>>,
     ) -> Result<()> {
         let l = &self.store.layout;
         let first = start / l.piece;
@@ -581,7 +582,7 @@ impl Torrent {
                         // Start the playback clock when the data becomes usable.
                         p.picker
                             .ahead
-                            .observe(l, file, start, len, media.as_deref_mut());
+                            .observe(l, file, start, len, media.as_deref_mut(), None);
                         if p.picker.ahead.refill_ms() > 0 && !p.picker.reads.is_empty() {
                             self.piece_ready.notify_waiters();
                         }
@@ -606,9 +607,14 @@ impl Torrent {
                     }
                     p.picker.reads.push(first..last);
                     if update_window {
-                        p.picker
-                            .ahead
-                            .observe(l, file, start, len, media.as_deref_mut());
+                        p.picker.ahead.observe(
+                            l,
+                            file,
+                            start,
+                            len,
+                            media.as_deref_mut(),
+                            probe.take(),
+                        );
                         if !sequential && p.picker.ahead.playback_bps.is_none() {
                             p.picker.constrained = None;
                         }

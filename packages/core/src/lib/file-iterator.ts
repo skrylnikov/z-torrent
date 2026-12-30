@@ -8,6 +8,8 @@ const debug = debugFactory('@z-torrent/core:file-iterator')
 export interface FileIteratorOptions {
   start: number
   end: number
+  /** Read the first two pieces on demand while the browser probes a media range. */
+  probe?: boolean
 }
 
 export class FileIterator extends EventEmitter implements AsyncIterator<Uint8Array> {
@@ -15,6 +17,7 @@ export class FileIterator extends EventEmitter implements AsyncIterator<Uint8Arr
   readonly #pieceLength: number
   readonly #startPiece: number
   readonly #endPiece: number
+  readonly #prefetchFrom: number
   #window: [number, number][] = []
   #piece: number
   #offset: number
@@ -22,7 +25,7 @@ export class FileIterator extends EventEmitter implements AsyncIterator<Uint8Arr
   readonly #criticalLength: number
   destroyed: boolean
 
-  constructor(file: FileWire, { start, end }: FileIteratorOptions) {
+  constructor(file: FileWire, { start, end, probe }: FileIteratorOptions) {
     super()
 
     if (!file._torrent) throw new Error('File is destroyed')
@@ -32,6 +35,7 @@ export class FileIterator extends EventEmitter implements AsyncIterator<Uint8Arr
 
     this.#startPiece = ((start + file.offset) / this.#pieceLength) | 0
     this.#endPiece = ((end + file.offset) / this.#pieceLength) | 0
+    this.#prefetchFrom = this.#startPiece + (probe ? 2 : 0)
 
     this.#piece = this.#startPiece
     this.#offset = start + file.offset - this.#startPiece * this.#pieceLength
@@ -57,8 +61,9 @@ export class FileIterator extends EventEmitter implements AsyncIterator<Uint8Arr
             this.#piece + Math.ceil((this.#offset + rate * seconds) / this.#pieceLength) - 1
           )
         : this.#endPiece
-    const near = end(10)
-    const far = end(60)
+    const probing = this.#piece < this.#prefetchFrom
+    const near = probing ? this.#piece : end(10)
+    const far = probing ? this.#piece : end(60)
     this.#clearWindow()
     this.#window.push([this.#piece, near])
     this.#torrent.selectStreamPieces(this.#piece, near, !!rate)
@@ -73,6 +78,20 @@ export class FileIterator extends EventEmitter implements AsyncIterator<Uint8Arr
   }
 
   next(): Promise<IteratorResult<Uint8Array>> {
+    const afterProbe = this.#piece > this.#startPiece && this.#piece <= this.#prefetchFrom
+    if (
+      afterProbe &&
+      this.#piece < this.#endPiece &&
+      !this.destroyed &&
+      !this.#torrent.bitfield?.get(this.#piece)
+    ) {
+      // Allow the Service Worker to cancel its speculative pull after the decoder changes ranges.
+      return new Promise<void>((resolve) => setTimeout(resolve, 16)).then(() => this.#read())
+    }
+    return this.#read()
+  }
+
+  #read(): Promise<IteratorResult<Uint8Array>> {
     return new Promise((resolve) => {
       if (this.#missing === 0 || this.destroyed) {
         resolve({ done: true, value: undefined })
@@ -87,6 +106,7 @@ export class FileIterator extends EventEmitter implements AsyncIterator<Uint8Arr
             const i = args[0] as number
             if (i === index || this.destroyed) {
               this.#torrent.removeListener('verified', listener)
+              this.removeListener('return', listener)
               if (i === index) {
                 pump(index, opts)
               } else {
@@ -96,7 +116,11 @@ export class FileIterator extends EventEmitter implements AsyncIterator<Uint8Arr
           }
 
           this.#torrent.on('verified', listener)
-          this.#torrent.critical(index, index + this.#criticalLength)
+          this.once('return', listener)
+          this.#torrent.critical(
+            index,
+            index < this.#prefetchFrom ? index : index + this.#criticalLength
+          )
           return
         }
 
@@ -128,7 +152,11 @@ export class FileIterator extends EventEmitter implements AsyncIterator<Uint8Arr
         })
       }
 
-      if (this.#torrent.playbackBps && this.#piece !== this.#startPiece) this.#selectWindow()
+      if (
+        this.#piece !== this.#startPiece &&
+        (this.#torrent.playbackBps || this.#piece <= this.#prefetchFrom)
+      )
+        this.#selectWindow()
       const length = Math.min(this.#missing, this.#pieceLength - this.#offset)
 
       pump(this.#piece++, { length, offset: this.#offset })

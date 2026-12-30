@@ -84,6 +84,16 @@ export class IDBChunkStore {
     return tx.objectStore(STORE_NAME)
   }
 
+  /** Check for a first key without reading any piece data. */
+  async hasStoredChunks(): Promise<boolean> {
+    await this._pending
+    return new Promise((resolve, reject) => {
+      const request = this._getStore('readonly').openKeyCursor()
+      request.onsuccess = () => resolve(request.result !== null)
+      request.onerror = () => reject(request.error)
+    })
+  }
+
   get(index: number, cb: (err: Error | null, chunk?: Uint8Array) => void): void
   get(
     index: number,

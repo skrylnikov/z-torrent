@@ -83,6 +83,7 @@ pub async fn run(
             .download_slots(extensions::download_slots())
             .listen(([0u16; 8], port).into())
             .utp(prefs.utp)
+            .utp_fast_start(prefs.utp_fast_start)
             .dht(prefs.dht)
             .catalog_mib(prefs.catalog_mib)
             .dht_bind(dht_bind.clone())

@@ -1,5 +1,11 @@
 # @z-torrent/browser
 
+## 0.6.0
+
+### Minor Changes
+
+- Prioritize streaming reads and Ogg duration probes in the browser service worker.
+
 ## 0.5.0
 
 ### Minor Changes

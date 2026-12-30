@@ -12,9 +12,11 @@ PYTHON = os.environ.get("INTEROP_PYTHON", ROOT / "node_modules/.interop-venv/bin
 HELPER = ROOT / "packages/node/test/interop/reference.py"
 
 
-def transfer(root, version, encrypted=False):
-    flags = ["encrypted"] if encrypted else []
-    mode = "required" if encrypted else "off"
+def transfer(root, version, transport):
+    flags = [] if transport == "tcp" else [transport]
+    utp = transport == "utp"
+    options = dict(LOCAL, tcp=not utp, utp=utp, utp_fast_start=utp,
+                   tcp_encryption="required" if transport == "encrypted" else "off")
     src = root / "src"
     (src / "bundle").mkdir(parents=True)
     for name, length in [("a.bin", 17001), ("b.bin", 98311)]:
@@ -26,14 +28,14 @@ def transfer(root, version, encrypted=False):
             magnet = "magnet:?xt=urn:btmh:1220" + addr["v2"]
             if version == "hybrid":
                 magnet += "&xt=urn:btih:" + addr["hash"]
-            with Session(root / "rust", **LOCAL, tcp_encryption=mode) as client:
+            with Session(root / "rust", **options) as client:
                 job = client.call("add", magnet=magnet, peers=[f"127.0.0.1:{addr['port']}"], timeout_ms=7000)
                 client.call("wait", id=job["id"], timeout_ms=8000)
                 assert job["version"] == version
         finally:
             peer.stdin.close()
-    print(version, "MSE", mode, "Rasterbar to Rust passed", flush=True)
-    with Session(root / "rust", **LOCAL, tcp_encryption=mode) as client:
+    print(version, transport, "Rasterbar to Rust passed", flush=True)
+    with Session(root / "rust", **options) as client:
         job = client.call("seed", path="bundle", version=version, piece_length=32768)
         port = client.call("info")["listen"].split(":")[-1]
         dest = root / "dest"
@@ -41,11 +43,11 @@ def transfer(root, version, encrypted=False):
         subprocess.run([PYTHON, HELPER, "download", dest, job["magnet"], port, *flags], check=True, timeout=25000)
     for file in (src / "bundle").iterdir():
         assert file.read_bytes() == (dest / "bundle" / file.name).read_bytes()
-    print(version, "MSE", mode, "Rust to Rasterbar passed", flush=True)
+    print(version, transport, "Rust to Rasterbar passed", flush=True)
 
 
 if __name__ == "__main__":
-    for encrypted in (False, True):
+    for transport in ("tcp", "encrypted", "utp"):
         for kind in ("v2", "hybrid"):
             with TemporaryDirectory() as temp:
-                transfer(Path(temp), kind, encrypted)
+                transfer(Path(temp), kind, transport)

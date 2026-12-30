@@ -30,7 +30,7 @@ export class RequestScheduler<W extends RequestPeer = RequestPeer> {
     this._cursors = new WeakMap()
   }
 
-  schedule(wire: W, selections: Selections, torrent: RequestSource): boolean {
+  schedule(wire: W, selections: Selections, torrent: RequestSource, playbackBps = 0): boolean {
     if (wire.destroyed) return false
     const isWebSeed = wire.type === 'webSeed'
     if (wire.peerChoking && !wire.peerAllowedFastSet?.length) return false
@@ -39,9 +39,20 @@ export class RequestScheduler<W extends RequestPeer = RequestPeer> {
     const reqq = wire.peerExtendedHandshake?.['reqq']
     const cap =
       typeof reqq === 'number' && Number.isSafeInteger(reqq) && reqq > 0 ? Math.min(reqq, 128) : 128
-    const target = isWebSeed
-      ? Math.min(1 + Math.ceil(bytes / torrent.pieceLength), torrent.maxWebConns)
-      : Math.min(cap, Math.max(4, 2 + Math.ceil(bytes / Piece.BLOCK_LENGTH)))
+    let target: number
+    if (isWebSeed) {
+      target = Math.min(1 + Math.ceil(bytes / torrent.pieceLength), torrent.maxWebConns)
+    } else if (playbackBps) {
+      // Start up to one piece immediately. Shorten the queue once the peer can sustain playback.
+      const initial = Math.min(
+        16,
+        Math.ceil(Math.min(torrent.pieceLength, playbackBps / 4) / Piece.BLOCK_LENGTH)
+      )
+      const queue = Math.min(bytes, Math.max(bytes / 2, playbackBps / 2))
+      target = Math.min(cap, Math.max(2, initial, 1 + Math.ceil(queue / Piece.BLOCK_LENGTH)))
+    } else {
+      target = Math.min(cap, Math.max(4, 2 + Math.ceil(bytes / Piece.BLOCK_LENGTH)))
+    }
     if ((wire.requests?.length ?? 0) >= target || !torrent.bitfield) return false
 
     // Stream from the beginning of each range, then fill regular selections backwards.

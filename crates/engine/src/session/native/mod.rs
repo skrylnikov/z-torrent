@@ -111,7 +111,7 @@ pub(super) struct Native {
     rtc: Option<rtc::Settings>,
     http: Option<http::Server>,
     web: Option<webseed::Client>,
-    utp: Option<Arc<librqbit_utp::UtpSocketUdp>>,
+    utp: Option<Arc<z_torrent_utp::UtpSocketUdp>>,
     lsd: Option<librqbit_lsd::LocalServiceDiscovery>,
     peer_limit: Option<usize>,
     session_peer_limit: usize,

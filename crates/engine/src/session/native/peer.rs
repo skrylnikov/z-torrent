@@ -135,7 +135,7 @@ pub(super) async fn exchange(
         Some(n.peer_slots.try_acquire()?)
     };
     let mut rights = fast::Fast::default();
-    let mut pipe = Pipeline::new(n.playback_bps.is_some());
+    let mut pipe = Pipeline::new(n, &t.store.layout);
     let traffic = Arc::new(Traffic {
         transport: socket.transport(),
         incoming: !outgoing && matches!(addr, network::Endpoint::Ip(_)),

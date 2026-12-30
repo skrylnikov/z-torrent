@@ -94,6 +94,44 @@ def seek(root):
     print("Seek and read-ahead wire order, timeout cleanup passed", flush=True)
 
 
+def ogg_start(root, piece):
+    data = os.urandom(10 * piece)
+    with Session(root / "seed", **LOCAL) as seed:
+        (root / "seed/track.opus").write_bytes(data)
+        job = seed.call("seed", path="track.opus", piece_length=piece)
+        meta = seed.call("metainfo", id=job["id"])
+    tail = 10 - (64 << 10) // piece
+    for dest, start, expected in (("audio", 0, [tail, 9]), ("empty", 0, [1, 1]),
+                                  ("audio", tail - 1, [tail, 9])):
+        with Session(root / f"{dest}-{start}", **LOCAL, http_listen="127.0.0.1:0") as client, ExitStack() as stack:
+            tid = client.call("add", meta)["id"]
+            addr = client.call("info")["listen"]
+            peer = Peer(stack, socket.create_connection(("127.0.0.1", int(addr.split(":")[1]))),
+                        bytes.fromhex(job["hash"]), True)
+            peer.socket.sendall(msg(5, b"\xff\xc0") + msg(1))
+            first = [peer.request() for _ in range(piece // BLOCK)]
+            assert all(req[0] == 0 for req in first)
+            url = client.call("status", id=tid)["files"][0]["stream_url"]
+            req = Request(url, headers={"Range": f"bytes={start*piece}-", "Sec-Fetch-Dest": dest})
+            pool = stack.enter_context(ThreadPoolExecutor(1))
+            response = pool.submit(urlopen, req, timeout=4)
+            deadline = time.monotonic() + 2
+            while client.call("status", id=tid)["read_ahead"] != expected:
+                assert time.monotonic() < deadline
+                time.sleep(0.005)
+            for block in first:
+                peer.reply(block, data, piece)
+            if start:
+                for _ in first:
+                    block = peer.request()
+                    assert block[0] == start
+                    peer.reply(block, data, piece)
+            assert peer.request()[0] == expected[0]
+            with response.result() as stream:
+                assert stream.read(piece) == data[start*piece:(start+1)*piece]
+    print("Ogg duration probe and sequential HTTP read order passed", flush=True)
+
+
 def playback_deadlines(root):
     # Piece 2 stays unassigned, so endgame cannot explain the backup.
     with swarm(root, 3, peers=3, playback_bps=2 * BLOCK) as (client, tid, wires, data):
@@ -194,6 +232,33 @@ def playback_order(root):
         peer.reply(requests[0], data)
         assert pending.result() == data[:BLOCK]
     print("Near playback, explicit priorities, distant playback and gaps passed", flush=True)
+
+
+def playback_pacing(root):
+    with swarm(root, 32, playback_bps=BLOCK) as (client, tid, wires, data), ThreadPoolExecutor(1) as pool:
+        source, peer = wires
+        source.socket.sendall(msg(5, b"\xff\xe0\x00\x00") + msg(1))
+        for _ in range(11):
+            source.reply(source.request(), data)
+        assert client.call("read", id=tid, file=0, offset=0, length=11*BLOCK,
+                           timeout_ms=3000) == data[:11*BLOCK]
+        assert client.call("read", id=tid, file=0, offset=0, length=BLOCK) == data[:BLOCK]
+        peer.socket.sendall(msg(5, b"\x00\x1f\xff\xff") + msg(1))
+        first = peer.request()
+        assert first[0] == 11
+        start = time.monotonic()
+        peer.reply(first, data)
+        second = peer.request()
+        elapsed = time.monotonic() - start
+        assert second[0] == 12 and 0.6 < elapsed < 1.6, (second, elapsed)
+        peer.reply(second, data)
+        seek = pool.submit(client.call, "read", id=tid, file=0, offset=29*BLOCK,
+                           length=BLOCK, timeout_ms=600)
+        urgent = peer.request()
+        assert urgent[0] == 29, urgent
+        peer.reply(urgent, data)
+        assert seek.result() == data[29*BLOCK:30*BLOCK]
+    print("Verified buffer slows prefetch and a seek bypasses the timer", flush=True)
 
 
 def playback_seek(root):
@@ -342,10 +407,13 @@ if __name__ == "__main__":
         ranges(Path(tmp) / "ranges")
         stores(Path(tmp) / "stores")
         seek(Path(tmp) / "seek")
+        for piece in (32 << 10, 64 << 10):
+            ogg_start(Path(tmp) / f"ogg-{piece}", piece)
         playback_deadlines(Path(tmp) / "deadlines")
         playback_deficit(Path(tmp) / "deficit")
         playback_refill(Path(tmp) / "refill")
         playback_order(Path(tmp) / "playback-order")
+        playback_pacing(Path(tmp) / "playback-pacing")
         playback_seek(Path(tmp) / "playback-seek")
         errors(Path(tmp) / "errors")
         large_pieces(Path(tmp) / "large")

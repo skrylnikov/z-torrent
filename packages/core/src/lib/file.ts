@@ -4,7 +4,7 @@ import mime from 'mime/lite.js'
 import type { FileAttributes } from '../parse/types.js'
 import { encodeFilePath } from './file-url.js'
 import { readChunks } from './store-iterator.js'
-import { FileIterator } from './file-iterator.js'
+import { FileIterator, type FileIteratorOptions } from './file-iterator.js'
 import type { FileWire, TorrentForFile } from './types.js'
 
 interface FileStreamOptions {
@@ -121,7 +121,7 @@ export class File extends EventEmitter implements FileWire {
     this._torrent?.deselect(this._startPiece, this._endPiece)
   }
 
-  [Symbol.asyncIterator](opts?: FileStreamOptions): AsyncIterable<Uint8Array> {
+  [Symbol.asyncIterator](opts?: Partial<FileIteratorOptions>): AsyncIterable<Uint8Array> {
     if (this.length === 0 || this._destroyed) {
       return (async function* empty(): AsyncGenerator<Uint8Array, void, unknown> {})()
     }
@@ -134,7 +134,7 @@ export class File extends EventEmitter implements FileWire {
       return readChunks(torrent.store, torrent.pieceLength, start + this.offset, end - start + 1)
     }
 
-    const iterator = new FileIterator(this, { start, end })
+    const iterator = new FileIterator(this, { ...opts, start, end })
     this._iterators.add(iterator)
     iterator.once('return', () => {
       this._iterators.delete(iterator)

@@ -6,7 +6,20 @@ See the [follow-up measurements](diagnostics.md) for seed verification costs and
 
 ## Release comparison
 
-The [landing page](../../apps/site/README.md) plots the following runs, including ranges and the sum of seed preparation and transfer times. The numbers below are **medians**, with each configuration running at both ends. Higher MiB/s and lower combined CPU ms/MiB are better.
+The [landing page](../../apps/site/README.md) compares JS and Rust 0.5.0 on
+[Apple M3 Pro with disk-backed files](release-0.5.0-m3-pro.json) and an
+[Ubuntu VM with tmpfs](release-0.5.0-tmpfs-linux.json). Both use one warm-up
+and five measured rounds per client, 512 MiB plus 17 bytes and 256 KiB pieces.
+Use the [Mac command](#js-030-and-rust-020-on-apple-m3-pro) below for source builds.
+The Linux run used the published Node and Native 0.5.0 packages, added
+`--tmpfs /tmp`, omitted Rakshasa and used Rasterbar 2.0.12. We repeated the
+full series after observing CPU contention on the VM. All 46 two-second
+vmstat samples in the published run showed 0% steal time. Compare clients
+within a run because hardware, storage and builds differ.
+
+### Earlier release results
+
+The tables show **medians** for older releases, with each configuration running at both ends. Higher MiB/s and lower combined CPU ms/MiB are better.
 
 Each cell gives MiB/s followed by CPU ms/MiB.
 
@@ -2237,6 +2250,698 @@ bash benchmarks/native/netem.sh 100 150 1 --player --client node --profile loss 
 ZT_DISTINCT_IPS=1 bash benchmarks/native/netem.sh 100 44 0 --receivers node native --piece-kib 256 --mib 32 --runs 3 --seeds 20 --seed-mbps 6 2 9 4 1 8 3 10 5 7 --skip-tcp --json swarm.json
 bash benchmarks/native/netem.sh 1000 2 0 --receivers node native --piece-kib 256 --mib 64 --runs 3 --skip-tcp --json fast.json
 ```
+
+### Browser streaming from a magnet
+
+[The streaming runner](streaming.mjs) measures cold playback and a seek through
+the public `streamTo()` API, Service Worker range requests and IndexedDB.
+Each trial starts a fresh Rust WebRTC seed and a fresh Chromium context on
+the same machine. Only the local WebSocket tracker announces the v2 magnet.
+No external ICE servers, public discovery or Web Seeds are used.
+
+Build from the repository root with Python 3, FFmpeg with libopus and libvpx,
+and Playwright Chromium installed. Allow about 1.1 GB of temporary storage
+for the largest fixture, plus browser storage.
+
+```sh
+pnpm exec turbo build --filter=@z-torrent/browser --filter=@z-torrent/node
+make -C native rust-rtc
+ZT_STREAM_NETWORK=lte node benchmarks/native/streaming.mjs 3 audio,1080p,4k > streaming.jsonl
+```
+
+Without `ZT_STREAM_NETWORK` the original per-fixture upload caps apply.
+The 320 kbit/s audio cap is a separate stress test.
+
+| Profile | Generated media | Duration | Approx. size | Piece | Seed upload cap |
+| --- | --- | ---: | ---: | ---: | ---: |
+| audio | Ogg Opus, 160 kbit/s test tone | 60 s | 1.2 MB | 64 KiB | 0.32 Mbit/s |
+| 1080p | VP8 WebM, 1920 × 1080 | 90 s | 68 MB | 128 KiB | 12 Mbit/s |
+| 4k | VP8 WebM, 3840 × 2160 | 180 s | 1.03 GB | 256 KiB | 96 Mbit/s |
+
+[The seed helper](stream-seed.py) generates each profile once per invocation.
+Videos repeat a three-second silent 30 fps test pattern with front-loaded cues.
+The client uses `deselect: true` and sets `playbackBps` from size and duration.
+Use `ZT_STREAM_MBPS` to override the cap (0 for unlimited) or `ZT_RTC_HOST`
+to select a local IPv4 interface. To compare two browser builds, save
+`packages/browser/dist/z-torrent.min.js` before rebuilding and pass its path
+in `ZT_RTC_BASELINE_JS`. The two clients alternate order each round and use
+the same worker script and media.
+
+Each JSON line records elapsed milliseconds from adding the magnet through
+the first peer, metadata, readiness, first verified piece and playback.
+`start_ms` ends at the first video frame callback or the audio `playing` event.
+Browser launch, worker installation and seed preparation precede the timer.
+After two seconds of playback the player seeks to 75% and plays two more
+seconds. `seek_ms` measures time to the target frame or resumed audio.
+`seek_buffered` records whether the player already had the target buffered.
+`stalls` and `stalled_ms` cover waiting after playback starts outside the seek.
+The run checks media identity by torrent version and size, requires verified
+data before playback and checks decoder progress. It does not download and
+hash the complete file. This short test isolates startup and seeking.
+The upload cap alone does not simulate cellular latency, jitter or loss.
+
+#### LTE emulation
+
+These are synthetic test conditions. The [loopback UDP relay](lte.py)
+shapes both directions without changing host networking or requiring root.
+The jitter column gives the maximum deviation from half the RTT in each
+direction. Loss is independent per datagram in each direction.
+
+| ZT_STREAM_NETWORK |      Down |       Up |    RTT | Jitter | Loss |
+| ----------------- | --------: | -------: | -----: | -----: | ---: |
+| `lte`             | 20 Mbit/s | 5 Mbit/s |  60 ms |  ±8 ms | 0.2% |
+| `lte-weak`        |  5 Mbit/s | 1 Mbit/s | 110 ms | ±20 ms | 0.8% |
+
+```sh
+ZT_STREAM_NETWORK=lte-weak node benchmarks/native/streaming.mjs 3 audio,1080p
+ZT_STREAM_NETWORK=lte python3 benchmarks/native/stream-seed.py opus-read 3 0 32
+ZT_STREAM_NETWORK=lte python3 benchmarks/native/stream-seed.py opus-http 3 0 32
+ZT_STREAM_NETWORK=lte python3 benchmarks/native/stream-seed.py opus-decode 3 0 32
+python3 benchmarks/native/test_lte.py
+```
+
+In the browser runner, LTE replaces the fixture cap. Set `ZT_STREAM_MBPS`
+only to add a separate seed limit. The tracker redirects WebRTC candidates
+through the relay. Signaling and local media delivery stay on loopback.
+In the Rust Opus runners the third numeric argument after the mode is the
+piece size in KiB. Pass 0 for the preceding seed cap. LTE uses µTP instead
+of the default TCP so that packet loss reaches the transport. Account for
+this transport change when comparing to earlier TCP runs.
+
+The relay paces UDP payload bytes, samples a new one-way delay every 100 ms
+of activity and preserves packet order. It drops excess packets above 250 ms
+of queued traffic. Each round seeds separate random streams per direction
+for loss and jitter. Paired builds share the seed. OS scheduling and packet
+counts can still vary. JSON lines include `network` with the profile,
+seed, packet counts, simulated drops, queue overflows and bytes delivered.
+The browser reports `status: "timeout"` with partial metrics after 60 s and
+continues the series. Count timeouts separately from completed trials.
+The 48 Mbit/s 4K fixture exceeds both downlink rates.
+
+[macOS arm64 samples](streaming-lte-macos.json) include one Chromium
+WebRTC run per row. The two profiles ran concurrently. Treat these as
+smoke tests. The 2 ms audio seek landed in buffered data. All other seeks
+needed data from the peer. The 4K row includes only the first 60 seconds.
+
+| Network  | Media | Start ms | Seek ms | Stalls | Stalled ms | Status  |
+| -------- | ----- | -------: | ------: | -----: | ---------: | ------- |
+| lte      | audio |     1926 |       2 |      0 |          0 | ok      |
+| lte      | 1080p |     1374 |    2334 |      3 |        379 | ok      |
+| lte      | 4K    |     1730 |   10386 |     15 |      43224 | timeout |
+| lte-weak | audio |     2966 |    3035 |      0 |          0 | ok      |
+| lte-weak | 1080p |     2240 |   10629 |     13 |      19019 | ok      |
+
+With known metainfo and a single µTP peer, the Rust receiver fed libopusfile
+32 KiB reads from 32 KiB pieces. Median time to the first 100 ms of decoded
+audio across three runs was 932 ms for `lte` and 1706 ms for `lte-weak`.
+
+#### Rust µTP startup breakdown
+
+Run with libopusfile installed or set `OPUSFILE_LIBRARY` to its shared library.
+The `loopback` profile keeps the same µTP relay with all shaping disabled.
+
+```sh
+for profile in loopback lte lte-weak; do
+  ZT_STREAM_NETWORK=$profile python3 benchmarks/native/stream-seed.py opus-decode 7 0 32 32
+done
+```
+
+[macOS arm64 samples](streaming-utp-macos.json) use a known peer, v2 metainfo,
+32 KiB pieces and 32 KiB reads. Each column shows cumulative median milliseconds
+from `add` across seven runs. The relay timestamps the first 512 forwarded
+datagrams and reconstructs the plaintext exchange after decoding. Missing
+wire milestones stay absent from `startup_ms` if the capture ends early.
+
+| Milestone                        | Loopback |  LTE | Weak LTE |
+| -------------------------------- | -------: | ---: | -------: |
+| µTP SYN acknowledged             |        2 |   71 |      124 |
+| BitTorrent handshake received    |        2 |  142 |      236 |
+| Unchoke received                 |        2 |  207 |      362 |
+| First request at seed            |        3 |  244 |      414 |
+| First payload at receiver        |        3 |  277 |      470 |
+| First 16 KiB block complete      |      130 |  755 |     1297 |
+| First 32 KiB piece on the wire   |      223 | 1018 |     1792 |
+| First verified read returned     |      224 | 1019 |     1796 |
+| First 100 ms of stereo PCM ready |      225 | 1020 |     1796 |
+
+On LTE the median per-run interval from first payload to complete piece
+was 728 ms (72% of startup). The remaining work including verification,
+storage, the Python callback and decoding took a median 1.92 ms. These
+intervals use paired timestamps within each run.
+
+In `librqbit-utp` 0.7.0 the IPv4 sender starts with 528-byte payloads.
+The dispatcher pauses segmentation during MTU probes until acknowledgment
+or expiry. A delayed ACK can add up to 40 ms to a round trip.
+
+The following experiments used a temporary build of the same engine and
+µTP dependency. These controls are local source edits. The shipped API
+does not expose them. Each row compares medians within one series, seven
+paired trials per profile with the same relay seeds and alternating order.
+
+| Change                             | LTE ms    | Weak LTE ms |
+| ---------------------------------- | --------- | ----------- |
+| Receiver ACK delay from 40 to 5 ms | 994 → 889 | 1794 → 1551 |
+| Defer MTU probing at both ends     | 956 → 642 | 1803 → 1153 |
+
+Shorter ACKs won all 14 pairs with unchanged median packet counts in both
+directions. Deferring the first probe increased median downstream packets
+from 31 to 95 on LTE and 31 to 112 on weak LTE. Counts include queued
+traffic and read-ahead at the time of the report. The slowest weak LTE
+trial still took 2221 ms with deferred probing.
+
+With jitter and loss disabled at 60 ms RTT, changing only the seed's probe
+timing reduced startup from 984 to 626 ms. Changing only the receiver's
+probe timing took 1003 ms. Shortening only the receiver's ACK delay took
+842 ms (four trials each).
+
+In the samples, `release` uses the regular library and `stock` uses default
+settings in the experimental build. `later` sets the initial
+`SegmentSizes::cooldown_remaining_packets` to 128 instead of 1. `ack5` arms
+the delayed ACK timer for 5 ms. `both` combines these edits and `nagle-off`
+sets `SocketOpts::disable_nagle`. Each array is in trial order. `ms` measures
+time to PCM, `up` and `down` count UDP packets and `drops` sums simulated
+losses. Fixed profiles disable jitter and loss.
+
+#### µTP fast start
+
+The local transport keeps MTU probes at the end of a flight so a failed
+probe can be split safely. It uses the available send window to schedule
+the probe and limits the 5 ms delayed ACK timer to the first 64 KiB received
+per connection. Set `ZT_STREAM_UTP_FAST_START` to `off` (default), `receiver`,
+`seed` or `both` for the Rust benchmark.
+
+```sh
+export ZT_STREAM_NETWORK=lte
+for side in off receiver seed both; do
+  ZT_STREAM_UTP_FAST_START=$side python3 benchmarks/native/stream-seed.py opus-decode 5 0 32 32
+done
+for side in off both; do
+  for video in utp-1080p utp-4k; do
+    ZT_STREAM_UTP_FAST_START=$side python3 benchmarks/native/stream-seed.py "$video" 3 0
+  done
+done
+```
+
+[macOS arm64 samples](streaming-utp-fast-start-macos.json) use the same
+relay seeds across configurations. Opus medians cover five runs to the
+first 100 ms of stereo PCM, in milliseconds.
+
+| Network  |  Off | Receiver | Seed | Both |
+| -------- | ---: | -------: | ---: | ---: |
+| LTE      | 1048 |      960 |  856 |  773 |
+| Weak LTE | 1936 |     1763 | 1623 | 1482 |
+
+With both endpoints enabled the median downstream packet count at audio
+startup rose from 31 to 40 on LTE and from 32 to 49 on weak LTE. The
+counts include read-ahead. Timings are local simulations with a known peer.
+
+The video runs compare the first verified read (128 KiB for 1080p, 256 KiB
+for 4K) and the first 16 MiB including startup. Each read is compared to the
+source bytes. These runs measure transport and storage only. Playback,
+decoding and browser behavior are outside this test.
+
+| LTE median, 3 runs | First read off | First read both | 16 MiB off | 16 MiB both |
+| ------------------ | -------------: | --------------: | ---------: | ----------: |
+| 1080p              |        1386 ms |         1008 ms |    27.11 s |     26.26 s |
+| 4K                 |        1643 ms |         1172 ms |    32.05 s |     25.93 s |
+
+The first read was faster in all six pairs. The 16 MiB interval improved
+in three pairs and regressed in three. The sample is too small to conclude
+that sustained throughput changed. Some runs overlapped builds or other
+benchmarks. These series preceded the failed-probe queue accounting fix.
+
+#### Adaptive µTP startup
+
+[macOS arm64 samples](streaming-utp-adaptive-macos.json) compare two local
+builds with fast start enabled at both ends. The baseline already used
+5 ms early ACKs and MTU probes at the end of a flight. The candidate starts
+CUBIC at ten segments, slows growth when RTT rises, finishes MTU discovery
+earlier and includes the loss recovery fixes. These runs precede the FIN
+window fix. The comparison measures all changes together.
+
+For a new comparison, build the same example against each transport revision
+and save the executables under distinct names. Pass just one path to measure
+the current version. The runner rotates binary order for each relay seed.
+
+```sh
+cargo build --locked -p z-torrent-utp --example transfer
+python3 benchmarks/native/utp.py 3 lte-mtu,lte-step,lte-outage,lte-loss,lte-weak,lte target/debug/examples/transfer
+python3 benchmarks/native/test_lte.py
+```
+
+The example connects two local UDP sockets through the Python relay, sends
+a one-byte request and verifies the entire response. Times are cumulative
+from connect, including the request. Each cell gives baseline → candidate
+medians in milliseconds over three runs with debug binaries.
+
+| Profile    |     32 KiB |     256 KiB |       1 MiB |
+| ---------- | ---------: | ----------: | ----------: |
+| lte        |  640 → 296 |  1313 → 608 | 1765 → 1003 |
+| lte-weak   | 1043 → 533 | 2013 → 1319 | 4822 → 2949 |
+| lte-mtu    | 1419 → 289 |  2607 → 956 | 4464 → 1353 |
+| lte-loss   |  631 → 286 |  1299 → 694 | 3347 → 1724 |
+| lte-step   |  892 → 274 | 1939 → 1170 | 3730 → 2970 |
+| lte-outage | 1382 → 282 | 2468 → 2189 | 4647 → 4373 |
+
+The last four profiles derive from LTE. They respectively drop IPv4 packets
+above 1280 bytes including headers, raise random loss to 1%, add 140 ms
+of nominal RTT, or drop all arriving packets. The last two events apply
+from 450 ms until 800 ms after the first packet. A fast 32 KiB read can
+finish before the event. On the MTU profile median downstream drops fell
+from 14 to 4. The worst weak LTE candidate run took 10.145 s for 1 MiB.
+Three samples cannot establish tail latency or sustained video throughput.
+
+The separate release build trial uses a known v2 peer, a 32 KiB piece and
+a 32 KiB read. Each result measures time to 100 ms of stereo PCM, including
+the BitTorrent handshake and piece verification. Both builds used relay
+seeds 1–7. The baseline ran first. Some runs overlapped other local work.
+
+```sh
+for profile in lte lte-weak lte-loss; do
+  ZT_STREAM_NETWORK=$profile ZT_STREAM_UTP_FAST_START=both python3 benchmarks/native/stream-seed.py opus-decode 7 0 32 32
+done
+```
+
+| Opus median | Baseline | Candidate |
+| ----------- | -------: | --------: |
+| LTE         |   783 ms |    477 ms |
+| Weak LTE    |  1404 ms |    861 ms |
+| LTE 1% loss |   855 ms |    466 ms |
+
+With the FIN window fix included, repeating the four endpoint configurations
+above on the same release build gave these medians over five runs each.
+Only the selected endpoints enabled `utp_fast_start`.
+
+| Opus median |     Off | Receiver only | Seed only |   Both |
+| ----------- | ------: | ------------: | --------: | -----: |
+| LTE         | 1043 ms |        966 ms |    538 ms | 471 ms |
+| Weak LTE    | 2044 ms |       1785 ms |   1032 ms | 878 ms |
+
+Most of the gain came from the seed. With both ends enabled, the median
+downstream packet count by first PCM rose from 31 to 38 on LTE and from
+32 to 38 on weak LTE. This includes read-ahead. For a third-party seed,
+the receiver-only column is the closer comparison.
+
+A single LTE run per video profile on the same build with both ends enabled
+verified the first 16 MiB byte for byte. The first 128 KiB of 1080p took
+772 ms and the first 256 KiB of 4K took 779 ms. The full reads took 20.475 s
+and 21.672 s respectively. These checks cover data delivery only. The 4K
+fixture targets 48 Mbit/s, above the 20 Mbit/s relay limit.
+
+Run `make -C native test-v2-rasterbar test-node` for two-way interoperability.
+The µTP cases disable TCP on the Rust side. Node runs them when the optional
+`utp-native` module is available.
+
+#### µTP loss recovery
+
+The `lte-early` profile uses weak LTE timing and bandwidth, disables random
+loss and drops exactly the fifth downstream datagram. In the 1 MiB transport
+example this removes a packet from the first flight. The same packet number
+can hit a different phase in a BitTorrent session.
+
+Build the example as above and save each executable under a distinct name.
+The runner alternates the order for each seed. The `retry_ms` array reports
+the intervals between successive transmissions of each repeated downstream
+µTP DATA sequence number, observed before the relay drops packets. Its length
+counts retries, including MTU retries. A single 1 MiB transfer fits within the
+sequence space. The reported intervals include the time to detect loss.
+
+```sh
+python3 benchmarks/native/utp.py 3 lte-early /path/to/before /path/to/early
+python3 benchmarks/native/utp.py 10 lte-weak /path/to/before /path/to/early
+```
+
+[Local macOS arm64 samples](streaming-utp-recovery-macos.json) use fast start
+on both peers. The baseline includes the adaptive startup and FIN window fix.
+All candidates use the last full segment of recovery credit for the next
+lost packet. With low delay they also use acknowledged bytes to rebuild
+the congestion window after a loss.
+
+- `keep_after_timeout` kept the additive increase even after a timeout.
+- `stop_at_timeout` disabled it on the first retransmission timeout.
+- `early_recovery` also disabled it on a loss that left at least ten segments
+  in the window. This limits the change to connections that lost data while
+  the congestion window was still small.
+
+The screening runs shared relay seeds, with some overlap between builds and
+benchmarks. In the follow-up comparison the baseline and `early_recovery`
+alternated on the same seeds. All times include setup and the one-byte
+request, in milliseconds. Each cell gives baseline → candidate.
+
+| Profile   | Pairs | Median 32 KiB |  Median 256 KiB |  Median 1 MiB | Slowest 1 MiB | Total retries |
+| --------- | ----: | ------------: | --------------: | ------------: | ------------: | ------------: |
+| lte-early |     3 |     881 → 892 |     2899 → 2838 |   6220 → 5738 |   6311 → 6013 |         3 → 3 |
+| lte-weak  |    10 |     577 → 576 | 1424.5 → 1459.5 | 5311.5 → 4842 |  10252 → 9858 |       58 → 58 |
+
+The single early loss cost one retry per transfer. All three 1 MiB
+transfers finished sooner. With random losses, seven of ten pairs finished
+sooner in the alternating comparison. Results varied across runs.
+In the screening runs the weak LTE median for 1 MiB
+increased from 4184.5 to 5031.5 ms. The two sets of trials used the same
+seeds. Some ran alongside builds or tests. The slowest observed run in
+these small samples does not estimate a percentile.
+
+A separate `opus-decode 7 0 32 32` release trial with fast start at both
+endpoints measured time to 100 ms of stereo PCM. Median LTE startup moved
+from 465 to 478 ms and weak LTE from 836 to 854 ms. These results show
+no startup gain for Opus from the recovery change.
+
+#### µTP congestion controllers
+
+[Individual transfers and binary hashes](streaming-utp-controllers.json)
+compare the [Rust controllers](../../crates/utp/README.md) with fast start at
+both ends. Each debug run opens a fresh connection, sends a one-byte request
+and checks a 1 MiB response byte for byte. Times start before connect.
+These are transport measurements. They exclude torrent metadata, piece
+verification and media decoding.
+
+```sh
+cargo build --locked -p z-torrent-utp --example transfer
+python3 benchmarks/native/utp.py 3 lte,lte-rate,lte-weak,lte-loss target/debug/examples/transfer --controllers cubic paced bbr ledbat
+# Linux only, as an unprivileged user with passwordless sudo for unshare
+bash benchmarks/native/utp-tcp.sh target/debug/examples/transfer 3 cubic paced bbr ledbat
+```
+
+The macOS arm64 relay rotates the controller order across seeds 1–3.
+`lte-rate` starts with the `lte` profile and changes downstream capacity
+from 20 to 2 Mbit/s at 350 ms and to 10 Mbit/s at 1150 ms after the first
+datagram. Each cell below contains median **32 KiB / 1 MiB** times in ms.
+
+| Profile  |      CUBIC | Paced CUBIC |  BBR model |      LEDBAT |
+| -------- | ---------: | ----------: | ---------: | ----------: |
+| lte      |  264 / 945 |   302 / 928 | 329 / 1070 |  400 / 3153 |
+| lte-rate | 263 / 2854 |  306 / 1976 | 384 / 2601 |  427 / 3367 |
+| lte-weak | 469 / 5486 |  625 / 3198 | 687 / 3150 | 839 / 10392 |
+| lte-loss | 265 / 1652 |  300 / 2245 | 359 / 1480 |  391 / 6032 |
+
+Queue p95 and p99 use nearest ranks of packet waiting times before
+downstream serialization, excluding propagation and packets rejected on
+overflow. On `lte-rate`, median per-run p95 / p99 fell from 225 / 245 ms
+with CUBIC to 141 / 148 ms with pacing, 47 / 87 ms with BBR and 11 / 17 ms
+with LEDBAT. Median downstream overflow fell from 16 packets to zero for
+all three alternatives. On `lte-weak` the BBR model traded a higher p95
+queue time (81 vs 12 ms) for shorter transfers (3082–3273 vs 5186–9292 ms).
+Three trials are insufficient to estimate startup percentiles.
+
+The Linux x86_64 test runs one simultaneous TCP download. The script creates
+an isolated network namespace, shapes loopback with `tc netem` (20/5 Mbit/s,
+30 ms per direction, 256 packets per queue), then drops privileges before
+running Python and Rust. It requires `ip`, `ethtool`, `tc` and `setpriv`.
+TCP throughput covers the duration of the competing run, including setup.
+The relay has no visibility into kernel queue delay.
+
+| Controller  | Median 32 KiB, ms |      Median 1 MiB, ms | Median competing TCP, Mbit/s |
+| ----------- | ----------------: | --------------------: | ---------------------------: |
+| CUBIC       |               269 |                  2645 |                        14.73 |
+| Paced CUBIC |               357 |                  4037 |                        16.25 |
+| BBR model   |               450 |                  2169 |                        13.81 |
+| LEDBAT      |                 — | 3/3 timed out at 30 s |                        18.86 |
+
+The table uses the three complete rounds. A preliminary round stopped
+at the first LEDBAT timeout before the runner could record timeouts.
+Its BBR transfer took 5236 ms versus 1952–2295 ms in the complete series,
+so the ranking under competition needs more trials. CUBIC delivered
+the first 32 KiB fastest by median in every profile and remains the default.
+
+#### Hybrid µTP sender
+
+[Six rounds per controller](streaming-utp-hybrid.json) use the same
+transfer and queue measurements as above. The seed and receiver both use
+fast start. Each trial starts a fresh stream. The hybrid sender uses
+CUBIC until it has at least 64 KiB of acknowledged payload, an estimated
+delivery rate and a loss or persistent RTT increase. It then uses the
+[experimental BBR model](../../crates/utp/README.md) for the rest of the
+connection. Enabling this on a receiver cannot change a remote seed's
+congestion control.
+
+```sh
+cargo build --locked -p z-torrent-utp --example transfer
+python3 benchmarks/native/utp.py 6 lte-weak,lte-rate,lte-loss,lte target/debug/examples/transfer --controllers cubic hybrid bbr
+# On Linux
+bash benchmarks/native/utp-tcp.sh target/debug/examples/transfer 6 cubic hybrid bbr
+```
+
+Each cell reports the median time in ms to **32 KiB / 256 KiB / 1 MiB**.
+The Linux test runs a real TCP flow in the same shaped queue. All other
+rows use the macOS relay.
+
+| Profile  |                 CUBIC |                 Hybrid |              BBR model |
+| -------- | --------------------: | ---------------------: | ---------------------: |
+| lte-weak |   589 / 1945.5 / 5781 |      550 / 1408 / 2994 |    750 / 1528 / 3206.5 |
+| lte-rate | 289 / 1359.5 / 2335.5 |  292.5 / 1229 / 2591.5 |    352 / 1289.5 / 2513 |
+| lte-loss |      297 / 663 / 2503 | 301.5 / 663.5 / 1599.5 | 360.5 / 769.5 / 1717.5 |
+| lte      |   290 / 555.5 / 975.5 |  292.5 / 555.5 / 946.5 |   356 / 711.5 / 1124.5 |
+| tcp      |  269 / 716.5 / 2645.5 |     268.5 / 722 / 1654 |      446 / 1085 / 2618 |
+
+Hybrid finished 1 MiB sooner in five of six weak LTE pairs and all six
+1% loss pairs. It also raised median per-run p95 queue time on weak LTE
+from 15 to 99 ms. When capacity dropped and recovered, the first 256 KiB
+arrived sooner by median, but the full transfer took 11% longer. The first
+32 KiB precede the switch, so small differences there reflect run variation.
+
+With hybrid the competing TCP flow received a median 12.12 Mbit/s versus
+14.73 with CUBIC and 14.66 with BBR. The last Linux CUBIC run took 8316 ms
+with one retry. Its other five runs took 2643–2651 ms. The table retains
+all six observations. These small samples do not establish fairness or
+tail latency. CUBIC remains the default.
+
+For media trials, `ZT_STREAM_UTP_HYBRID=1` enables `utp_hybrid` only on the
+Rust seed, independently of `ZT_STREAM_UTP_FAST_START`. The receiver uses
+the default controller. Run with ffmpeg and libopusfile available.
+
+```sh
+make -C native rust-native
+export ZT_RUST_NATIVE_ONLY=1 ZT_STREAM_UTP_FAST_START=both
+for profile in lte lte-weak; do
+  for enabled in 0 1; do
+    ZT_STREAM_NETWORK=$profile ZT_STREAM_UTP_HYBRID=$enabled python3 benchmarks/native/stream-seed.py opus-decode 6 0 32 32
+  done
+done
+for video in utp-1080p utp-4k; do
+  ZT_STREAM_NETWORK=lte ZT_STREAM_UTP_HYBRID=1 python3 benchmarks/native/stream-seed.py "$video" 1 0
+done
+```
+
+With the release build and 32 KiB pieces, median time to the first 100 ms
+of decoded Opus changed from 429 to 431 ms on LTE and from 880 to 868 ms on
+weak LTE (six trials per mode and profile). The decoder consumed 32 KiB in
+every run, before the controller could switch. This provides no evidence of
+faster audio startup. A separate hybrid-only read verified the first 16 MiB
+of each 1080p and 4K fixture byte for byte. Those two runs check integrity
+only and do not measure video playback or sustained 4K capacity.
+
+#### Adaptive pacing after the hybrid switch
+
+[Paired relay samples and Linux trials](streaming-utp-queue.json) compare
+the previous hybrid sender with the new [RTT-based pacing ceiling](../../crates/utp/README.md).
+The ceiling only affects fresh data after the switch to BBR. The previous
+build used BBR's pacing rate directly. The default CUBIC sender is unchanged.
+
+```sh
+cargo build --locked -p z-torrent-utp --example transfer
+python3 benchmarks/native/utp.py 6 lte-weak,lte-rate,lte-loss,lte /path/to/previous target/debug/examples/transfer --controllers hybrid
+# Linux, once per build
+bash benchmarks/native/utp-tcp.sh target/debug/examples/transfer 6 cubic hybrid
+```
+
+The macOS relay alternated build order across six seeds per profile.
+Each cell shows **previous / limited** in milliseconds. Queue columns
+are medians of the six per-run packet waiting time percentiles. They
+exclude propagation. The sender only sees RTT, which includes reverse
+traffic and jitter. The 20–40 ms target cannot guarantee a queue bound.
+
+| Profile  |  First 32 KiB |      Full 1 MiB |     Queue p95 |     Queue p99 |
+| -------- | ------------: | --------------: | ------------: | ------------: |
+| lte-weak | 556.5 / 553.0 | 3012.5 / 3719.5 |   88.2 / 41.3 |   99.4 / 53.9 |
+| lte-rate | 293.5 / 290.5 | 2671.5 / 2639.5 | 122.2 / 116.3 | 148.6 / 148.8 |
+| lte-loss | 292.5 / 293.0 | 1549.0 / 1568.5 |   19.5 / 19.3 |   24.9 / 26.2 |
+| lte      | 295.0 / 289.5 |   995.0 / 992.5 |   94.7 / 43.5 |  100.3 / 48.6 |
+
+Queue p95 fell in five of six pairs on both normal and weak LTE. On
+normal LTE the median transfer time barely changed. On weak LTE the
+median increased by 707 ms (23%). Neither the rate change nor the 1%
+loss profile showed a consistent queue improvement. These trials use
+the same seeds as the initial tuning runs, so they estimate the tradeoff
+on these profiles only.
+
+On Linux the two builds ran in separate batches with six runs per
+controller and alternating controller order. Median competing TCP goodput
+with hybrid rose from 12.045 to 14.295 Mbit/s. In exchange, the median µTP
+time for 1 MiB increased from 1637 to 2396 ms. The CUBIC controls measured
+14.73 and 14.72 Mbit/s for TCP, and 2647.5 and 2645 ms for µTP. The same
+Linux setup and netem limits apply as in the controller comparison above.
+
+#### Playback-aware request pacing
+
+[Release trials on macOS arm64](streaming-utp-playback.json) compare the
+same hybrid µTP seed and receiver settings before and after receiver
+pacing. This uses the native player benchmark's verified reads, with a
+32 MiB synthetic file, 256 KiB pieces and an eight-second playback clock
+at 512 KiB/s. The player reads the next piece while consuming the current
+one, verifies 4 MiB and then seeks to the penultimate piece. No codec runs.
+
+```sh
+make -C native rust-native
+for profile in lte lte-weak; do
+  for seed in 1 2 3; do
+    ZT_RUST_NATIVE_ONLY=1 python3 benchmarks/native/utp-playback.py "$profile" "$seed"
+  done
+done
+```
+
+With a live playback rate, ten contiguous verified seconds beyond the
+read cursor allow the receiver to space speculative piece reservations at
+1.25 times consumption. The budget is shared across sources. It preserves
+the existing read-ahead horizon and lets in-flight transfers finish.
+Without enough verified data the ordinary scheduler keeps filling requests.
+
+Medians below show **before / after** over three paired seeds. Received
+payload is sampled immediately before the seek, including unfinished
+pieces. Waiting during playback excludes startup and the final seek.
+
+| Profile  | Received, MiB | Startup, ms | Waiting during playback, ms |    Seek, ms |
+| -------- | ------------: | ----------: | --------------------------: | ----------: |
+| lte      | 17.80 / 11.00 |   695 / 686 |                       0 / 0 |   587 / 286 |
+| lte-weak |   4.84 / 4.42 | 1597 / 1981 |                   106 / 430 | 1371 / 1265 |
+
+On LTE, pre-seek payload fell by 38% for the same amount played. That
+difference measures deferred work. If the user keeps watching, those pieces
+may still be useful. With the weak profile, all runs received less than
+5 MiB before the seek, too little to trigger pacing even at the beginning.
+Observed stalls ranged from 20 to 2577 ms in total. Three pairs do not
+establish a startup or stall improvement.
+
+#### Chromium 161 on macOS arm64
+
+[Raw samples and bundle hashes](streaming-macos.json) compare the browser
+bundle at `3c81d288` with batched v2 hash requests, the empty IndexedDB check
+and playback-aware request depth. Each cell shows the median of three trials,
+in milliseconds. The same Rust seed build served both clients. These numbers
+do not measure the change to the Rust receiver.
+
+| Profile | Start before | Start after | Seek before | Seek after |
+| --- | ---: | ---: | ---: | ---: |
+| audio | 5627 | 4804 | 14571 | 12119 |
+| 1080p | 416 | 402 | 1282 | 1043 |
+| 4k | 502 | 396 | 277 | 276 |
+
+All 18 trials started before completion and sought outside the player's
+buffer. No stalls were recorded outside seeking. One updated 1080p trial
+dropped two frames. For 4K, median time between metadata and readiness fell
+from 96 ms to 2 ms. Ogg remained slow at 320 kbit/s. Chromium requested
+the end of the file before playing and probed several ranges during the seek.
+
+The raw file also retains a preliminary series that shared one Rust session
+across six clients per profile. It included a 14.4 s startup and a 10.3 s stall.
+The cause is unresolved. The table uses fresh sessions to avoid carrying
+peer state between trials. Audio and video ran in separate processes with
+overlapping tests on the host. Small timing differences may reflect host load.
+
+#### Ogg Opus range probes
+
+[Follow-up measurements](streaming-ogg-macos.json) use the updated browser
+bundle above as the baseline. Each row compares three paired trials per
+build with the same 60 s Ogg fixture, 64 KiB pieces and a fresh seed for
+each playback. Times and received bytes are medians.
+
+| Upload cap | Start ms before → after | Seek ms before → after | Bytes by start before → after |
+| --- | ---: | ---: | ---: |
+| 320 kbit/s | 4795 → 3998 | 12116 → 10474 | 194002 → 161198 |
+| Unlimited | 314 → 312 | 6 → 5 | 243183 → 161198 |
+
+Chromium read the beginning and tail before playing. For the seek to 45 s
+it probed several noncontiguous ranges. The browser now requests the first
+two pieces of each Ogg audio range one at a time. Before advancing past each
+one, it allows 16 ms for cancellation unless the next piece is verified or
+ends the range. A third read restores normal prefetch. No stalls occurred
+outside seeking. All unlimited seeks were buffered and all capped seeks were
+unbuffered. The unlimited timings are too close to establish a speedup.
+The host ran other tests concurrently. Repeat with the two commands below
+and set `ZT_RTC_BASELINE_JS` for paired results.
+
+```sh
+node benchmarks/native/streaming.mjs 3 audio
+ZT_STREAM_MBPS=0 node benchmarks/native/streaming.mjs 3 audio
+```
+
+#### Rust receiver with Ogg Opus
+
+Run from the repository root with FFmpeg, Playwright Chromium and the Rust
+session library. Arguments are mode, runs, upload bytes/s (0 uncapped) and
+piece size in KiB. All modes use the same 60 s Opus fixture as above.
+
+```sh
+make -C native rust-native
+python3 benchmarks/native/stream-seed.py opus-http 3 40000 64
+python3 benchmarks/native/stream-seed.py opus-http 3 0 64
+python3 benchmarks/native/stream-seed.py opus-read 3 40000 256
+python3 benchmarks/native/stream-seed.py opus-read 3 40000 64
+```
+
+Each run starts fresh Rust sessions over loopback TCP with v2 metainfo
+and a known peer. Timing starts at add. The HTTP timer ends when Chromium's
+muted audio play promise resolves and the player reports back. The browser
+page is reused. Direct reads end when 64 KiB match the source. These timings
+exclude discovery, magnet resolution and real mobile network conditions.
+
+macOS arm64 results with a 320 kbit/s cap, three trials each.
+
+| Mode                       | Piece KiB | Start samples (ms)  | Median ms | Median received bytes |
+| -------------------------- | --------: | ------------------- | --------: | --------------------: |
+| HTTP before                |        64 | 10414, 10246, 10250 |     10250 |                421754 |
+| HTTP after                 |        64 | 4111, 3696, 3696    |      3696 |                159610 |
+| Direct read, default piece |       256 | 6147, 6146, 6147    |      6147 |                262144 |
+| Direct read, smaller piece |        64 | 1231, 1232, 1231    |      1231 |                 65536 |
+
+With HTTP enabled, single-file Ogg peers start with at most four outstanding
+blocks. A full-range audio request from the browser gives the
+last 64 KiB read-ahead priority while the header is pending. Chromium probed
+offset 1114112 on this file. The first updated run received one extra block.
+Uncapped HTTP runs took 154, 5, 5 ms before and 133, 6, 5 ms after. All had
+already received the whole file, and the first run includes player warm-up.
+
+The direct-read rows compare two new torrents on the same updated engine.
+Use `Client::seed_with_piece_length` to choose smaller pieces when creating
+a torrent. This changes its info hash and increases metadata overhead.
+
+#### Time to decoded Opus audio
+
+`opus-decode` feeds verified Rust reads into a non-seekable libopusfile
+decoder until it produces at least 4,800 stereo frames (100 ms at 48 kHz).
+It checks for a non-silent signal. The final argument sets the read size
+in KiB (default 32). Install libopusfile or set `OPUSFILE_LIBRARY` to its
+shared library path. No sound device is involved.
+
+```sh
+python3 benchmarks/native/stream-seed.py opus-decode 3 40000 32 128
+python3 benchmarks/native/stream-seed.py opus-decode 3 40000 32 32
+python3 benchmarks/native/stream-seed.py opus-http 3 40000 32
+```
+
+Three trials per row on macOS arm64 with libopusfile 0.12. The seed can
+send its first 16 KiB block immediately and then paces traffic at 40,000 B/s.
+The times measure local startup with that burst allowance. The direct
+benchmark reproduces read sizes independently of the Desktop and Server UI.
+
+| Piece KiB | Read KiB | Decode samples (ms) | Median ms | Received KiB |
+| --------: | -------: | ------------------- | --------: | -----------: |
+|       256 |       32 | 6147, 6146, 6147    |      6147 |          256 |
+|        64 |       32 | 1232, 1232, 1233    |      1232 |           64 |
+|        32 |      128 | 2870, 2871, 2872    |      2871 |          128 |
+|        32 |       64 | 1232, 1233, 1232    |      1232 |           64 |
+|        32 |       32 | 412, 419, 412       |       412 |           32 |
+|        16 |       16 | 412, 414, 414       |       414 |           32 |
+
+Desktop and Server now deliver Ogg audio in chunks bounded by 32 KiB
+boundaries in the torrent. The 16 KiB case needed two reads for this
+fixture. Other bitrates, page sizes and tags can change the minimum.
+
+With 32 KiB pieces, Chromium over Rust HTTP took 4669, 4510, 4511 ms before
+the follow-up and 3041, 2878, 2876 ms after it. Bytes received fell from
+192378 to 126842. The first queue now fits a single small piece, and the
+browser's short tail request retains priority through EOF. The 64 KiB
+control took 3835, 3691, 3691 ms. Uncapped 32 KiB runs took 141, 9, 6 ms
+and downloaded the entire file. Other local tests ran concurrently.
 
 ### Rust WebRTC sessions
 

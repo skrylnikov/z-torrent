@@ -268,6 +268,23 @@ impl Server {
             );
         }
         if req.method() == Method::GET && !span.is_empty() {
+            // Browsers probe the Ogg tail for duration after reading the header.
+            let probe = (mime == "audio/ogg"
+                && span.end == size
+                && (span.start == 0 || span.len() <= 128 << 10)
+                && req.headers().contains_key(header::RANGE)
+                && req
+                    .headers()
+                    .get("sec-fetch-dest")
+                    .is_some_and(|v| v == "audio"))
+            .then(|| {
+                let start = if span.start == 0 {
+                    size.saturating_sub(64 << 10)
+                } else {
+                    span.start
+                };
+                entry.offset + start..entry.offset + size
+            });
             let mut reader = Reader {
                 at: entry.offset + span.start,
                 end: entry.offset + span.end,
@@ -275,14 +292,14 @@ impl Server {
                 index,
             };
             let first = reader
-                .chunk()
+                .chunk(probe)
                 .await
                 .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
             let rest = futures::stream::try_unfold(reader, |mut reader| async move {
                 if reader.at == reader.end {
                     return Ok::<_, anyhow::Error>(None);
                 }
-                let chunk = reader.chunk().await?;
+                let chunk = reader.chunk(None).await?;
                 Ok(Some((chunk, reader)))
             });
             let body = futures::stream::iter([Ok(first)]).chain(rest);
@@ -299,14 +316,14 @@ struct Reader {
     end: usize,
 }
 impl Reader {
-    async fn chunk(&mut self) -> Result<Frame<Bytes>> {
+    async fn chunk(&mut self, probe: Option<Range<usize>>) -> Result<Frame<Bytes>> {
         let t = self.t.clone();
         let at = self.at;
         let piece = t.store.layout.piece;
         let len = (self.end - at).min(256 << 10).min(piece - at % piece);
         timeout(
             Duration::from_secs(60),
-            t.await_range(self.index, at, len, true, None),
+            t.await_range(self.index, at, len, true, None, probe),
         )
         .await??;
         let local = at - t.store.layout.files[self.index].offset;

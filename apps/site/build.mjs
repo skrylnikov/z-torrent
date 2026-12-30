@@ -4,11 +4,22 @@ import { fileURLToPath } from 'node:url'
 import { buildScenarios } from './scenarios.mjs'
 
 process.chdir(fileURLToPath(new URL('.', import.meta.url)))
-const runs = [['release-0.3.0-m3-pro', 'Apple M3 Pro', 512, 5, 'macOS 27.3, 18 GiB RAM.']]
+const runs = [
+  ['release-0.5.0-m3-pro', 'JS 0.5.0 · Rust 0.5.0', 'Apple M3 Pro', 512, 5],
+  ['release-0.5.0-tmpfs-linux', 'JS 0.5.0 · Rust 0.5.0', 'Linux VM', 512, 5],
+  ['release-0.3.0-m3-pro', 'JS 0.3.0 · Rust 0.2.0', 'Apple M3 Pro', 512, 5],
+]
 const english = []
 const russian = []
 await mkdir('dist', { recursive: true })
-for (const [name, host, mib, rounds, system] of runs) {
+for (const [name, versions, host, mib, rounds] of runs) {
+  const linux = host === 'Linux VM'
+  const system = linux
+    ? 'Ubuntu 26.04.1, Ryzen 7 7735HS, 4 vCPUs, 7.7 GiB RAM.'
+    : 'macOS 27.3, 18 GiB RAM.'
+  const clients = linux
+    ? 'libtorrent-rasterbar 2.0.12'
+    : 'Rakshasa 0.16.31, libtorrent-rasterbar 2.1.3'
   const source = '../../benchmarks/native/' + name + '.json'
   const file = name + '.json'
   const report = JSON.parse(await readFile(source))
@@ -27,7 +38,7 @@ for (const [name, host, mib, rounds, system] of runs) {
     'rust-native': 'Z-Torrent · Rust via C',
     'node-rust': 'Z-Torrent · Node + Rust',
     node: 'Z-Torrent · Node JS',
-    rakshasa: 'Rakshasa libTorrent',
+    ...(!linux && { rakshasa: 'Rakshasa libTorrent' }),
     rasterbar: 'Rasterbar · default',
     'rasterbar-tuned': 'Rasterbar · tuned',
     webtorrent: 'WebTorrent',
@@ -62,7 +73,7 @@ for (const [name, host, mib, rounds, system] of runs) {
     file,
     rows,
     rounds,
-    label: ['JS 0.3.0 · Rust 0.2.0', host, tmpfs ? 'RAM (tmpfs)' : 'Disk', sizeLabel].join(' · '),
+    label: [versions, host, tmpfs ? 'RAM (tmpfs)' : 'Disk', sizeLabel].join(' · '),
     summary: {
       speed:
         Number(ratio) < 1
@@ -72,16 +83,15 @@ for (const [name, host, mib, rounds, system] of runs) {
       cpu: `The Node.js pair used ${cpu} ms of CPU time per MiB with Rust and ${jsCpu} ms with JavaScript. This includes work on both peers during transfer.`,
       time: `Seed preparation plus transfer took ${elapsed} s with Rust in Node.js and ${jsElapsed} s with JavaScript. Each sample adds the two intervals before taking the median.`,
     },
-    conditions: `${system} ${storage} ${sizeLabel} + 17 bytes. One warm-up and ${rounds} measured rounds per client. All ${(rounds + 1) * rows.length} transfers passed SHA-256 verification.`,
+    conditions: `${system} ${clients}. ${storage} ${sizeLabel} + 17 bytes. One warm-up and ${rounds} measured rounds per client. All ${(rounds + 1) * rows.length} transfers passed SHA-256 verification.`,
   })
   const ruNumber = (n) => n.toLocaleString('ru-RU')
   const ruSpeed = ruNumber(Math.round(byId['node-rust'].speed.median))
   const ruJsSpeed = ruNumber(Math.round(byId.node.speed.median))
   const ruSize = mib === 2048 ? '2 ГиБ' : mib + ' МиБ'
-  const machine =
-    host === 'Linux VM'
-      ? 'Виртуальная машина с Ubuntu 26.04.1, Ryzen 7 7735HS, 4 виртуальных ядра, 7,7 ГиБ ОЗУ. Docker, только интерфейс loopback.'
-      : 'macOS 27.3, 18 ГиБ ОЗУ.'
+  const machine = linux
+    ? 'Виртуальная машина с Ubuntu 26.04.1, Ryzen 7 7735HS, 4 виртуальных ядра, 7,7 ГиБ ОЗУ.'
+    : 'macOS 27.3, 18 ГиБ ОЗУ.'
   const files = tmpfs
     ? 'Оба файла находились в tmpfs, подкачка отключена. Клиенты работали через обычный файловый API.'
     : 'Оба файла находились на диске. Содержимое кеша не контролировалось.'
@@ -95,19 +105,16 @@ for (const [name, host, mib, rounds, system] of runs) {
         .replace('tuned', 'оптимизированный')
         .replace('via C', 'через C'),
     })),
-    label: [
-      'JS 0.3.0 · Rust 0.2.0',
-      host === 'Linux VM' ? 'ВМ Linux' : host,
-      tmpfs ? 'ОЗУ (tmpfs)' : 'Диск',
-      ruSize,
-    ].join(' · '),
+    label: [versions, linux ? 'ВМ Linux' : host, tmpfs ? 'ОЗУ (tmpfs)' : 'Диск', ruSize].join(
+      ' · '
+    ),
     summary: {
       speed: `Скорость клиента Node.js с движком на Rust составила ${ruSpeed} МиБ/с, с движком на JavaScript — ${ruJsSpeed} МиБ/с. Отношение медианных скоростей — ${ratio.replace('.', ',')}.`,
       rss: 'Пиковая резидентная память процесса приёма, включая среду выполнения и резидентные страницы файлов. На графике медианы пяти пиков.',
       cpu: `На передачу одного МиБ оба процесса Node.js суммарно потратили ${cpu.replace('.', ',')} мс процессорного времени с Rust и ${jsCpu.replace('.', ',')} мс с JavaScript.`,
       time: `Подготовка раздачи и передача в Node.js заняли ${elapsed.replace('.', ',')} с (Rust) и ${jsElapsed.replace('.', ',')} с (JavaScript). Для каждого замера оба интервала сложили, затем нашли медиану.`,
     },
-    conditions: `${machine} ${files} Размер файла — ${ruSize} + 17 байт. Один прогрев и ${rounds} замеров для каждого клиента. Все ${(rounds + 1) * rows.length} передач прошли проверку SHA-256.`,
+    conditions: `${machine} ${clients}. ${files} Размер файла — ${ruSize} + 17 байт. Один прогрев и ${rounds} замеров для каждого клиента. Проверка SHA-256 пройдена во всех ${(rounds + 1) * rows.length} случаях.`,
   })
   await copyFile(source, 'dist/' + file)
 }

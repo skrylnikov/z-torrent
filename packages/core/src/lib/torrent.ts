@@ -1193,12 +1193,16 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
 
   #updateWireWrapper(): void {
     if (!this.ready || this.destroyed || this.done || !this.bitfield) return
+    const playbackBps = this.playbackBps && this.#hasStream() ? this.playbackBps : 0
     let enqueued = 0
     let anyProgress = true
     while (anyProgress && enqueued < MAX_REQUESTS_PER_UPDATE) {
       anyProgress = false
       for (const wire of randomOrder(this.wires)) {
-        if (!this.#retiring.has(wire) && this.#scheduler.schedule(wire, this.#selections, this)) {
+        if (
+          !this.#retiring.has(wire) &&
+          this.#scheduler.schedule(wire, this.#selections, this, playbackBps)
+        ) {
           anyProgress = true
           enqueued++
         }
@@ -1452,7 +1456,9 @@ export class Torrent extends EventEmitter implements TorrentWire, TorrentForFile
     if (this.destroyed) return
     if (this.skipVerify) this.#markAllVerified()
     else {
-      await this.#verifyPieces()
+      if (this._startupBitfield || (await store.hasStoredChunks?.()) !== false) {
+        await this.#verifyPieces()
+      }
       if (!this.destroyed && !this.private && !this.isSeeder && this.#selections.length)
         await this.#reuseLocalPieces(store)
     }

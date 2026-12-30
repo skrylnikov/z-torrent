@@ -65,6 +65,7 @@ struct Window {
     next: usize,
     observed: Instant,
     since: Instant,
+    prefetch_at: Instant,
     start: usize,
     piece: usize,
     near_end: usize,
@@ -107,6 +108,7 @@ impl Ahead {
         start: usize,
         len: usize,
         media: Option<&mut api::Playback>,
+        probe: Option<Range<usize>>,
     ) {
         if self.limit == 0 {
             return;
@@ -140,27 +142,34 @@ impl Ahead {
         } else {
             last.min(first.saturating_add(64))
         };
-        let since = self
-            .window
-            .as_ref()
-            .filter(|w| {
-                now < w.expires && start > f.offset && (w.next == start || w.start == start)
-            })
-            .map_or(now, |w| w.since);
+        let previous = self.window.as_ref().filter(|w| {
+            now < w.expires && start > f.offset && (w.next == start || w.start == start)
+        });
+        let probe = probe
+            .map(|span| span.start.max(end)..span.end)
+            .filter(|span| !span.is_empty() && span.len() <= self.limit);
+        let range = probe.as_ref().map_or(first..last, |span| {
+            span.start / l.piece..span.end.div_ceil(l.piece)
+        });
         self.window = Some(Window {
             media_rate,
-            since,
+            since: previous.map_or(now, |w| w.since),
+            prefetch_at: previous
+                .filter(|w| w.media_rate == media_rate)
+                .map_or(now, |w| w.prefetch_at),
             next: end,
             observed: now,
             start,
             piece: l.piece,
-            near_end: playback.map_or(usize::MAX, |rate| {
-                end.saturating_add((rate as usize).saturating_mul(NEAR_SECONDS))
-                    .div_ceil(l.piece)
-            }),
+            near_end: playback
+                .filter(|_| probe.is_none())
+                .map_or(usize::MAX, |rate| {
+                    end.saturating_add((rate as usize).saturating_mul(NEAR_SECONDS))
+                        .div_ceil(l.piece)
+                }),
             bytes,
             expires: now + Duration::from_secs(2),
-            range: first..last,
+            range,
         });
     }
 
@@ -218,6 +227,26 @@ impl Ahead {
         Some(range.start..range.end.min(self.window.as_ref()?.near_end))
     }
 
+    // Share one prefetch budget across all peers. A partial first piece
+    // still has to be verified before it counts toward the playback buffer.
+    pub fn prefetch_retry(&mut self, verified: &[bool], now: Instant) -> Option<Instant> {
+        let w = self.window.as_mut()?;
+        let rate = w.media_rate.or(self.playback_bps)?;
+        if now >= w.expires
+            || w.near_end >= w.range.end
+            || !verified[w.next / w.piece..w.near_end].iter().all(|&v| v)
+        {
+            w.prefetch_at = now;
+            return None;
+        }
+        if w.prefetch_at > now {
+            return Some(w.prefetch_at.min(w.expires));
+        }
+        // Grow the reserve at 25% above the consumption rate without banking idle time.
+        w.prefetch_at = now + Duration::from_secs_f64(0.8 * w.piece as f64 / f64::from(rate));
+        None
+    }
+
     pub fn distant(&self) -> Option<Range<usize>> {
         self.rate()?;
         let range = self.range()?;
@@ -245,16 +274,15 @@ impl Ahead {
 mod tests {
     use super::*;
 
-    #[test]
-    fn refill_covers_near_shortfall_within_time_and_file_limits() {
-        let now = Instant::now();
-        let mut ahead = Ahead {
+    fn playback_window(now: Instant) -> Ahead {
+        Ahead {
             playback_bps: Some(1000),
             rebuffer_ms: 5000,
             window: Some(Window {
                 media_rate: None,
                 next: 100,
                 since: now,
+                prefetch_at: now,
                 observed: now,
                 start: 0,
                 piece: 100,
@@ -264,7 +292,39 @@ mod tests {
                 range: 1..601,
             }),
             ..Default::default()
-        };
+        }
+    }
+
+    #[test]
+    fn prefetch_requires_contiguous_verified_data_and_an_active_rate() {
+        let now = Instant::now();
+        let mut ahead = playback_window(now);
+        let mut verified = [true; 601];
+        verified[50] = false;
+        assert_eq!(ahead.prefetch_retry(&verified, now), None);
+        verified[50] = true;
+        assert_eq!(ahead.prefetch_retry(&verified, now), None);
+        let due = now + Duration::from_millis(80);
+        assert_eq!(ahead.prefetch_retry(&verified, now), Some(due));
+        assert_eq!(ahead.prefetch_retry(&verified, due), None);
+        ahead.playback_bps = None;
+        assert_eq!(ahead.prefetch_retry(&verified, due), None);
+        let window = ahead.window.as_mut().unwrap();
+        window.media_rate = Some(1000);
+        window.next = 99;
+        window.expires = due + Duration::from_millis(10);
+        verified[0] = false;
+        assert_eq!(ahead.prefetch_retry(&verified, due), None);
+        verified[0] = true;
+        assert_eq!(ahead.prefetch_retry(&verified, due), None);
+        let expires = due + Duration::from_millis(10);
+        assert_eq!(ahead.prefetch_retry(&verified, due), Some(expires));
+        assert_eq!(ahead.prefetch_retry(&verified, expires), None);
+    }
+
+    #[test]
+    fn refill_covers_near_shortfall_within_time_and_file_limits() {
+        let mut ahead = playback_window(Instant::now());
         assert!(!ahead.sequential(0));
         assert!(!ahead.sequential(100));
         ahead.window.as_mut().unwrap().since -= Duration::from_secs(1);

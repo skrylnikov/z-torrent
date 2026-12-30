@@ -63,6 +63,12 @@ After a restart the app retries interrupted lookups for the selected download
 directory. Completed, failed and timed-out lookups leave the pending list.
 The database may contain private tracker URLs from the original magnet.
 
+### µTP fast start
+
+Enable **µTP fast start** in network settings and restart the server to shorten
+initial ACK delays and use more of the send window during MTU discovery.
+The option is off by default and requires µTP.
+
 ### WebTorrent
 
 New endpoints start with TCP and try µTP after 250 ms if needed.

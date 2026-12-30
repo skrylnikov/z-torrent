@@ -1,0 +1,424 @@
+{
+  "platform": "macOS arm64",
+  "chromium": "161.0.8219.4",
+  "node": "26.15.1",
+  "ffmpeg": "9.1",
+  "libopusfile": "0.12",
+  "client_js_sha256": "df17280f911fd46aa64cb55197e5d1006c6d04b4e8ed5b6bfa9ffe66fa797e55",
+  "rust_library_sha256": "29fa0db6ace9e963dc0c8ad22c4aac5e35d780d0b49324456f36cbfd005c97b1",
+  "trials": [
+    {
+      "profile": "audio",
+      "mode": "client",
+      "round": 1,
+      "bytes": 1208186,
+      "piece": 65536,
+      "upload_bps": 0,
+      "stalls": 0,
+      "stalled_ms": 0,
+      "wire_ms": 704,
+      "metadata_ms": 855,
+      "ready_ms": 863,
+      "verified_ms": 1360,
+      "start_ms": 1926,
+      "start_bytes": 226791,
+      "complete_at_start": false,
+      "seek_buffered": true,
+      "seek_ms": 2,
+      "received": 1210761,
+      "status": "ok",
+      "network": {
+        "profile": "lte",
+        "seed": 1,
+        "down_mbps": 20,
+        "up_mbps": 5,
+        "rtt_ms": 60,
+        "jitter_ms": 8,
+        "loss_pct": 0.2,
+        "down": {
+          "packets": 1297,
+          "dropped": 3,
+          "overflow": 0,
+          "delivered_bytes": 1278358
+        },
+        "up": {
+          "packets": 892,
+          "dropped": 1,
+          "overflow": 0,
+          "delivered_bytes": 53427
+        }
+      }
+    },
+    {
+      "profile": "1080p",
+      "mode": "client",
+      "round": 1,
+      "bytes": 67970675,
+      "piece": 131072,
+      "upload_bps": 0,
+      "stalls": 3,
+      "stalled_ms": 379,
+      "wire_ms": 675,
+      "metadata_ms": 974,
+      "ready_ms": 975,
+      "verified_ms": 1355,
+      "start_ms": 1374,
+      "start_bytes": 148284,
+      "complete_at_start": false,
+      "seek_buffered": false,
+      "seek_ms": 2334,
+      "frames": 159,
+      "dropped": 3,
+      "received": 6969916,
+      "status": "ok",
+      "network": {
+        "profile": "lte",
+        "seed": 1,
+        "down_mbps": 20,
+        "up_mbps": 5,
+        "rtt_ms": 60,
+        "jitter_ms": 8,
+        "loss_pct": 0.2,
+        "down": {
+          "packets": 7120,
+          "dropped": 16,
+          "overflow": 0,
+          "delivered_bytes": 7351811
+        },
+        "up": {
+          "packets": 4394,
+          "dropped": 11,
+          "overflow": 0,
+          "delivered_bytes": 249044
+        }
+      }
+    },
+    {
+      "profile": "4k",
+      "mode": "client",
+      "round": 1,
+      "bytes": 1017145632,
+      "piece": 262144,
+      "upload_bps": 0,
+      "stalls": 15,
+      "stalled_ms": 43224,
+      "wire_ms": 709,
+      "metadata_ms": 1236,
+      "ready_ms": 1238,
+      "verified_ms": 1582,
+      "start_ms": 1730,
+      "start_bytes": 656564,
+      "complete_at_start": false,
+      "seek_buffered": false,
+      "seek_ms": 10386,
+      "status": "timeout",
+      "elapsed_ms": 60003,
+      "received": 27647056,
+      "network": {
+        "profile": "lte",
+        "seed": 1,
+        "down_mbps": 20,
+        "up_mbps": 5,
+        "rtt_ms": 60,
+        "jitter_ms": 8,
+        "loss_pct": 0.2,
+        "down": {
+          "packets": 27369,
+          "dropped": 60,
+          "overflow": 0,
+          "delivered_bytes": 29038577
+        },
+        "up": {
+          "packets": 16154,
+          "dropped": 38,
+          "overflow": 0,
+          "delivered_bytes": 885639
+        }
+      }
+    },
+    {
+      "profile": "audio",
+      "mode": "client",
+      "round": 1,
+      "bytes": 1208186,
+      "piece": 65536,
+      "upload_bps": 0,
+      "stalls": 0,
+      "stalled_ms": 0,
+      "wire_ms": 1026,
+      "metadata_ms": 1286,
+      "ready_ms": 1287,
+      "verified_ms": 2152,
+      "start_ms": 2966,
+      "start_bytes": 161198,
+      "complete_at_start": false,
+      "seek_buffered": false,
+      "seek_ms": 3035,
+      "received": 981198,
+      "status": "ok",
+      "network": {
+        "profile": "lte-weak",
+        "seed": 1,
+        "down_mbps": 5,
+        "up_mbps": 1,
+        "rtt_ms": 110,
+        "jitter_ms": 20,
+        "loss_pct": 0.8,
+        "down": {
+          "packets": 1085,
+          "dropped": 4,
+          "overflow": 0,
+          "delivered_bytes": 1038112
+        },
+        "up": {
+          "packets": 702,
+          "dropped": 8,
+          "overflow": 0,
+          "delivered_bytes": 42695
+        }
+      }
+    },
+    {
+      "profile": "1080p",
+      "mode": "client",
+      "round": 1,
+      "bytes": 67963325,
+      "piece": 131072,
+      "upload_bps": 0,
+      "stalls": 13,
+      "stalled_ms": 19019,
+      "wire_ms": 1012,
+      "metadata_ms": 1530,
+      "ready_ms": 1532,
+      "verified_ms": 2220,
+      "start_ms": 2240,
+      "start_bytes": 148284,
+      "complete_at_start": false,
+      "seek_buffered": false,
+      "seek_ms": 10629,
+      "frames": 149,
+      "dropped": 13,
+      "received": 4641402,
+      "status": "ok",
+      "network": {
+        "profile": "lte-weak",
+        "seed": 1,
+        "down_mbps": 5,
+        "up_mbps": 1,
+        "rtt_ms": 110,
+        "jitter_ms": 20,
+        "loss_pct": 0.8,
+        "down": {
+          "packets": 4851,
+          "dropped": 39,
+          "overflow": 0,
+          "delivered_bytes": 4910652
+        },
+        "up": {
+          "packets": 3079,
+          "dropped": 30,
+          "overflow": 0,
+          "delivered_bytes": 173704
+        }
+      }
+    },
+    {
+      "mode": "opus-decode",
+      "round": 1,
+      "piece": 32768,
+      "upload_bps": 0,
+      "start_ms": 932,
+      "start_bytes": 32768,
+      "ranges": [],
+      "read_size": 32768,
+      "decoder_bytes": 32768,
+      "transport": "utp",
+      "network": {
+        "profile": "lte",
+        "seed": 1,
+        "down_mbps": 20,
+        "up_mbps": 5,
+        "rtt_ms": 60,
+        "jitter_ms": 8,
+        "loss_pct": 0.2,
+        "down": {
+          "packets": 31,
+          "dropped": 0,
+          "overflow": 0,
+          "delivered_bytes": 35169
+        },
+        "up": {
+          "packets": 15,
+          "dropped": 0,
+          "overflow": 0,
+          "delivered_bytes": 717
+        }
+      }
+    },
+    {
+      "mode": "opus-decode",
+      "round": 2,
+      "piece": 32768,
+      "upload_bps": 0,
+      "start_ms": 859,
+      "start_bytes": 32768,
+      "ranges": [],
+      "read_size": 32768,
+      "decoder_bytes": 32768,
+      "transport": "utp",
+      "network": {
+        "profile": "lte",
+        "seed": 2,
+        "down_mbps": 20,
+        "up_mbps": 5,
+        "rtt_ms": 60,
+        "jitter_ms": 8,
+        "loss_pct": 0.2,
+        "down": {
+          "packets": 31,
+          "dropped": 0,
+          "overflow": 0,
+          "delivered_bytes": 35169
+        },
+        "up": {
+          "packets": 16,
+          "dropped": 0,
+          "overflow": 0,
+          "delivered_bytes": 737
+        }
+      }
+    },
+    {
+      "mode": "opus-decode",
+      "round": 3,
+      "piece": 32768,
+      "upload_bps": 0,
+      "start_ms": 1397,
+      "start_bytes": 32768,
+      "ranges": [],
+      "read_size": 32768,
+      "decoder_bytes": 32768,
+      "transport": "utp",
+      "network": {
+        "profile": "lte",
+        "seed": 3,
+        "down_mbps": 20,
+        "up_mbps": 5,
+        "rtt_ms": 60,
+        "jitter_ms": 8,
+        "loss_pct": 0.2,
+        "down": {
+          "packets": 32,
+          "dropped": 1,
+          "overflow": 0,
+          "delivered_bytes": 33703
+        },
+        "up": {
+          "packets": 21,
+          "dropped": 0,
+          "overflow": 0,
+          "delivered_bytes": 867
+        }
+      }
+    },
+    {
+      "mode": "opus-decode",
+      "round": 1,
+      "piece": 32768,
+      "upload_bps": 0,
+      "start_ms": 1706,
+      "start_bytes": 32768,
+      "ranges": [],
+      "read_size": 32768,
+      "decoder_bytes": 32768,
+      "transport": "utp",
+      "network": {
+        "profile": "lte-weak",
+        "seed": 1,
+        "down_mbps": 5,
+        "up_mbps": 1,
+        "rtt_ms": 110,
+        "jitter_ms": 20,
+        "loss_pct": 0.8,
+        "down": {
+          "packets": 31,
+          "dropped": 0,
+          "overflow": 0,
+          "delivered_bytes": 33703
+        },
+        "up": {
+          "packets": 19,
+          "dropped": 0,
+          "overflow": 0,
+          "delivered_bytes": 797
+        }
+      }
+    },
+    {
+      "mode": "opus-decode",
+      "round": 2,
+      "piece": 32768,
+      "upload_bps": 0,
+      "start_ms": 1566,
+      "start_bytes": 32768,
+      "ranges": [],
+      "read_size": 32768,
+      "decoder_bytes": 32768,
+      "transport": "utp",
+      "network": {
+        "profile": "lte-weak",
+        "seed": 2,
+        "down_mbps": 5,
+        "up_mbps": 1,
+        "rtt_ms": 110,
+        "jitter_ms": 20,
+        "loss_pct": 0.8,
+        "down": {
+          "packets": 31,
+          "dropped": 0,
+          "overflow": 0,
+          "delivered_bytes": 33703
+        },
+        "up": {
+          "packets": 18,
+          "dropped": 0,
+          "overflow": 0,
+          "delivered_bytes": 777
+        }
+      }
+    },
+    {
+      "mode": "opus-decode",
+      "round": 3,
+      "piece": 32768,
+      "upload_bps": 0,
+      "start_ms": 2257,
+      "start_bytes": 32768,
+      "ranges": [],
+      "read_size": 32768,
+      "decoder_bytes": 32768,
+      "transport": "utp",
+      "network": {
+        "profile": "lte-weak",
+        "seed": 3,
+        "down_mbps": 5,
+        "up_mbps": 1,
+        "rtt_ms": 110,
+        "jitter_ms": 20,
+        "loss_pct": 0.8,
+        "down": {
+          "packets": 32,
+          "dropped": 1,
+          "overflow": 0,
+          "delivered_bytes": 33703
+        },
+        "up": {
+          "packets": 23,
+          "dropped": 0,
+          "overflow": 0,
+          "delivered_bytes": 907
+        }
+      }
+    }
+  ]
+}

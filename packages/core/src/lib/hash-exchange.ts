@@ -12,6 +12,7 @@ import type { HashWirePayload } from '../protocol/index.js'
 import type { TorrentWire } from './types.js'
 
 const MAX_HASHES = 512
+const HASH_WINDOW = 8
 
 function requestRange(wire: Wire, request: HashWirePayload): Promise<Uint8Array> {
   const { piecesRoot, baseLayer, index, length, proofLayers } = request
@@ -68,18 +69,24 @@ export async function fetchPieceLayers(
     if (layers[key]) continue
     const count = Math.ceil(file.length / pieceLength)
     const chunks: Uint8Array[] = []
+    const pending: Promise<Uint8Array>[] = []
     for (let index = 0; index < count; index += MAX_HASHES) {
       const length = Math.max(2, 2 ** Math.ceil(Math.log2(Math.min(MAX_HASHES, count - index))))
-      const hashes = await requestRange(wire, {
-        piecesRoot: file.piecesRoot,
-        baseLayer,
-        index,
-        length,
-        proofLayers: 0,
-      })
-      chunks.push(hashes.subarray(0, (count - index) * 32))
+      pending.push(
+        requestRange(wire, {
+          piecesRoot: file.piecesRoot,
+          baseLayer,
+          index,
+          length,
+          proofLayers: 0,
+        })
+      )
+      if (pending.length === HASH_WINDOW || index + MAX_HASHES >= count) {
+        chunks.push(...(await Promise.all(pending)))
+        pending.length = 0
+      }
     }
-    layers[key] = concat(chunks)
+    layers[key] = concat(chunks).subarray(0, count * 32)
   }
   return layers
 }

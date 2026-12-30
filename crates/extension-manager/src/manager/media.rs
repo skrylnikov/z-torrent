@@ -32,6 +32,7 @@ pub enum Kind {
 pub struct File {
     torrent: Torrent,
     index: usize,
+    offset: usize,
     size: usize,
     mime: &'static str,
     name: String,
@@ -108,6 +109,7 @@ pub fn catalog(client: &Client, page: usize, kind: Kind) -> (Vec<File>, bool) {
                 art,
                 torrent: torrent.clone(),
                 index,
+                offset: f.offset,
                 size: f.length,
                 mime,
                 name,
@@ -327,9 +329,20 @@ impl Player {
                 .playback(file.index)
                 .map_err(|_| StatusCode::GONE)?;
             Body::from_stream(async_stream::stream! {
-                let mut offset=span.start;
-                while offset<span.end{
-                    let read=reader.read(offset as u64,(span.end-offset).min(128*1024),rate.load(Ordering::Relaxed));
+                let mut offset = span.start;
+                while offset < span.end {
+                    // Keep Ogg reads within a 32 KiB block even after an unaligned seek.
+                    let chunk = if file.mime == "audio/ogg" {
+                        const BLOCK: usize = 32 << 10;
+                        BLOCK - (file.offset + offset) % BLOCK
+                    } else {
+                        128 << 10
+                    };
+                    let read = reader.read(
+                        offset as u64,
+                        (span.end - offset).min(chunk),
+                        rate.load(Ordering::Relaxed),
+                    );
                     let result=tokio::select!{
                         biased;
                         _=cancel.changed()=>break,

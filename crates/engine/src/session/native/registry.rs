@@ -1,5 +1,7 @@
 use super::*;
 
+pub(super) const DEFAULT_PIECE_LENGTH: u32 = 256 << 10;
+
 impl Native {
     pub(super) fn save(&self, t: &Torrent, new: bool) -> Result<()> {
         if self.state.is_none() {
@@ -414,7 +416,7 @@ impl Native {
                 let urls = trackers.unwrap_or_default();
                 let is_feed = feed.is_some();
                 let raw = tokio::task::spawn_blocking(move || {
-                    let piece = piece_length.unwrap_or(256 << 10) as usize;
+                    let piece = piece_length.unwrap_or(DEFAULT_PIECE_LENGTH) as usize;
                     if let Some(options) = feed {
                         ensure!(
                             matches!(version, None | Some(Version::V1)),

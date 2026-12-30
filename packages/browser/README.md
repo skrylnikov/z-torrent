@@ -111,6 +111,18 @@ client.add(magnetUri, (torrent) => {
 })
 ```
 
+When the media bitrate is known, pass `playbackBps` in **bytes per second**
+as the second argument to `client.add`. For example, 6 Mbit/s corresponds to
+`{ playbackBps: 750000 }`. This sets the playback windows and adjusts the
+number of outstanding peer requests while a stream is active. Add
+`deselect: true` for playback without a background download of the whole torrent.
+
+For `<audio>` range requests to `.ogg`, `.oga` and `.opus` files, the browser
+adapter reads the first two pieces on demand. This limits wasted transfers
+when the decoder checks the end of the file or jumps during a seek. The
+third sequential read restores the normal prefetch window. Cached pieces
+and the final piece of the requested range are available without a probe delay.
+
 ## Scripts
 
 - `pnpm run build` — bundler entry (`index.js`), standalone (`z-torrent.min.js`), service worker (`sw.min.js`), Vite plugin (`vite-plugin.js`)

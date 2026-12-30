@@ -27,6 +27,10 @@ pub(super) struct Config {
     pub(super) ut_pex: Option<bool>,
     pub(super) tcp_encryption: Option<Encryption>,
     pub(super) utp: Option<bool>,
+    #[serde(default)]
+    pub(super) utp_fast_start: bool,
+    #[serde(default)]
+    pub(super) utp_hybrid: bool,
     pub(super) webrtc: Option<bool>,
     #[cfg(feature = "webrtc")]
     pub(super) rtc_port_range: Option<[u16; 2]>,

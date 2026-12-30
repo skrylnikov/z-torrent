@@ -4579,28 +4579,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "librqbit-utp"
-version = "0.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4f3bfdc73944bc76cab24d5690a98816770040a654c449edf5ff2b9ba22626aa"
-dependencies = [
- "bitvec",
- "dontfrag",
- "lazy_static",
- "libc",
- "librqbit-dualstack-sockets",
- "parking_lot",
- "rand 0.9.5",
- "ringbuf",
- "rustc-hash 2.1.5",
- "socket2",
- "thiserror 2.0.24",
- "tokio",
- "tokio-util",
- "tracing",
-]
-
-[[package]]
 name = "libsqlite3-sys"
 version = "0.35.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4846,6 +4824,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
 dependencies = [
  "autocfg",
+]
+
+[[package]]
+name = "metrics"
+version = "0.24.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "89550ee9f79e88fef3119de263694973a8adb26c21d75322164fb8c493039fe2"
+dependencies = [
+ "portable-atomic",
+ "rapidhash",
 ]
 
 [[package]]
@@ -6432,6 +6420,15 @@ name = "rangemap"
 version = "1.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29c02dfcabcb2d496f41c9cdf9d5a33e115455225c68012e1a98f589e04dbffd"
+
+[[package]]
+name = "rapidhash"
+version = "4.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5da7e78a036ce858e8d55b7e7dc8ba3a88b78350fd2155d3591bbd966b58589e"
+dependencies = [
+ "rustversion",
+]
 
 [[package]]
 name = "rav1e"
@@ -10133,7 +10130,7 @@ dependencies = [
 
 [[package]]
 name = "z-torrent-desktop"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "axum",
  "block2 0.6.2",
@@ -10191,7 +10188,7 @@ dependencies = [
 
 [[package]]
 name = "z-torrent-server"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -10207,6 +10204,29 @@ dependencies = [
  "ztorrent-app-core",
  "ztorrent-extension-manager",
  "ztorrent-rust",
+]
+
+[[package]]
+name = "z-torrent-utp"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bitvec",
+ "dontfrag",
+ "futures",
+ "lazy_static",
+ "libc",
+ "librqbit-dualstack-sockets",
+ "metrics",
+ "parking_lot",
+ "rand 0.9.5",
+ "ringbuf",
+ "rustc-hash 2.1.5",
+ "socket2",
+ "thiserror 2.0.24",
+ "tokio",
+ "tokio-util",
+ "tracing",
 ]
 
 [[package]]
@@ -10714,7 +10734,7 @@ dependencies = [
 
 [[package]]
 name = "ztorrent-rust"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "aws-lc-sys",
@@ -10734,7 +10754,6 @@ dependencies = [
  "librqbit-dualstack-sockets",
  "librqbit-lsd",
  "librqbit-upnp",
- "librqbit-utp",
  "mime_guess",
  "parking_lot",
  "pem",
@@ -10760,6 +10779,7 @@ dependencies = [
  "windows-sys 0.61.2",
  "x509-parser",
  "z-torrent-dht",
+ "z-torrent-utp",
  "zeroize",
 ]
 

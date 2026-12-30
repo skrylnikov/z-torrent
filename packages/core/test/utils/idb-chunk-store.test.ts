@@ -7,6 +7,7 @@ import { IDBChunkStore } from '../../src/utils/idb-chunk-store'
 test('uses per-torrent db name when torrent.infoHash is set', async () => {
   const originalIndexedDB = globalThis.indexedDB
   let openedName = ''
+  let firstKey: number | null = null
 
   globalThis.indexedDB = {
     open(name: string) {
@@ -26,6 +27,14 @@ test('uses per-torrent db name when torrent.infoHash is set', async () => {
           return {
             objectStore() {
               return {
+                openKeyCursor() {
+                  const r = {
+                    result: firstKey === null ? null : { key: firstKey },
+                    onsuccess: null as (() => void) | null,
+                  }
+                  queueMicrotask(() => r.onsuccess?.())
+                  return r
+                },
                 get() {
                   const r = {
                     onsuccess: null as ((this: IDBRequest, ev: Event) => void) | null,
@@ -59,6 +68,9 @@ test('uses per-torrent db name when torrent.infoHash is set', async () => {
     const store = new IDBChunkStore(1024, {
       torrent: { infoHash: 'abc123deadbeef' },
     })
+    expect(await store.hasStoredChunks()).toBe(false)
+    firstKey = 0
+    expect(await store.hasStoredChunks()).toBe(true)
     await new Promise<void>((resolve, reject) => {
       store.get(0, (err) => {
         if (err && err.message.includes('not found')) resolve()

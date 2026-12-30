@@ -1,5 +1,11 @@
 # @z-torrent/core
 
+## 0.6.0
+
+### Minor Changes
+
+- Batch v2 hash requests, streamline IndexedDB startup and adapt block requests to playback.
+
 ## 0.5.0
 
 ### Minor Changes

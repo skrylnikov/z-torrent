@@ -5,6 +5,8 @@ import type { ZTManifest } from './manifest/index.js'
 
 /** Chunk storage abstraction — read/write piece data */
 export interface ChunkStore {
+  /** Return false only when there are no stored pieces to verify at startup. */
+  hasStoredChunks?(): Promise<boolean>
   /** Prepare files that have no pieces before the torrent becomes ready. */
   prepareEmptyFiles?(): Promise<void>
   /** Whether a local copy can populate this piece without replacing existing bytes. */

@@ -1485,28 +1485,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "librqbit-utp"
-version = "0.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4f3bfdc73944bc76cab24d5690a98816770040a654c449edf5ff2b9ba22626aa"
-dependencies = [
- "bitvec",
- "dontfrag",
- "lazy_static",
- "libc",
- "librqbit-dualstack-sockets",
- "parking_lot",
- "rand 0.9.5",
- "ringbuf",
- "rustc-hash",
- "socket2",
- "thiserror",
- "tokio",
- "tokio-util",
- "tracing",
-]
-
-[[package]]
 name = "libsqlite3-sys"
 version = "0.35.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3638,6 +3616,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "z-torrent-utp"
+version = "0.1.0"
+dependencies = [
+ "bitvec",
+ "dontfrag",
+ "libc",
+ "librqbit-dualstack-sockets",
+ "parking_lot",
+ "rand 0.9.5",
+ "ringbuf",
+ "rustc-hash",
+ "socket2",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
 name = "zerocopy"
 version = "0.8.66"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3725,7 +3722,7 @@ checksum = "b8848ee67ecc8aedbaf3e4122217aff892639231befc6a1b58d29fff4c2cabaa"
 
 [[package]]
 name = "ztorrent-rust"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "aws-lc-sys",
@@ -3745,7 +3742,6 @@ dependencies = [
  "librqbit-dualstack-sockets",
  "librqbit-lsd",
  "librqbit-upnp",
- "librqbit-utp",
  "memmap2",
  "mime_guess",
  "nix 0.30.1",
@@ -3773,5 +3769,6 @@ dependencies = [
  "windows-sys 0.61.2",
  "x509-parser",
  "z-torrent-dht",
+ "z-torrent-utp",
  "zeroize",
 ]

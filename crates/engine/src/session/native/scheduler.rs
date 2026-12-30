@@ -407,18 +407,25 @@ impl Picker {
         let urgent = urgent
             .or(fresh)
             .or_else(|| self.ahead.near().and_then(|mut r| r.find(eligible)))
-            .or_else(|| self.priority.iter().find_map(|s| s.range().find(eligible)))
-            .or_else(|| self.ahead.distant().and_then(|mut r| r.find(eligible)));
-        let i = urgent.or_else(|| {
+            .or_else(|| self.priority.iter().find_map(|s| s.range().find(eligible)));
+        let preferred = urgent.or_else(|| self.ahead.distant().and_then(|mut r| r.find(eligible)));
+        let i = preferred.or_else(|| {
             self.background(wanted.len(), matches!(addr, Endpoint::Web(_)), |i| {
                 free(i) && !self.flights.contains_key(&i)
             })
         })?;
-        if urgent.is_none() {
+        let now = Instant::now();
+        if urgent.is_none()
+            && self.reads.is_empty()
+            && let Some(at) = self.ahead.prefetch_retry(verified, now)
+        {
+            *retry = Some(retry.map_or(at, |prev| at.min(prev)));
+            return None;
+        }
+        if preferred.is_none() {
             self.cursor = (i + 1) % wanted.len();
         }
         self.take(i);
-        let now = Instant::now();
         self.flights.insert(
             i,
             Flight {
@@ -524,6 +531,11 @@ impl Default for Window {
 }
 
 impl Window {
+    // Leave room for an Ogg duration probe before queuing the rest of the track.
+    pub fn start_small(&mut self) {
+        self.target = 4;
+    }
+
     pub fn delivery(&self, pending: usize) -> Delivery {
         // The first reply already includes one block. Estimate remaining
         // serialization from the same active samples used to size the window.

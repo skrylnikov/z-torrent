@@ -13,6 +13,7 @@ export type Settings = {
   catalog_mib: number
   pex: boolean
   utp: boolean
+  utp_fast_start: boolean
   webrtc: boolean
   auto_forward: boolean
   trackers: boolean
@@ -46,6 +47,7 @@ export function Preferences({
     trackers: tr('Трекеры', 'Trackers'),
     webrtc: tr('WebTorrent через трекеры WS/WSS', 'WebTorrent via WS/WSS trackers'),
     utp: tr('µTP в дополнение к TCP', 'µTP alongside TCP'),
+    utp_fast_start: tr('Быстрый старт µTP', 'µTP fast start'),
     web_seeds: tr('Загрузка с веб-сидов', 'Download from web seeds'),
   }
   const [p, set] = useState(config.prefs)
@@ -216,6 +218,7 @@ export function Preferences({
             {switches[k]}
             <Switch
               aria-label={switches[k]}
+              disabled={k === 'utp_fast_start' && !p.utp}
               checked={p[k]}
               onChange={() => set({ ...p, [k]: !p[k] })}
             />

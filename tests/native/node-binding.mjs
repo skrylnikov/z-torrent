@@ -11,10 +11,11 @@ const local = { dht: false, tracker: false, lsd: false, utp: false, natUpnp: fal
 const wait = (obj, event) => once(obj, event, { signal: AbortSignal.timeout(8000) })
 const close = (client) => new Promise((resolve) => client.destroy(resolve))
 
-async function transfer(from, to, protocolVersion, magnet = false) {
+async function transfer(from, to, protocolVersion, magnet = false, utp = false) {
   const root = await mkdtemp(join(tmpdir(), 'zt-binding-'))
-  const source = createClient({ ...local, engine: from })
-  const target = createClient({ ...local, engine: to, native: { root } })
+  const native = utp ? { tcp: false, utp_fast_start: true, utp_hybrid: from === 'rust' } : {}
+  const source = createClient({ ...local, engine: from, utp, native })
+  const target = createClient({ ...local, engine: to, utp, native: { ...native, root } })
   try {
     assert.equal(source.engine, from)
     const data = randomBytes(32768 * 10 + 13)
@@ -42,11 +43,22 @@ async function transfer(from, to, protocolVersion, magnet = false) {
     const parts = []
     for await (const chunk of file.stream({ start: 8, end: 17 })) parts.push(chunk)
     assert.deepEqual(Buffer.concat(parts), data.subarray(8, 18))
+    // Keep the Rust peer online until utp-native has finished its FIN exchange.
+    if (utp && from === 'js') await close(source)
     await new Promise((resolve, reject) => target.remove(copy.infoHash, resolve).catch(reject))
     assert.equal(await target.get(copy.infoHash), null)
-    console.log(from, 'to', to, protocolVersion, magnet ? 'magnet' : 'metainfo', 'passed')
+    console.log(
+      from,
+      'to',
+      to,
+      protocolVersion,
+      utp ? 'µTP' : 'TCP',
+      magnet ? 'magnet' : 'metainfo',
+      'passed'
+    )
   } finally {
-    await Promise.all([close(source), close(target)])
+    if (!target.destroyed) await close(target)
+    if (!source.destroyed) await close(source)
     await rm(root, { recursive: true, force: true })
   }
 }
@@ -105,7 +117,8 @@ async function nativeEntry() {
   const client = native.createClient({
     ...local,
     dht: true,
-    native: { dht_read_only: true, bootstrap: [], super_seed: true },
+    utp: true,
+    native: { dht_read_only: true, bootstrap: [], super_seed: true, utp_fast_start: true },
   })
   try {
     assert.equal(client.engine, 'rust')
@@ -174,6 +187,10 @@ await nativeEntry()
 const js = createClient(local)
 assert.ok(js instanceof ZTorrent)
 await close(js)
+if (ZTorrent.UTP_SUPPORT) {
+  await transfer('js', 'rust', 'v1', false, true)
+  await transfer('rust', 'js', 'v1', false, true)
+}
 for (const version of ['v1', 'v2', 'hybrid']) {
   for (const [from, to] of [
     ['rust', 'rust'],

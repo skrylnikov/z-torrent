@@ -1,5 +1,11 @@
 ## [2.8.5](https://github.com/webtorrent/webtorrent/compare/v2.8.4...v2.8.5) (2025-11-30)
 
+## 0.6.0
+
+### Minor Changes
+
+- Expose optional fast start and hybrid µTP on the Rust engine. Use @z-torrent/native 0.6.0 for the new options.
+
 ## 0.5.0
 
 ### Minor Changes

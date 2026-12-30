@@ -1,4 +1,4 @@
-"""Local TCP peer for the Vitest interoperability suite."""
+"""Local TCP or µTP peer for the interoperability suite."""
 
 import json
 import sys
@@ -22,6 +22,7 @@ def wait_for_seed(handle: lt.torrent_handle) -> None:
 
 def main() -> None:
     action, directory, arg, *rest = sys.argv[1:]
+    utp = "utp" in rest
     policy = lt.enc_policy.forced if "encrypted" in rest else lt.enc_policy.disabled
     session = lt.session({
         "listen_interfaces": "127.0.0.1:0",
@@ -29,8 +30,10 @@ def main() -> None:
         "enable_lsd": False,
         "enable_upnp": False,
         "enable_natpmp": False,
-        "enable_incoming_utp": False,
-        "enable_outgoing_utp": False,
+        "enable_incoming_utp": utp,
+        "enable_outgoing_utp": utp,
+        "enable_incoming_tcp": not utp,
+        "enable_outgoing_tcp": not utp,
         "out_enc_policy": int(policy),
         "in_enc_policy": int(policy),
     })

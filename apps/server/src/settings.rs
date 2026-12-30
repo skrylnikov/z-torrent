@@ -11,6 +11,8 @@ pub struct Settings {
     pub catalog_mib: u32,
     pub trackers: bool,
     pub utp: bool,
+    #[serde(default)]
+    pub utp_fast_start: bool,
     #[serde(default = "webrtc_default")]
     pub webrtc: bool,
     pub pex: bool,
@@ -32,6 +34,7 @@ impl Default for Settings {
             catalog_mib: 0,
             trackers: true,
             utp: true,
+            utp_fast_start: false,
             webrtc: webrtc_default(),
             pex: true,
             web_seeds: false,

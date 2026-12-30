@@ -155,6 +155,20 @@ impl ClientBuilder {
         self
     }
 
+    /// Shorten initial ACK delays and fill the send window before probing the MTU.
+    /// Off by default. Requires uTP to have an effect.
+    pub fn utp_fast_start(mut self, enabled: bool) -> Self {
+        self.0.utp_fast_start = enabled;
+        self
+    }
+
+    /// Allow the local uTP sender to switch from CUBIC to BBR after 64 KiB
+    /// on loss or sustained RTT inflation. Experimental and off by default.
+    pub fn utp_hybrid(mut self, enabled: bool) -> Self {
+        self.0.utp_hybrid = enabled;
+        self
+    }
+
     /// Enable uTP alongside TCP.
     pub fn utp(mut self, enabled: bool) -> Self {
         self.0.utp = Some(enabled);
@@ -563,12 +577,31 @@ impl Client {
         version: Version,
         trackers: Vec<String>,
     ) -> Result<Torrent> {
+        self.seed_with_piece_length(
+            path,
+            version,
+            trackers,
+            super::registry::DEFAULT_PIECE_LENGTH,
+        )
+        .await
+    }
+
+    /// Create a torrent with a power-of-two piece length from 16 KiB to 16 MiB.
+    /// Smaller pieces can shorten the wait for the first verified audio bytes.
+    /// Changing the piece length changes the torrent identity.
+    pub async fn seed_with_piece_length(
+        &self,
+        path: impl Into<PathBuf>,
+        version: Version,
+        trackers: Vec<String>,
+        piece_length: u32,
+    ) -> Result<Torrent> {
         let cmd = Command::Seed {
             feed: None,
             path: path.into(),
             version: Some(version),
             trackers: Some(trackers),
-            piece_length: None,
+            piece_length: Some(piece_length),
             url_list: None,
         };
         Ok(self.handle(self.0.register(cmd, &[], Vec::new(), None).await?.id))
@@ -1698,6 +1731,29 @@ async fn statistics_during_checkpoint() -> Result<()> {
 
 #[cfg(test)]
 #[tokio::test]
+async fn audio_seed_piece_length() -> Result<()> {
+    let root = std::env::temp_dir().join(format!("zt-audio-{:032x}", rand::random::<u128>()));
+    let client = Client::builder()
+        .listen(([127, 0, 0, 1], 0).into())
+        .download_dir(root.clone())
+        .trackers(false)
+        .dht(false)
+        .build()
+        .await?;
+    std::fs::write(root.join("track.opus"), vec![1; 300_000])?;
+    let seed = client
+        .seed_with_piece_length("track.opus", Version::V2, vec![], 64 << 10)
+        .await?;
+    seed.wait().await?;
+    assert_eq!(seed.info()?.piece_size, 64 << 10);
+    drop(seed);
+    client.shutdown().await?;
+    std::fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[cfg(test)]
+#[tokio::test]
 async fn playback_follows_seeks_and_only_releases_its_own_window() -> Result<()> {
     use std::{fs, time::Duration};
 
@@ -1828,6 +1884,26 @@ async fn network_restart_resumes_active_transfer_and_preserves_pause() -> Result
     sink.shutdown().await?;
     source.shutdown().await?;
     fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn utp_tuning_is_opt_in_for_both_apis() -> Result<()> {
+    let defaults: Config = serde_json::from_str(r#"{"root":"."}"#)?;
+    assert!(!defaults.utp_fast_start);
+    assert!(!defaults.utp_hybrid);
+    let hybrid: Config = serde_json::from_str(r#"{"root":".","utp_hybrid":true}"#)?;
+    assert!(hybrid.utp_hybrid && !hybrid.utp_fast_start);
+    let hybrid = Client::builder().utp_hybrid(true);
+    assert!(hybrid.0.utp_hybrid && !hybrid.0.utp_fast_start);
+    assert_eq!(hybrid.0.utp, None);
+    assert!(!Client::builder().utp(true).0.utp_fast_start);
+    let enabled: Config = serde_json::from_str(r#"{"root":".","utp_fast_start":true}"#)?;
+    assert!(enabled.utp_fast_start);
+    let builder = Client::builder().utp_fast_start(true);
+    assert!(builder.0.utp_fast_start && !builder.0.utp_hybrid);
+    assert_eq!(builder.0.utp, None);
     Ok(())
 }
 

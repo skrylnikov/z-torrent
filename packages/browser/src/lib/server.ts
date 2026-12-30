@@ -72,7 +72,8 @@ export class BrowserServer extends ServerBase {
     req: Request,
     range: { start: number; end: number } | null
   ): AsyncIterable<Uint8Array> {
-    const opts = range ? { start: range.start, end: range.end } : undefined
+    const probe = req.destination === 'audio' && /\.(?:ogg|oga|opus)$/i.test(file.name)
+    const opts = range ? { ...range, probe } : undefined
     return file[Symbol.asyncIterator](opts) as AsyncIterable<Uint8Array>
   }
 
@@ -108,8 +109,9 @@ export class BrowserServer extends ServerBase {
           } catch (err: unknown) {
             debug('file stream error: %O', err)
           }
+          if (!port.onmessage) return
           port.postMessage(chunk)
-          if (!chunk) cleanup()
+          if (!chunk) return cleanup()
           if (!this.workerKeepAliveInterval) {
             this.workerKeepAliveInterval = setInterval(() => {
               void fetch(`${this.pathname}/keepalive/`)

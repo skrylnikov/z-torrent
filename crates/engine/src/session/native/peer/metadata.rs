@@ -16,30 +16,43 @@ async fn fetch_layers(
             continue;
         }
         let count = f.length.div_ceil(tree.piece);
+        const BATCH: usize = 8 * 512;
         let mut data = Vec::new();
-        for index in (0..count).step_by(512) {
-            let len = (count - index).clamp(2, 512).next_power_of_two();
-            let mut request = Vec::with_capacity(53);
-            request.put_u32(49);
-            request.push(21);
-            request.extend_from_slice(hash);
-            request.put_u32((tree.piece / BLOCK).ilog2());
-            request.put_u32(index as u32);
-            request.put_u32(len as u32);
-            request.put_u32(0);
-            let expected: [u8; 48] = request[5..].try_into().unwrap();
-            socket.send_in_place(&mut request).await?;
-            loop {
+        for start in (0..count).step_by(BATCH) {
+            let end = (start + BATCH).min(count);
+            let mut requests = Vec::new();
+            let mut pending = Vec::new();
+            for index in (start..end).step_by(512) {
+                let len = (count - index).clamp(2, 512).next_power_of_two();
+                requests.put_u32(49);
+                requests.push(21);
+                let offset = requests.len();
+                requests.extend_from_slice(hash);
+                requests.put_u32((tree.piece / BLOCK).ilog2());
+                requests.put_u32(index as u32);
+                requests.put_u32(len as u32);
+                requests.put_u32(0);
+                let header: [u8; 48] = requests[offset..].try_into().unwrap();
+                pending.push((header, index, len));
+            }
+            socket.send_in_place(&mut requests).await?;
+            data.resize(end * 32, 0);
+            while !pending.is_empty() {
                 let msg = next(socket, input, 512 << 10, 64 << 10).await?;
                 if !matches!(msg.first(), Some(22 | 23)) {
                     continue;
                 }
+                let slot = pending
+                    .iter()
+                    .position(|(header, _, _)| msg.get(1..49) == Some(header.as_slice()))
+                    .context("unexpected hash response")?;
+                let (_, index, len) = pending.swap_remove(slot);
                 ensure!(
-                    msg[0] == 22 && msg.len() == 49 + len * 32 && msg[1..49] == expected,
+                    msg[0] == 22 && msg.len() == 49 + len * 32,
                     "invalid or rejected hash response"
                 );
-                data.extend_from_slice(&msg[49..49 + 32 * len.min(count - index)]);
-                break;
+                let size = 32 * len.min(count - index);
+                data[index * 32..index * 32 + size].copy_from_slice(&msg[49..49 + size]);
             }
         }
         layers.insert(*hash, data);
@@ -131,5 +144,48 @@ pub(in crate::session::native) async fn fetch_metadata(
             }
             _ => (),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    impl network::Socket for tokio::io::DuplexStream {
+        fn transport(&self) -> &'static str {
+            "test"
+        }
+    }
+
+    #[tokio::test]
+    async fn layer_replies_can_arrive_in_reverse_order() {
+        // 512 complete pieces and a one-byte tail require two requests, the last with padding.
+        let info = b"d9:file treed1:xd0:d6:lengthi8388609e11:pieces root32:\
+                     aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaeee12:meta versioni2e12:piece lengthi16384ee";
+        let (io, mut peer) = tokio::io::duplex(32768);
+        let mut socket = Stream::plain(Box::new(io));
+        let mut input = BytesMut::new();
+        let reply = async {
+            let mut requests = [0; 2 * 53];
+            peer.read_exact(&mut requests).await.unwrap();
+            for frame in requests.as_chunks::<53>().0.iter().rev() {
+                let len = word(frame, 45) * 32;
+                peer.write_u32((49 + len) as u32).await.unwrap();
+                peer.write_u8(22).await.unwrap();
+                peer.write_all(&frame[5..]).await.unwrap();
+                let value = if word(frame, 41) == 0 { 1 } else { 2 };
+                peer.write_all(&vec![value; len]).await.unwrap();
+            }
+        };
+        let (layers, ()) = timeout(Duration::from_secs(2), async {
+            tokio::join!(fetch_layers(&mut socket, &mut input, info), reply)
+        })
+        .await
+        .unwrap();
+        let layers = layers.unwrap();
+        let layer = &layers[&[b'a'; 32]];
+        assert_eq!(layer[..512 * 32], [1; 512 * 32]);
+        assert_eq!(layer[512 * 32..], [2; 32]);
     }
 }

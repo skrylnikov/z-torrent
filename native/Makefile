@@ -44,7 +44,7 @@ dist/libztorrent_rust_rtc.$(EXT) dist/libztorrent_rust_native.$(EXT): dist/libzt
 
 dist/libztorrent_rust_storage.$(EXT): RUST_TARGET := ../crates/engine/target/storage
 dist/libztorrent_rust_storage.$(EXT): RUST_FEATURES := --features bench,webrtc
-RUST_SOURCES := ../crates/dht/Cargo.toml $(wildcard ../crates/dht/src/*.rs) $(wildcard ../crates/engine/src/*.rs ../crates/engine/src/session/*.rs ../crates/engine/src/session/native/*.rs ../crates/engine/src/session/native/*/*.rs)
+RUST_SOURCES := ../crates/utp/Cargo.toml $(wildcard ../crates/utp/src/*.rs ../crates/utp/src/*/*.rs ../crates/utp/src/congestion/bbr/*.rs) ../crates/dht/Cargo.toml $(wildcard ../crates/dht/src/*.rs) $(wildcard ../crates/engine/src/*.rs ../crates/engine/src/session/*.rs ../crates/engine/src/session/native/*.rs ../crates/engine/src/session/native/*/*.rs)
 $(RUST_LIBRARIES): $(RUST_SOURCES) ../crates/engine/Cargo.toml ../crates/engine/Cargo.lock Makefile
 	mkdir -p dist
 	cargo build --locked --release --manifest-path ../crates/engine/Cargo.toml --target-dir $(RUST_TARGET) $(RUST_FEATURES)

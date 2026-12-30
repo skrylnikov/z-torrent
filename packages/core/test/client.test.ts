@@ -57,6 +57,27 @@ test('ZTorrentCore constructs with platform', () => {
   client.destroy()
 })
 
+test.each([false, true])(
+  'startup checks existing pieces only when present (%s)',
+  async (present) => {
+    const client = new ZTorrentCore({ platform: minimalPlatform() })
+    const store = Object.assign(new MinimalChunkStore(16384, {}), {
+      hasStoredChunks: async (): Promise<boolean> => present,
+    })
+    const read = vi.spyOn(store, 'get')
+    try {
+      const torrent = client.add(torrentFixtures.leaves.torrent, { preloadedStore: store })
+      await new Promise<void>((resolve) => torrent.once('ready', resolve))
+      expect(torrent.pieces.length).toBeGreaterThan(0)
+      expect(read).toHaveBeenCalledTimes(present ? torrent.pieces.length : 0)
+      expect(torrent.bitfield!.isEmpty()).toBe(true)
+      expect(torrent.done).toBe(false)
+    } finally {
+      client.destroy()
+    }
+  }
+)
+
 test.each([
   [{}, true, true, false],
   [{ natUpnp: false }, false, true, false],

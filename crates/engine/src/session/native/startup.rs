@@ -156,9 +156,18 @@ impl Native {
             listeners.push(network::Listener::Tcp(socket));
         }
         let utp = if cfg.utp.unwrap_or(false) {
-            let socket = librqbit_utp::UtpSocketUdp::new_udp_with_opts(
+            let socket = z_torrent_utp::UtpSocketUdp::new_udp_with_opts(
                 listen,
-                librqbit_utp::SocketOpts {
+                z_torrent_utp::SocketOpts {
+                    fast_start: cfg.utp_fast_start,
+                    congestion: z_torrent_utp::CongestionConfig {
+                        kind: if cfg.utp_hybrid {
+                            z_torrent_utp::CongestionControllerKind::Hybrid
+                        } else {
+                            Default::default()
+                        },
+                        ..Default::default()
+                    },
                     cancellation_token: cancel.child_token(),
                     ..Default::default()
                 },

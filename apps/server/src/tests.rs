@@ -338,6 +338,7 @@ async fn file_discovers_seed_via_tracker() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn media_requests_do_not_wait_for_extension_manager() -> anyhow::Result<()> {
+    use axum::body::HttpBody;
     use extensions::manager::{media, panel};
     use tokio::time::timeout;
 
@@ -351,8 +352,11 @@ async fn media_requests_do_not_wait_for_extension_manager() -> anyhow::Result<()
             .build()
             .await?,
     );
-    fs::write(root.path().join("downloads/sample.mp3"), b"sample")?;
-    let seed = client.seed("sample.mp3").await?;
+    let data = b"sample".repeat(16000);
+    fs::write(root.path().join("downloads/sample.opus"), &data)?;
+    let seed = client
+        .seed_with_piece_length("sample.opus", ztorrent_rust::Version::V2, vec![], 32 << 10)
+        .await?;
     timeout(Duration::from_secs(5), seed.wait()).await??;
     let config = Arc::new(Config::new(
         &client,
@@ -383,6 +387,20 @@ async fn media_requests_do_not_wait_for_extension_manager() -> anyhow::Result<()
     let response = get(url).await??;
     assert_eq!(response.status(), 206);
     assert_eq!(to_bytes(response.into_body(), 3).await?.as_ref(), b"amp");
+    let request = Request::get(url)
+        .header("range", "bytes=1-")
+        .body(Body::empty())?;
+    let response = router.clone().oneshot(request).await?;
+    assert_eq!(response.status(), 206);
+    assert_eq!(response.headers()["content-type"], "audio/ogg");
+    let mut body = response.into_body();
+    let first = std::future::poll_fn(|cx| std::pin::Pin::new(&mut body).poll_frame(cx))
+        .await
+        .unwrap()?
+        .into_data()
+        .unwrap();
+    assert_eq!(first, &data[1..32768]);
+    assert_eq!(to_bytes(body, data.len()).await?, &data[32768..]);
     assert_eq!(get(&format!("{url}/cover")).await??.status(), 404);
     manager.shutdown().await;
     assert_eq!(get(url).await??.status(), 404);

@@ -6,12 +6,12 @@ use super::*;
 use announce::{TorrentStatsProvider, TrackerComms, TrackerCommsStats, TrackerCommsStatsState};
 use futures::FutureExt;
 use futures::stream::{self, BoxStream, FuturesUnordered};
-use librqbit_utp::{UtpSocketUdp, UtpStream};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
     net::TcpStream,
 };
 use url::Url;
+use z_torrent_utp::{UtpSocketUdp, UtpStream};
 
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
 pub(super) enum Endpoint {

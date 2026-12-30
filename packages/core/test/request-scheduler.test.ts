@@ -71,3 +71,29 @@ test('near ranges of every reader precede minute prefetch', () => {
   scheduler.schedule(peer, ranges, source)
   expect(requested).toEqual([80])
 })
+
+test('playback queue limits audio prefetch and fills the first video piece within reqq', () => {
+  const ranges = new Selections()
+  ranges.insert({ from: 0, to: 10, offset: 0, isStreamSelection: true })
+  const scheduler = new RequestScheduler(() => true)
+  const torrent = { ...source, pieceLength: 256 * 1024 }
+  function allowed(length: number, rate: number, speed = 0, reqq = 128): boolean {
+    return scheduler.schedule(
+      {
+        ...peer,
+        requests: { length },
+        downloadSpeed: () => speed,
+        peerExtendedHandshake: { reqq },
+      },
+      ranges,
+      torrent,
+      rate
+    )
+  }
+  expect(allowed(1, 20000, 40000)).toBe(true)
+  expect(allowed(2, 20000, 40000)).toBe(false)
+  expect(allowed(15, 6000000)).toBe(true)
+  expect(allowed(16, 6000000)).toBe(false)
+  expect(allowed(3, 6000000, 0, 3)).toBe(false)
+  expect(allowed(30, 750000, 1500000)).toBe(false)
+})

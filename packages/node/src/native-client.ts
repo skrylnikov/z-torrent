@@ -29,6 +29,9 @@ export interface NativeOptions {
   read_ahead_bytes?: number
   playback_bps?: number
   fast_resume?: boolean
+  utp_fast_start?: boolean
+  /** Experimental sender-side CUBIC to BBR transition. */
+  utp_hybrid?: boolean
   webrtc?: boolean
   ice_servers?: string[]
   http_listen?: string

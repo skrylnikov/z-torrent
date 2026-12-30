@@ -1,0 +1,370 @@
+{
+  "bytes": 536870929,
+  "piece": 262144,
+  "samples": {
+    "node-rust": [
+      {
+        "elapsed": 0.39640677399999996,
+        "upload_cpu": 0.341387,
+        "download_cpu": 0.792827,
+        "seed_peak_rss_bytes": 88756224,
+        "receiver_peak_rss_bytes": 77783040,
+        "seed_setup": 0.2996804980000001,
+        "seed_setup_cpu": 0.300847,
+        "block_in": 3192,
+        "block_out": 0
+      },
+      {
+        "elapsed": 0.392805124,
+        "upload_cpu": 0.336932,
+        "download_cpu": 0.77211,
+        "seed_peak_rss_bytes": 87855104,
+        "receiver_peak_rss_bytes": 79065088,
+        "seed_setup": 0.30510524299999997,
+        "seed_setup_cpu": 0.306352,
+        "block_in": 0,
+        "block_out": 0
+      },
+      {
+        "elapsed": 0.39151115500000006,
+        "upload_cpu": 0.349911,
+        "download_cpu": 0.777055,
+        "seed_peak_rss_bytes": 83161088,
+        "receiver_peak_rss_bytes": 77873152,
+        "seed_setup": 0.30060134400000005,
+        "seed_setup_cpu": 0.302032,
+        "block_in": 0,
+        "block_out": 0
+      },
+      {
+        "elapsed": 0.400049459,
+        "upload_cpu": 0.342395,
+        "download_cpu": 0.785451,
+        "seed_peak_rss_bytes": 88924160,
+        "receiver_peak_rss_bytes": 79691776,
+        "seed_setup": 0.297750502,
+        "seed_setup_cpu": 0.29886,
+        "block_in": 0,
+        "block_out": 0
+      },
+      {
+        "elapsed": 0.41717170400000003,
+        "upload_cpu": 0.367131,
+        "download_cpu": 0.806223,
+        "seed_peak_rss_bytes": 89321472,
+        "receiver_peak_rss_bytes": 79134720,
+        "seed_setup": 0.305524103,
+        "seed_setup_cpu": 0.307041,
+        "block_in": 0,
+        "block_out": 0
+      }
+    ],
+    "rasterbar": [
+      {
+        "elapsed": 1.5657325680367649,
+        "upload_cpu": 0.887609336,
+        "download_cpu": 1.859260484,
+        "seed_peak_rss_bytes": 568471552,
+        "receiver_peak_rss_bytes": 622891008,
+        "seed_setup": 0.446353652048856,
+        "seed_setup_cpu": 0.502714714,
+        "connected": 0.4992570079630241,
+        "first_payload": 0.5005780579522252,
+        "block_in": 408,
+        "block_out": 0
+      },
+      {
+        "elapsed": 1.5801789369434118,
+        "upload_cpu": 0.961209358,
+        "download_cpu": 1.883906405,
+        "seed_peak_rss_bytes": 568381440,
+        "receiver_peak_rss_bytes": 608444416,
+        "seed_setup": 0.4275854810839519,
+        "seed_setup_cpu": 0.4768873290000001,
+        "connected": 0.4992610749322921,
+        "first_payload": 0.5004001669585705,
+        "block_in": 176,
+        "block_out": 0
+      },
+      {
+        "elapsed": 1.542283026035875,
+        "upload_cpu": 0.9576927000000001,
+        "download_cpu": 1.844484367,
+        "seed_peak_rss_bytes": 568463360,
+        "receiver_peak_rss_bytes": 587554816,
+        "seed_setup": 0.42002874601166695,
+        "seed_setup_cpu": 0.47144597000000005,
+        "connected": 0.5002748230472207,
+        "first_payload": 0.5002786399563774,
+        "block_in": 0,
+        "block_out": 0
+      },
+      {
+        "elapsed": 1.5078712550457567,
+        "upload_cpu": 0.8159287320000002,
+        "download_cpu": 1.707973889,
+        "seed_peak_rss_bytes": 568807424,
+        "receiver_peak_rss_bytes": 593498112,
+        "seed_setup": 0.42703888309188187,
+        "seed_setup_cpu": 0.47876987699999995,
+        "connected": 0.4993925190065056,
+        "first_payload": 0.5005074160872027,
+        "block_in": 0,
+        "block_out": 0
+      },
+      {
+        "elapsed": 1.5404169299872592,
+        "upload_cpu": 0.9769567290000001,
+        "download_cpu": 1.869110872,
+        "seed_peak_rss_bytes": 568709120,
+        "receiver_peak_rss_bytes": 607129600,
+        "seed_setup": 0.4348006030777469,
+        "seed_setup_cpu": 0.48699603599999997,
+        "connected": 0.5004894339945167,
+        "first_payload": 0.5004930400755256,
+        "block_in": 0,
+        "block_out": 0
+      }
+    ],
+    "rasterbar-tuned": [
+      {
+        "elapsed": 0.7915807410608977,
+        "upload_cpu": 0.5779378239999999,
+        "download_cpu": 1.509308175,
+        "seed_peak_rss_bytes": 569155584,
+        "receiver_peak_rss_bytes": 632778752,
+        "seed_setup": 0.4346583769656718,
+        "seed_setup_cpu": 0.484792265,
+        "connected": 0.09991366404574364,
+        "first_payload": 0.10107288300059736,
+        "block_in": 0,
+        "block_out": 0
+      },
+      {
+        "elapsed": 0.7620466860244051,
+        "upload_cpu": 0.576352751,
+        "download_cpu": 1.458545141,
+        "seed_peak_rss_bytes": 569069568,
+        "receiver_peak_rss_bytes": 606834688,
+        "seed_setup": 0.43098317994736135,
+        "seed_setup_cpu": 0.48299760099999994,
+        "connected": 0.09928382001817226,
+        "first_payload": 0.10164682101458311,
+        "block_in": 0,
+        "block_out": 0
+      },
+      {
+        "elapsed": 0.7794029969954863,
+        "upload_cpu": 0.5946559739999999,
+        "download_cpu": 1.477081522,
+        "seed_peak_rss_bytes": 569098240,
+        "receiver_peak_rss_bytes": 602525696,
+        "seed_setup": 0.4264910129131749,
+        "seed_setup_cpu": 0.47704440099999995,
+        "connected": 0.09918535698670894,
+        "first_payload": 0.10037361108697951,
+        "block_in": 0,
+        "block_out": 0
+      },
+      {
+        "elapsed": 0.8075686920201406,
+        "upload_cpu": 0.6263447510000001,
+        "download_cpu": 1.5900444550000001,
+        "seed_peak_rss_bytes": 569024512,
+        "receiver_peak_rss_bytes": 613560320,
+        "seed_setup": 0.4392767599783838,
+        "seed_setup_cpu": 0.50202239,
+        "connected": 0.0995915129315108,
+        "first_payload": 0.10083399701397866,
+        "block_in": 0,
+        "block_out": 0
+      },
+      {
+        "elapsed": 0.8367220980580896,
+        "upload_cpu": 0.632620862,
+        "download_cpu": 1.635709085,
+        "seed_peak_rss_bytes": 568909824,
+        "receiver_peak_rss_bytes": 612143104,
+        "seed_setup": 0.4408701369538903,
+        "seed_setup_cpu": 0.495644606,
+        "connected": 0.09917154104914516,
+        "first_payload": 0.10051216802094132,
+        "block_in": 0,
+        "block_out": 0
+      }
+    ],
+    "node": [
+      {
+        "elapsed": 1.4035195450000002,
+        "upload_cpu": 1.466601,
+        "download_cpu": 2.37108,
+        "seed_peak_rss_bytes": 165830656,
+        "receiver_peak_rss_bytes": 148856832,
+        "seed_setup": 0.44240202,
+        "seed_setup_cpu": 0.741558,
+        "block_in": 2608,
+        "block_out": 0
+      },
+      {
+        "elapsed": 2.929458394,
+        "upload_cpu": 1.584692,
+        "download_cpu": 2.664081,
+        "seed_peak_rss_bytes": 167288832,
+        "receiver_peak_rss_bytes": 153894912,
+        "seed_setup": 0.419313493,
+        "seed_setup_cpu": 0.716943,
+        "block_in": 768,
+        "block_out": 0
+      },
+      {
+        "elapsed": 1.2819532989999998,
+        "upload_cpu": 1.285448,
+        "download_cpu": 2.135523,
+        "seed_peak_rss_bytes": 166023168,
+        "receiver_peak_rss_bytes": 153915392,
+        "seed_setup": 0.43954021,
+        "seed_setup_cpu": 0.743093,
+        "block_in": 0,
+        "block_out": 0
+      },
+      {
+        "elapsed": 1.370545133,
+        "upload_cpu": 1.326585,
+        "download_cpu": 2.35359,
+        "seed_peak_rss_bytes": 169091072,
+        "receiver_peak_rss_bytes": 155357184,
+        "seed_setup": 0.46119729200000004,
+        "seed_setup_cpu": 0.775649,
+        "block_in": 0,
+        "block_out": 0
+      },
+      {
+        "elapsed": 1.433586763,
+        "upload_cpu": 1.493185,
+        "download_cpu": 2.445664,
+        "seed_peak_rss_bytes": 169201664,
+        "receiver_peak_rss_bytes": 170217472,
+        "seed_setup": 0.45497142500000004,
+        "seed_setup_cpu": 0.768952,
+        "block_in": 0,
+        "block_out": 0
+      }
+    ],
+    "webtorrent": [
+      {
+        "elapsed": 2.5947355940000003,
+        "upload_cpu": 1.979596,
+        "download_cpu": 3.2817,
+        "seed_peak_rss_bytes": 453390336,
+        "receiver_peak_rss_bytes": 275103744,
+        "seed_setup": 0.573532544,
+        "seed_setup_cpu": 1.05412,
+        "block_in": 4368,
+        "block_out": 0
+      },
+      {
+        "elapsed": 2.442872613,
+        "upload_cpu": 1.894082,
+        "download_cpu": 3.126411,
+        "seed_peak_rss_bytes": 467144704,
+        "receiver_peak_rss_bytes": 263438336,
+        "seed_setup": 0.611349077,
+        "seed_setup_cpu": 1.138313,
+        "block_in": 232,
+        "block_out": 0
+      },
+      {
+        "elapsed": 2.523426704,
+        "upload_cpu": 1.855078,
+        "download_cpu": 3.208889,
+        "seed_peak_rss_bytes": 508542976,
+        "receiver_peak_rss_bytes": 240467968,
+        "seed_setup": 0.5821948499999999,
+        "seed_setup_cpu": 1.084151,
+        "block_in": 0,
+        "block_out": 0
+      },
+      {
+        "elapsed": 2.49532638,
+        "upload_cpu": 1.848891,
+        "download_cpu": 3.197356,
+        "seed_peak_rss_bytes": 494292992,
+        "receiver_peak_rss_bytes": 285327360,
+        "seed_setup": 0.550602621,
+        "seed_setup_cpu": 1.010634,
+        "block_in": 0,
+        "block_out": 0
+      },
+      {
+        "elapsed": 2.509558812,
+        "upload_cpu": 1.909387,
+        "download_cpu": 3.256138,
+        "seed_peak_rss_bytes": 400261120,
+        "receiver_peak_rss_bytes": 267902976,
+        "seed_setup": 0.555661374,
+        "seed_setup_cpu": 1.031755,
+        "block_in": 0,
+        "block_out": 0
+      }
+    ],
+    "rust-native": [
+      {
+        "elapsed": 0.41332414699718356,
+        "upload_cpu": 0.353833231,
+        "download_cpu": 0.8162138809999999,
+        "seed_peak_rss_bytes": 27779072,
+        "receiver_peak_rss_bytes": 25845760,
+        "seed_setup": 0.44462493096943945,
+        "seed_setup_cpu": 0.44477332599999997,
+        "block_in": 0,
+        "block_out": 0
+      },
+      {
+        "elapsed": 0.4116084109991789,
+        "upload_cpu": 0.36413845,
+        "download_cpu": 0.812982952,
+        "seed_peak_rss_bytes": 27762688,
+        "receiver_peak_rss_bytes": 25845760,
+        "seed_setup": 0.42875659407582134,
+        "seed_setup_cpu": 0.42729147900000003,
+        "block_in": 0,
+        "block_out": 0
+      },
+      {
+        "elapsed": 0.40035376604646444,
+        "upload_cpu": 0.34834418100000003,
+        "download_cpu": 0.8016432,
+        "seed_peak_rss_bytes": 27934720,
+        "receiver_peak_rss_bytes": 25845760,
+        "seed_setup": 0.4185805070446804,
+        "seed_setup_cpu": 0.41877007899999996,
+        "block_in": 0,
+        "block_out": 0
+      },
+      {
+        "elapsed": 0.3899827490095049,
+        "upload_cpu": 0.342175487,
+        "download_cpu": 0.776354293,
+        "seed_peak_rss_bytes": 27770880,
+        "receiver_peak_rss_bytes": 25845760,
+        "seed_setup": 0.4318092899629846,
+        "seed_setup_cpu": 0.43200425800000003,
+        "block_in": 0,
+        "block_out": 0
+      },
+      {
+        "elapsed": 0.39534359402023256,
+        "upload_cpu": 0.34989137400000003,
+        "download_cpu": 0.8048309459999999,
+        "seed_peak_rss_bytes": 27848704,
+        "receiver_peak_rss_bytes": 25845760,
+        "seed_setup": 0.43362335895653814,
+        "seed_setup_cpu": 0.43350184399999997,
+        "block_in": 0,
+        "block_out": 0
+      }
+    ]
+  },
+  "storage": "tmpfs",
+  "swap_out_pages": 0
+}

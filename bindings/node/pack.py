@@ -72,6 +72,9 @@ def build(out, expected):
         folder = Path(tmp)
         (folder / "package.json").write_text(json.dumps(meta, indent=2) + "\n")
         shutil.copyfile(LOADER / "LICENSE", folder / "LICENSE")
+        utp = NATIVE.parent / "crates/utp"
+        shutil.copyfile(utp / "LICENSE", folder / "LICENSE-UTP")
+        shutil.copyfile(utp / "LICENSE-APACHE", folder / "LICENSE-APACHE")
         shutil.copyfile(NATIVE.parent / "crates/engine/ztorrent.h", folder / "ztorrent.h")
         shutil.copyfile(NATIVE / "SESSION.md", folder / "SESSION.md")
         (folder / "README.md").write_text(

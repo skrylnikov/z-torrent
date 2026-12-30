@@ -162,6 +162,7 @@ async fn main() -> anyhow::Result<()> {
             .download_slots(extensions::download_slots())
             .listen(([0, 0, 0, 0], p.port).into())
             .utp(p.utp)
+            .utp_fast_start(p.utp_fast_start)
             .dht(p.dht)
             .catalog_mib(p.catalog_mib)
             .dht_bind(ztorrent_app_core::dht_bind()?)

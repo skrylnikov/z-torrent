@@ -13,6 +13,8 @@ import { promisify } from 'node:util'
 import { createTorrent } from '../../packages/node/dist/create.js'
 import { Server } from '../../packages/node/dist/tracker.js'
 
+import { relayFilter } from './rtc-relay.mjs'
+
 const { chromium } = createRequire(new URL('../../packages/browser/package.json', import.meta.url))(
   '@playwright/test'
 )
@@ -85,27 +87,6 @@ const server = createServer((req, res) => {
   else res.writeHead(200, { 'Content-Type': 'text/html' }).end('<!doctype html>')
 })
 
-// Chromium announces first. The Rust offer goes to Chromium, its answer to Rust.
-function relayFilter(localPort, remotePort) {
-  function redirect(description, address, port) {
-    const lines = description.sdp.split('\r\n')
-    const candidate = lines.find((line) => /^a=candidate:\S+ 1 udp /i.test(line))
-    if (!candidate) return
-    const fields = candidate.split(' ')
-    fields[4] = address
-    fields[5] = String(port)
-    description.sdp = lines
-      .filter((line) => !line.startsWith('a=candidate:') || line === candidate)
-      .map((line) => (line === candidate ? fields.join(' ') : line))
-      .join('\r\n')
-  }
-  return (_hash, request, done) => {
-    for (const { offer } of request.offers ?? []) redirect(offer, remoteIP, remotePort)
-    if (request.answer) redirect(request.answer, '127.0.0.1', localPort)
-    done()
-  }
-}
-
 async function trial(browser, peers, direction, round, windowPolicy, mode) {
   const profile = mode === 'profile'
   const dir = await mkdtemp(join(tmpdir(), 'zt-rtc-'))
@@ -139,7 +120,7 @@ async function trial(browser, peers, direction, round, windowPolicy, mode) {
         ws: true,
         stats: false,
         interval: 25000,
-        filter: ports ? relayFilter(ports[0][i], ports[1][i]) : undefined,
+        filter: ports ? relayFilter(ports[0][i], ports[1][i], remoteIP) : undefined,
       })
       tracker.listen(basePort ? basePort + i + 1 : 0, '127.0.0.1')
       await once(tracker, 'listening')
